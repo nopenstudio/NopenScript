@@ -219,3 +219,32 @@ The project owner selected a **hybrid default**: conventional arithmetic operato
 - Exact `tekrarla` syntax: list-before-operator or operator-before-list; where the current element is bound; behavior if the list changes while looping.
 - What `ise:` binds to, with and without braces; optional else form, scope, and truthiness/boolean result policy.
 - Exact lifetime and behavior of `Tut` as a distinct operator.
+
+
+## Owner-provided concrete example: `tekrarla` inside a function (2026-11-06)
+
+**This latest owner's example supersedes the prior assumption that `tekrarla` necessarily iterates over a list or requires a number operand.** Preserve the exact source as supplied, including lowercase `oluştur`:
+
+```text
+oluştur |Fonksiyon|, |arg|: {
+    arg = 10 değil ise: tekrarla;
+    "başarılı" >> Konsol.Kayıt;
+}
+```
+
+### Confirmed *syntax intentions* from this example
+- `tekrarla;` is written as a **standalone command** inside a function-like body. No explicit repeat count or list argument is written.
+- `değil` appears as negation in `arg = 10 değil ise:`; the owner's expected grouping is *plausibly* `(arg = 10) değil`, but grammar/precedence must be owner-confirmed, not assumed.
+- `ise:` attaches to a condition with a single-command body (`tekrarla;`) in this example, so braces may not be required after every condition.
+- `"başarılı" >> Konsol.Kayıt;` is the owner's example of forwarding/calling for console output. This does not by itself finalize all `>>`/`<<` call semantics.
+- `oluştur` is lowercase here; whether operator keywords are case-insensitive or this is an alias of `Oluştur` is still undecided.
+
+### Critical semantic ambiguity: do not implement before owner's answer
+
+**What does `tekrarla;` restart?** The entire current function from its beginning, the enclosing command block, the most recent `ise` body, or some implicit iteration context? Does it reuse existing arguments/values or advance/update them?
+
+If `tekrarla;` restarts the whole function with unchanged `arg`, the example with `arg=9` would indefinitely repeat, and the console output would not be reached; with `arg=10`, the condition is false and the message would be emitted once. This is a **hypothetical consequence**, not an approved runtime rule.
+
+Do not insert implicit increments or mutate argument lists automatically without owner's decision.
+
+**Status:** owner example recorded, precise repeat target / argument state / conditional binding / precedence pending.
