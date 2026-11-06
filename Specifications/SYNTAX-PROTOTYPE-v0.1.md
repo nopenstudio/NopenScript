@@ -1,0 +1,170 @@
+# Nopen Script: Syntax Prototype v0.1
+
+> **Status: conceptual / NOT EXECUTABLE.** This is a preservation record of the project owner's language design as of 2026-11-06, plus clearly marked illustrative spellings. No existing compiler/runtime is claimed to accept these examples. It is **not** an instruction to implement unapproved semantics.
+
+## The entire language model: three building blocks
+
+1. **Nesneler (Objects):** ordered list-like containers. Every variable denotes an object. Newly created variables start with an empty list.
+2. **Veriler (Data):** exactly seven planned kinds: **Ondalıklı Sayı**, **Tam Sayı**, **Byte**, **Yazı**, **Karakter**, **Komut**, **Liste**.
+3. **Operatörler (Operators):** all language actions, including creation, assignment, comparisons, conditional flow, function-like calling, and retaining results. Constructs such as `eğer` or `tut` are operators, **not** a separate fourth class of language building blocks.
+
+Compiler-internal AST, bytecode, and parsing metadata do not count as user-visible language building blocks.
+
+## Compiler / Runtime boundary
+
+- **Compiler (C#):** reads `.ns` sources, the project's `.nt` alias table, and project metadata. Resolves names, symbolic operator spellings, and aliases at compile time. **No interpreter in the compiler.**
+- **Runtime (C):** executes compiled operations and manages objects, values, and temporary results. The planned bytecode dispatcher uses a C `switch/case`. The Runtime must not interpret Turkish source syntax.
+- The original operator **spellings** need not appear in bytecode or native machine code. Executable **semantics** necessarily remain represented as opcodes, native operations, or runtime calls.
+- Outputs planned for the compiler: `.app`, `.nbl`, `.hardapp`. Their internal formats are **not yet defined**.
+
+## Project shape (owner's latest proposal)
+
+```text
+İlk Projem/
+├── İlk Projem.xml
+├── İlk Projem.nt
+├── Kaynak.ns
+└── Rastgele İsim.ns
+```
+
+- `.ns`: Nopen Script source.
+- `<project name>.xml`: project configuration. **The XML schema shown here is illustrative, not approved.**
+- `<project name>.nt`: **Nopen Table**, editable as plain text or as a table in Nopen Editor.
+- Earlier foundation drafts referenced `.no` and `Project.xml`. **The owner's newer design uses `.nt` and `<project name>.xml`; reconcile those older references before implementation.**
+
+## Nopen Table: names extend, not replace
+
+Example `İlk Projem.nt`:
+
+```text
+& oluştur
+₺ eğer
+>> ile
++ ekle
+```
+
+Each row associates an operator's existing **symbol** with a permitted **additional spelling**; it does **not** change implementation or semantics. Thus `+` and `ekle` may denote the same operator. `+ topla` is another possible choice in a different table. Both the symbol and its alias remain usable.
+
+A built-in operator may itself use a Turkish word (e.g. `tut`), depending on eventual language design. The list of built-ins, escaping, conflicts, case sensitivity, and multiple aliases per symbol are **open**.
+
+## Operators and established intent
+
+| Spelling / symbol | Intent | Maturity |
+| --- | --- | --- |
+| `&` | Create object / variable; also create an argument-bearing function-like object | agreed principle |
+| `:` | Assignment; may introduce an assigned body after a function declaration | agreed principle; exact grammar open |
+| `;` | Finish a `Komut` datum / sentence | agreed principle; precise grammar open |
+| `=` | Exact value equality | agreed; cross-type/nested equality details open |
+| `+` | If both objects contain **one** element, type-dependent addition. If **either** has multiple elements, concatenate the lists. Adding an **empty** list produces an error. | agreed core; type pairs/errors open |
+| `>>`, `<<` | Argument-bearing list / function calling | agreed family; direction and precedence open |
+| `ile` | Sample alias of `>>` through `.nt` | proposed usage from owner's example |
+| `₺` / `eğer` | Conditional flow as operator | sample binding from owner |
+| `tut` | Retain/append a temporary result to an object | agreed intent; operands and exact effect open |
+
+Results of operations live temporarily on a stack. Unless consumed or retained appropriately, temporary results are cleaned up. **This does not yet resolve persistent object ownership, copying, aliasing, or stack-frame lifetimes.**
+
+## Object and function notation
+
+The owner's metasyntax was:
+
+```text
+&|Değişken İsmi|;
+&|Argümanlı Fonksiyon|, |Argüman 1|, |Argüman 2|;
+```
+
+**Prototype convention:** `|...|` is interpreted as a descriptive placeholder, **not** as a confirmed literal pipe token. This must be confirmed. In the sample source, the corresponding spellings are:
+
+```text
+& Cam;
+& Toplamı Göster, Sol, Sağ: {
+    & Sonuç;
+    Sonuç: Sol + Sağ;
+    Sonuç ile Görüntü.Yazdır;
+}
+10, 20 ile Toplamı Göster;
+```
+
+The owner has allowed creation with arguments to be closed with `;`, or to continue using `:` to assign/define the body. Whether arguments are references or copies, return behavior, and `<<`'s exact syntax remain open.
+
+## Examples checked against the stated model
+
+### Empty object, assignment and single-element arithmetic
+
+```text
+& A;
+A: 10;
+& B;
+B: 20;
+& Sonuç;
+Sonuç: A + B;
+```
+
+Illustrative semantic result: `Sonuç = [30]` if both operand values are single `Tam Sayı` elements.
+
+### List concatenation
+
+```text
+& Sol;
+Sol: { 10; 20; }
+& Sağ;
+Sağ: { 30; 40; }
+& Tümü;
+Tümü: Sol + Sağ;
+```
+
+Illustrative result: `Tümü = [10, 20, 30, 40]`. Brace- and item-separator grammar is provisional.
+
+### Empty list error
+
+```text
+& Boş;
+& Sayı;
+Sayı: 5;
+Boş + Sayı;
+```
+
+**Expected error**, not `[5]`. Whether execution stops depends on error-handling rules, which remain open. This example is a **negative test**, not included in the runnable-looking `Kaynak.ns`.
+
+### Original “Cam” demonstration and condition
+
+See `Examples/İlk Projem/Kaynak.ns`. This preserves `Cam'ın 2.'si`, `₺` conditional flow, `Madde.Kırılganlık`, and `Görüntü.Yazdır`. Names in the `Madde` and `Görüntü` namespaces are illustrative and no standard library contract is asserted.
+
+### Temporary outputs and `tut`
+
+```text
+& Korunan Sonuçlar;
+10 + 20 tut Korunan Sonuçlar;
+```
+
+**Provisional operand order and spelling:** this is a syntax illustration, not an approved rule for whether `tut` appends an element, appends a flat result list, or preserves a nested list.
+
+## Seven types in the companion example
+
+`Examples/İlk Projem/Rastgele İsim.ns` sketches all seven categories:
+
+| Kind | Proposed demonstration | Status |
+| --- | --- | --- |
+| Tam Sayı | `13` | illustrated |
+| Ondalıklı Sayı | `3.14` | decimal literal grammar unapproved |
+| Byte | `0x2A` | literal grammar unapproved |
+| Yazı | `"Nopen Script"` | escaping grammar unapproved |
+| Karakter | `'N'` | literal grammar unapproved; separate from apostrophe in Turkish access notation |
+| Liste | `{ 13; 3.14; "Nopen Script"; }` | representation/brace grammar unapproved |
+| Komut | `& Komut Örneği: { ... }` | exact body vs datum semantics unapproved |
+
+**Do not build a parser from these illustrative literal spellings until the language owner confirms them.**
+
+## Design questions remaining, not silently settled
+
+1. Is `|...|` merely metasyntax? Which separators are legal for declarations, list items, arguments and commands?
+2. How are **Komut** values distinguished from a list of commands or a block using braces?
+3. What are exact semantics and argument placement for `tut`, `<<`, results, and function returns?
+4. Are names with spaces always allowed? What are Unicode normalization, operator lexing, precedence and associativity rules?
+5. What is the concrete literal syntax for Byte, Karakter, Ondalıklı Sayı, Liste and nested Liste?
+6. How do copying, sharing, scope, stack cleanup, and error propagation work?
+7. Are equality rules type-strict recursively? What are valid mixed numeric operations and overflow rules?
+8. What are the approved XML schema, `.nt` encoding/collision rules, bytecode ABI and output formats?
+
+## Scope and integration safety
+
+The examples are **conceptual demo files suitable for a website showcase**, not guaranteed-compilable programs. This documentation branch is intentionally separated from **NS-001 Foundation A0**, which is under independent review. No compiler implementation, runtime behavior, CI configuration, or executable-format decision is changed here.
