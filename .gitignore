@@ -1,0 +1,15 @@
+# .NET
+**/bin/
+**/obj/
+# CMake / local builds
+/build/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/cmake_install.cmake
+**/CTestTestfile.cmake
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
