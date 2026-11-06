@@ -1,26 +1,26 @@
-& Tam Sayı Örneği;
+&|Tam Sayı Örneği|;
 Tam Sayı Örneği: 13;
 
-& Ondalıklı Sayı Örneği;
+&|Ondalıklı Sayı Örneği|;
 Ondalıklı Sayı Örneği: 3.14;
 
-& Byte Örneği;
+&|Byte Örneği|;
 Byte Örneği: 0x2A;
 
-& Yazı Örneği;
+&|Yazı Örneği|;
 Yazı Örneği: "Nopen Script";
 
-& Karakter Örneği;
+&|Karakter Örneği|;
 Karakter Örneği: 'N';
 
-& Liste Örneği;
+&|Liste Örneği|;
 Liste Örneği: {
     13;
     3.14;
     "Nopen Script";
 }
 
-& Komut Örneği: {
+&|Komut Örneği|: {
     Yazı Örneği ile Görüntü.Yazdır;
 }
 
