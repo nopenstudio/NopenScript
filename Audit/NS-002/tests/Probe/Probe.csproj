@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(LegacySources)/ConfigInfo.cs" />
+    <Compile Include="$(LegacySources)/DataInterface.cs" />
+    <Compile Include="$(LegacySources)/Etken.cs" />
+    <Compile Include="$(LegacySources)/NopenNode.cs" />
+    <Compile Include="$(LegacySources)/NopenLexer.cs" />
+    <Compile Include="$(LegacySources)/NopenParser.cs" />
+    <Compile Include="MinimalConfigStub.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>
