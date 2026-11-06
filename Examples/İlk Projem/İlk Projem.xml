@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NopenProject>
+  <Name>İlk Projem</Name>
+  <OperatorTable>İlk Projem.nt</OperatorTable>
+  <Sources>
+    <Source>Kaynak.ns</Source>
+    <Source>Rastgele İsim.ns</Source>
+  </Sources>
+</NopenProject>
