@@ -1,0 +1,27 @@
+name: NS-002 isolated legacy audit (diagnostic only)
+
+on:
+  push:
+    branches:
+      - audit/ns-002-legacy
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-diagnostics:
+    name: Selected regressions (not full-compiler validation)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Pinned historical source compile attempt and defect probes
+        run: bash Audit/NS-002/tests/run.sh
