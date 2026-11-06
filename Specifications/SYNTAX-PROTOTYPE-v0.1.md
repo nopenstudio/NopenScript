@@ -1,6 +1,6 @@
 # Nopen Script: Syntax Prototype v0.1
 
-> **Status: conceptual / NOT EXECUTABLE.** This is a preservation record of the project owner's language design as of 2026-11-06, plus clearly marked illustrative spellings. No existing compiler/runtime is claimed to accept these examples. It is **not** an instruction to implement unapproved semantics.
+> **Status: conceptual / NOT EXECUTABLE.** **For the latest hybrid default operator spellings, see the final section (2026-11-06); older tables preserve the design history.** This is a preservation record of the project owner's language design as of 2026-11-06, plus clearly marked illustrative spellings. No existing compiler/runtime is claimed to accept these examples. It is **not** an instruction to implement unapproved semantics.
 
 ## The entire language model: three building blocks
 
@@ -172,3 +172,18 @@ See `Examples/İlk Projem/Kaynak.ns`. This preserves `Cam'ın 2.'si`, `₺` cond
 ## Scope and integration safety
 
 The examples are **conceptual demo files suitable for a website showcase**, not guaranteed-compilable programs. This documentation branch is intentionally separated from **NS-001 Foundation A0**, which is under independent review. No compiler implementation, runtime behavior, CI configuration, or executable-format decision is changed here.
+
+## Latest operator-default decision: hybrid syntax (2026-11-06)
+
+**This section supersedes older default-spelling examples above where they conflict.**
+
+The project owner selected a **hybrid default**: conventional arithmetic operators **`+`, `-`, `/`, `*`** remain symbolic. Nopen-specific default operator words include **`Oluştur`, `Tut`, and `Al`**. Assignment **`:`**, exact equality **`=`**, and object/list delimiters **`{ }`** are retained. Curly braces are preferred over conventional list brackets **`[ ]`**.
+
+- A normal declaration now appears as `Oluştur |Cam|;`, where `|Cam|` is the required **Macro Name datum** and the pipe characters are literal.
+- The earlier `&|Cam|;` spelling records the historical prototype. Whether **`&` remains as a built-in equivalent or alias** is not yet decided. Do not assume that old spelling is valid in the new default.
+- `Tut` remains a retention operator; exact operand order and retention behavior are still unspecified.
+- `Al` is proposed as a named Nopen operator, but **its operand grammar, semantics and relationship to `>>`, `<<`, and object index access have not been defined**. Do not implement it from a guess.
+- The owner has **not** decided case-sensitivity, interaction with `.nt` aliases, or how `₺`/conditional flow is spelled by default. Until confirmed, keep existing conditional example as an illustration, not a conformance rule.
+- `.nt` adds alternative operator names, without changing behavior, and no longer needs to declare `& oluştur` merely to provide the default word `Oluştur`.
+
+**The `Examples/İlk Projem` demo files have been updated to this new default.** They are still conceptual, not executable grammar tests.
