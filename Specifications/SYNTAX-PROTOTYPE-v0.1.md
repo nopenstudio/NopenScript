@@ -187,3 +187,35 @@ The project owner selected a **hybrid default**: conventional arithmetic operato
 - `.nt` adds alternative operator names, without changing behavior, and no longer needs to declare `& oluştur` merely to provide the default word `Oluştur`.
 
 **The `Examples/İlk Projem` demo files have been updated to this new default.** They are still conceptual, not executable grammar tests.
+
+
+## Owner clarification: remove speculative `Al`; postfix `ise` and list assignment (2026-11-06)
+
+**This section overrides earlier references to `Al` as a default language operator, and earlier assumptions about `eğer`/the `₺` conditional.** Historical examples above may remain for archaeology, but MUST NOT be treated as a runnable or normative grammar.
+
+### Confirmed by project owner
+
+1. **`Al` is not part of the confirmed built-in operator set.** It was an uncommitted, arbitrary suggestion. Remove it from implementation plans; do not reserve its keyword without a future explicit decision.
+2. The conditional operator is **postfix `ise`**, **not `eğer`**. Owner's exact shape: `10 = 9 ise:`. A conditional block after the colon is plausible but body grammar remains to be approved. In this illustration the equality expression is false.
+3. **`:` is assignment to an object whose logical value is a list**. Objects retain the language-level list model. The owner is open to scalar assignment or optimized single-element representation for performance; whether `X: 10;` is formally shorthand for a one-element list is NOT YET RATIFIED.
+4. **Repetition over a list uses a `tekrarla` concept**, rather than requiring `Al`. The owner's wording is that telling the list to `tekrarla` should suffice for a loop. **Exact operator placement, body grammar, iteration values, mutation behavior and control flow remain open.**
+5. Former `₺ eğer` alias row in the illustrative `.nt` sample is historical, **not an approved conditional**. The older `eğer` keyword is not the default conditional.
+
+### Technical recommendation under discussion (not approved semantics)
+
+- Retain a single list abstraction for all objects, allowing **single data assignment as singleton-list shorthand** for usability.
+- Optimize singleton storage internally in the C Runtime if benchmarks justify it; internal representation need not mirror source-level list structure.
+- Postfix conditional example (conceptual only):
+
+```text
+10 = 9 ise: {
+    // Conceptual body: this would be skipped because the condition is false.
+}
+```
+
+### Next owner decisions
+
+- Whether `X: 10;` is approved singleton-list shorthand, or a scalar assignment has different meaning.
+- Exact `tekrarla` syntax: list-before-operator or operator-before-list; where the current element is bound; behavior if the list changes while looping.
+- What `ise:` binds to, with and without braces; optional else form, scope, and truthiness/boolean result policy.
+- Exact lifetime and behavior of `Tut` as a distinct operator.
