@@ -1,0 +1,33 @@
+name: Foundation build and smoke
+
+on:
+  push:
+    branches:
+      - feature/foundation-a0
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    name: Compiler (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and smoke Compiler
+        run: bash Tests/smoke-compiler.sh
+
+  runtime:
+    name: Runtime (C11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and smoke Runtime
+        run: bash Tests/smoke-runtime.sh
