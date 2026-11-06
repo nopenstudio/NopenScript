@@ -1,4 +1,4 @@
-&|Cam|;
+Oluştur |Cam|;
 Cam: {
     Madde.Kırılganlık;
     Madde.Yansıma;
@@ -6,7 +6,7 @@ Cam: {
     20, 10 ile Madde.Büyüklük;
 }
 
-&|Cam Metni|;
+Oluştur |Cam Metni|;
 Cam Metni: Cam'ın 2.'si;
 
 ₺ Cam Metni = Madde.Kırılganlık: {
@@ -15,36 +15,36 @@ Cam Metni: Cam'ın 2.'si;
 
 Cam Metni ile Görüntü.Yazdır;
 
-&|Birinci Sayı|;
+Oluştur |Birinci Sayı|;
 Birinci Sayı: 10;
-&|İkinci Sayı|;
+Oluştur |İkinci Sayı|;
 İkinci Sayı: 20;
 
-&|Toplam|;
+Oluştur |Toplam|;
 Toplam: Birinci Sayı + İkinci Sayı;
 Toplam ile Görüntü.Yazdır;
 
-&|Birinci Liste|;
+Oluştur |Birinci Liste|;
 Birinci Liste: {
     10;
     20;
 }
 
-&|İkinci Liste|;
+Oluştur |İkinci Liste|;
 İkinci Liste: {
     30;
     40;
 }
 
-&|Birleşik Liste|;
+Oluştur |Birleşik Liste|;
 Birleşik Liste: Birinci Liste + İkinci Liste;
 
-&|Korunan Sonuçlar|;
-10 + 20 tut Korunan Sonuçlar;
+Oluştur |Korunan Sonuçlar|;
+10 + 20 Tut Korunan Sonuçlar;
 Korunan Sonuçlar ile Görüntü.Yazdır;
 
-&|Toplamı Göster|, |Sol|, |Sağ|: {
-    &|İşlem Sonucu|;
+Oluştur |Toplamı Göster|, |Sol|, |Sağ|: {
+    Oluştur |İşlem Sonucu|;
     İşlem Sonucu: Sol + Sağ;
     İşlem Sonucu ile Görüntü.Yazdır;
 }
