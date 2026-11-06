@@ -5,7 +5,7 @@
 ## The entire language model: three building blocks
 
 1. **Nesneler (Objects):** ordered list-like containers. Every variable denotes an object. Newly created variables start with an empty list.
-2. **Veriler (Data):** exactly seven planned kinds: **Ondalıklı Sayı**, **Tam Sayı**, **Byte**, **Yazı**, **Karakter**, **Komut**, **Liste**.
+2. **Veriler (Data):** exactly eight planned kinds: **Ondalıklı Sayı**, **Tam Sayı**, **Byte**, **Yazı**, **Karakter**, **Komut**, **Liste**, **Macro Name**.
 3. **Operatörler (Operators):** all language actions, including creation, assignment, comparisons, conditional flow, function-like calling, and retaining results. Constructs such as `eğer` or `tut` are operators, **not** a separate fourth class of language building blocks.
 
 Compiler-internal AST, bytecode, and parsing metadata do not count as user-visible language building blocks.
@@ -63,39 +63,42 @@ A built-in operator may itself use a Turkish word (e.g. `tut`), depending on eve
 
 Results of operations live temporarily on a stack. Unless consumed or retained appropriately, temporary results are cleaned up. **This does not yet resolve persistent object ownership, copying, aliasing, or stack-frame lifetimes.**
 
-## Object and function notation
+## Macro Name: eighth data kind and declaration names (CORRECTED)
 
-The owner's metasyntax was:
+**`Macro Name` is the eighth Nopen Script data kind**, a string-like kind with a special role in the C# Compiler. It is delimited by **literal pipe characters**: `|İsim|`. These pipes are real source syntax, **not** documentation placeholders. The prior v0.1 draft mistakenly erased them; this version corrects that.
+
+The creation operator `&` **must receive a Macro Name after it**. Without that name datum, the Compiler cannot identify the object to create. This requirement applies even to elementary variable declarations. A declaration such as `& Cam;` is therefore invalid in this prototype; it must be `&|Cam|;`.
+
+Syntax illustrated by the owner:
 
 ```text
 &|Değişken İsmi|;
 &|Argümanlı Fonksiyon|, |Argüman 1|, |Argüman 2|;
 ```
 
-**Prototype convention:** `|...|` is interpreted as a descriptive placeholder, **not** as a confirmed literal pipe token. This must be confirmed. In the sample source, the corresponding spellings are:
+Example of a declaration with argument Macro Names and a body:
 
 ```text
-& Cam;
-& Toplamı Göster, Sol, Sağ: {
-    & Sonuç;
+&|Toplamı Göster|, |Sol|, |Sağ|: {
+    &|Sonuç|;
     Sonuç: Sol + Sağ;
     Sonuç ile Görüntü.Yazdır;
 }
 10, 20 ile Toplamı Göster;
 ```
 
-The owner has allowed creation with arguments to be closed with `;`, or to continue using `:` to assign/define the body. Whether arguments are references or copies, return behavior, and `<<`'s exact syntax remain open.
+`Macro Name` is a language data kind even though its primary purpose is compile-time naming. **Do not assume** its name strings must be retained in the bytecode or have a specific C Runtime representation. References in expressions (such as `Sonuç` or `Cam'ın 2.'si`) are left in their original conceptual form because their exact name-reference grammar is not yet confirmed. The owner allows an argument-bearing creation to close with `;`, or `:` to assign a body. Argument passing, returns, and `<<` orientation remain open.
 
 ## Examples checked against the stated model
 
 ### Empty object, assignment and single-element arithmetic
 
 ```text
-& A;
+&|A|;
 A: 10;
-& B;
+&|B|;
 B: 20;
-& Sonuç;
+&|Sonuç|;
 Sonuç: A + B;
 ```
 
@@ -104,11 +107,11 @@ Illustrative semantic result: `Sonuç = [30]` if both operand values are single 
 ### List concatenation
 
 ```text
-& Sol;
+&|Sol|;
 Sol: { 10; 20; }
-& Sağ;
+&|Sağ|;
 Sağ: { 30; 40; }
-& Tümü;
+&|Tümü|;
 Tümü: Sol + Sağ;
 ```
 
@@ -117,8 +120,8 @@ Illustrative result: `Tümü = [10, 20, 30, 40]`. Brace- and item-separator gram
 ### Empty list error
 
 ```text
-& Boş;
-& Sayı;
+&|Boş|;
+&|Sayı|;
 Sayı: 5;
 Boş + Sayı;
 ```
@@ -132,15 +135,15 @@ See `Examples/İlk Projem/Kaynak.ns`. This preserves `Cam'ın 2.'si`, `₺` cond
 ### Temporary outputs and `tut`
 
 ```text
-& Korunan Sonuçlar;
+&|Korunan Sonuçlar|;
 10 + 20 tut Korunan Sonuçlar;
 ```
 
 **Provisional operand order and spelling:** this is a syntax illustration, not an approved rule for whether `tut` appends an element, appends a flat result list, or preserves a nested list.
 
-## Seven types in the companion example
+## Eight data types in the companion example
 
-`Examples/İlk Projem/Rastgele İsim.ns` sketches all seven categories:
+`Examples/İlk Projem/Rastgele İsim.ns` sketches the seven runtime-oriented categories, while every `&|...|` declaration demonstrates the eighth, **Macro Name**:
 
 | Kind | Proposed demonstration | Status |
 | --- | --- | --- |
@@ -150,13 +153,14 @@ See `Examples/İlk Projem/Kaynak.ns`. This preserves `Cam'ın 2.'si`, `₺` cond
 | Yazı | `"Nopen Script"` | escaping grammar unapproved |
 | Karakter | `'N'` | literal grammar unapproved; separate from apostrophe in Turkish access notation |
 | Liste | `{ 13; 3.14; "Nopen Script"; }` | representation/brace grammar unapproved |
-| Komut | `& Komut Örneği: { ... }` | exact body vs datum semantics unapproved |
+| Komut | `&|Komut Örneği|: { ... }` | exact body vs datum semantics unapproved |
+| Macro Name | `|Komut Örneği|` inside creation | required compiler-relevant name datum, delimited by literal pipes |
 
 **Do not build a parser from these illustrative literal spellings until the language owner confirms them.**
 
 ## Design questions remaining, not silently settled
 
-1. Is `|...|` merely metasyntax? Which separators are legal for declarations, list items, arguments and commands?
+1. Literal `|...|` is confirmed as Macro Name: how do name references, escaping, and nested/Unicode Macro Names work? Which separators are legal for declarations, list items, arguments and commands?
 2. How are **Komut** values distinguished from a list of commands or a block using braces?
 3. What are exact semantics and argument placement for `tut`, `<<`, results, and function returns?
 4. Are names with spaces always allowed? What are Unicode normalization, operator lexing, precedence and associativity rules?
