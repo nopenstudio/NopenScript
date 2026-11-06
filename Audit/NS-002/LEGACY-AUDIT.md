@@ -60,6 +60,10 @@ dotnet build Audit/NS-002/tests/Probe/Probe.csproj -c Release -p:LegacySources="
 
 **Important:** CI workflow success means **the pinned-source extraction and diagnostic assertions passed**, NOT that the full old compiler built or worked. The full historical build is **FAILED on .NET 10** and remains **BLOCKED** for functional/end-to-end legacy compiler evaluation. No original `.csproj`, exact original target framework or dependency lockfile exists in this snapshot; no old-target build was attempted.
 
+### F1 rework: exact historical error gate (new)
+
+The prior run recorded a real `CS0234` failure but **incorrectly treated any failing full build as acceptable**, allowing unrelated errors to produce green audit CI. This is **fixed in the audit harness only**: `tests/classify_full_build.py` inspects **both** captured stdout/stderr, requires full-build nonzero exit, `Build FAILED.`, exactly `1 Error(s)`, and the exact `NopenCompilerConfig.cs(7,18): error CS0234` with the known namespace message. Identical lines repeated by dotnet in the summary remain a **single** reported error; any unrelated error, build-success exit or unexpected tool failure aborts `run.sh` before the selected subset probe. The positive/negative CLI fixture tests are in `tests/test_classify_full_build.py` and run inside the existing CI job. See [test instructions](tests/README.md). **This is validation of an expected historical failure, not a fix to the legacy compiler.**
+
 ## 4. Targeted regressions: measured evidence
 
 Each result below is captured from actual code execution by the diagnostic probe; see `tests/Probe/Program.cs` for precise inputs. Expected defect reproduction is not a fix.

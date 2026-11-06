@@ -32,6 +32,9 @@ for name in "${files[@]}"; do
     echo "PINNED_BLOB_OK $name $actual_blob"
 done
 
+echo "GUARD_SELFTEST_COMMAND: python3 Audit/NS-002/tests/test_classify_full_build.py"
+python3 Audit/NS-002/tests/test_classify_full_build.py
+
 echo "FULL_SOURCE_BUILD_COMMAND: dotnet build Audit/NS-002/tests/FullAttempt/FullAttempt.csproj -c Release -p:LegacySources=<isolated path> --nologo"
 set +e
 dotnet build Audit/NS-002/tests/FullAttempt/FullAttempt.csproj -c Release -p:LegacySources="$tmp/legacy" -o "$tmp/full-out" --nologo > "$tmp/full.stdout" 2> "$tmp/full.stderr"
@@ -44,11 +47,16 @@ echo "FULL_SOURCE_BUILD_STDOUT_END"
 echo "FULL_SOURCE_BUILD_STDERR_BEGIN"
 cat "$tmp/full.stderr"
 echo "FULL_SOURCE_BUILD_STDERR_END"
-if [[ "$full_exit" -eq 0 ]]; then
-    echo "FULL_SOURCE_BUILD_STATUS=SUCCESS (compile-only; not functional verification)"
-else
-    echo "FULL_SOURCE_BUILD_STATUS=FAILED (read diagnostics; do not report as a legacy PASS)"
-fi
+# F1 fail-closed gate: a failing build alone does NOT validate the known failure.
+# The classifier requires precisely the expected CS0234 at (7,18), one
+# reported compiler error, a failed-build summary and a nonzero exit.
+# Unexpected failure or success exits nonzero, stopping run.sh under set -e.
+echo "FULL_SOURCE_GUARD_COMMAND: python3 Audit/NS-002/tests/classify_full_build.py --exit-code $full_exit --stdout-file <captured> --stderr-file <captured>"
+python3 Audit/NS-002/tests/classify_full_build.py \
+    --exit-code "$full_exit" \
+    --stdout-file "$tmp/full.stdout" \
+    --stderr-file "$tmp/full.stderr"
+echo "FULL_SOURCE_BUILD_STATUS=FAILED (expected historical CS0234 ONLY; validated, not functional success)"
 
 echo "ISOLATED_PROBE_BUILD_COMMAND: dotnet build Audit/NS-002/tests/Probe/Probe.csproj -c Release -p:LegacySources=<isolated path> --nologo"
 dotnet build Audit/NS-002/tests/Probe/Probe.csproj -c Release -p:LegacySources="$tmp/legacy" -o "$tmp/probe-out" --nologo
