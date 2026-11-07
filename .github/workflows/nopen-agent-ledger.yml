@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   report:
-    if: ${{ github.event.issue.pull_request != null }}
+    if: ${{ github.event.issue.pull_request != null && startsWith(github.event.comment.body, '[NOPEN:') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
