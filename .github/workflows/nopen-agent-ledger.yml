@@ -1,0 +1,98 @@
+name: Nopen Agent Control Ledger
+
+# Runs from the default branch after this infrastructure PR is reviewed/merged.
+# Only routes structured *reports*. It does NOT spawn Codex/Work tasks.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: nopen-control-ledger
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: ${{ github.event.issue.pull_request != null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate report against exact PR HEAD and record receipt
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const {owner, repo} = context.repo;
+            const comment = context.payload.comment;
+            const text = (comment?.body || "").replace(/\r\n/g, "\n");
+            const firstLine = text.split("\n", 1)[0].trim();
+            const tag = /^\[NOPEN:(REVIEW_READY|PASS|FAIL|BLOCKED)\]$/.exec(firstLine);
+            if (!tag) {
+              core.info("No recognized structured Nopen agent status; ignore");
+              return;
+            }
+            const state = tag[1];
+            const grab = (name, pattern) => {
+              const m = text.match(pattern);
+              return m ? m[1] : null;
+            };
+            const issueText = grab("Issue", /^Issue:\s*#([0-9]+)\s*$/m);
+            const prText = grab("PR", /^PR:\s*#([0-9]+)\s*$/m);
+            const head = grab("HEAD", /^HEAD:\s*([0-9a-f]{40})\s*$/m);
+            if (!issueText || !prText || !head) {
+              core.warning("Nopen status missing exact Issue/PR/HEAD fields; ignore");
+              return;
+            }
+            const issueNumber = Number(issueText);
+            const prNumber = Number(prText);
+            if (!Number.isSafeInteger(issueNumber) || !Number.isSafeInteger(prNumber)
+                || issueNumber <= 0 || prNumber !== context.issue.number) {
+              core.warning("PR or task issue number mismatch; ignore");
+              return;
+            }
+            // Restrict bookkeeping to users with direct write/maintain/admin permission.
+            let permission;
+            try {
+              const r = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner, repo, username: comment.user.login
+              });
+              permission = r.data.permission;
+            } catch (e) {
+              core.warning("Cannot verify commenter permission; ignore");
+              return;
+            }
+            if (!["write", "maintain", "admin"].includes(permission)) {
+              core.warning("Commenter lacks repository write permission; ignore");
+              return;
+            }
+            const pr = (await github.rest.pulls.get({
+              owner, repo, pull_number: prNumber
+            })).data;
+            if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+              core.warning("External PR head; ignore");
+              return;
+            }
+            const matchesHead = head === pr.head.sha;
+            const origin = `${comment.html_url}`;
+            const verdict = matchesHead ? "CURRENT_HEAD" : "STALE_HEAD_REJECTED";
+            const receipt = [
+              "[NOPEN:LEDGER]",
+              `Status: ${state}`,
+              `Validation: ${verdict}`,
+              `Task: #${issueNumber}`,
+              `PR: #${prNumber}`,
+              `Reported HEAD: \`${head}\``,
+              `Actual HEAD: \`${pr.head.sha}\``,
+              `Report: ${origin}`,
+              `Submitted by: @${comment.user.login}`,
+              "",
+              "This is an automatically recorded receipt, not an agent launch, independent PASS, merge authorization, spending approval or v1.0 release."
+            ].join("\n");
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: 20, body: receipt
+            });
+            core.info(`Nopen control report recorded: ${verdict}`);
