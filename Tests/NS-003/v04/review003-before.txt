@@ -1,0 +1,19 @@
+'oluştur |Ali|; oluştur |Dış|: { oluştur |İç|; İç: Ali; } Dıştaki İçin.' ['ali', ('dış/iç', 'dış/iç')]
+'Ayna: Ekran; Aynadaki Paneli Temizle.' ['Program', ['Bind', 'ayna', ['Access', 'ekran', 'ekran']], ['Configure', [['Enter', 'Ayna']], 'Panel', 'Temizle', []]]
+'Ayna: Ekran; Aynadaki Panelin 1. satırını sil.' ['Program', ['Bind', 'ayna', ['Access', 'ekran', 'ekran']], ['Configure', ['Row', ['Read', [['Enter', 'Ayna']], 'Panel'], 1], 'sil', []]]
+'Panele 0x14 ekle.' ['Program', ['Transfer', [], 'Panel', 'ekle', [['BYTE', 20]]]]
+"Konsol'a 'x' Veri Oku." ['Program', ['Transfer', [], 'Konsol', 'Veri Oku', [['CHAR', 'x']]]]
+'0x01 = 1.' [1]
+'\'x\' = "x".' [1]
+'{1;2;} = {1;2;}.' E_TYPE [1, 8]
+'1 / 1. 1 / 0.' E_DIV_ZERO [1, 3]
+'9223372036854775808.' 9223372036854775808
+'"x" ise: {}' ['Program', ['If', 'x', ['Body', ['Program']]]]
+'Panele Sayının ekle.' BLOCKED VALUE_Read
+'Panelin + 1.' BLOCKED VALUE_Read
+'fiil oluştur |Dış|: { fiil oluştur |Yenile|: { dön bu; } } Dıştan Yenile.' E_CONTEXT [1, 52]
+'Konsol\'a {"merhaba dünya"yı tut}"un 1ini yaz.' E_LITERAL [1, 33]
+'oluştur |Mehmet|; Mehmet: Panel(1);' E_PARSE [1, 32]
+'Panel(1)i sil.' E_PARSE [1, 6]
+'Konsol\'a {"merhaba dünya"yı tut}(1) yaz.' E_PARSE [1, 26]
+'' ['Program']
