@@ -1,0 +1,2303 @@
+{
+  "counts": {
+    "PASS": 78,
+    "FAIL": 0,
+    "BLOCKED": 1
+  },
+  "results": [
+    {
+      "id": "configure-owner",
+      "ast": [
+        "Program",
+        [
+          "Configure",
+          [],
+          "Konsol Paneli",
+          "Temizle",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "syntax_sha256": "0ee84ae4ef8802d5fe4c2a46f414eaa9fa56331f65c7264c8d2ec5ff82ac8fae",
+      "inspected": [
+        "Configure",
+        [],
+        "Konsol Paneli",
+        "Temizle",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-owner",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [],
+          "Panel",
+          "ekle",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          16
+        ]
+      ],
+      "syntax_sha256": "3c6f43e0dfa8eadbe7f2ccfc77ce518dca1ce1db7d74df0987c145b665b8dcdf",
+      "inspected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "observations": [
+        {
+          "transfer_target": "panel",
+          "value": [
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            20
+          ]
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "configure-row",
+      "ast": [
+        "Program",
+        [
+          "Configure",
+          [
+            "Row",
+            [
+              "Read",
+              [],
+              "Panel"
+            ],
+            6
+          ],
+          "sil",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "syntax_sha256": "d92b99f7ea7a74e20060553268ff6cbebc0800a645298d36fcf7013117932961",
+      "inspected": [
+        "Configure",
+        [
+          "Row",
+          [
+            "Read",
+            [],
+            "Panel"
+          ],
+          6
+        ],
+        "sil",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "inner-owner",
+      "ast": [
+        "Program",
+        [
+          "CallInner",
+          [],
+          "Ekran",
+          "Yazdır",
+          [],
+          "Konsol"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          27
+        ]
+      ],
+      "syntax_sha256": "4d8f9a19df6da1b90b9aff8fc5e6c2370ad32d8e3f6c6eb06fbfca638ae9f54e",
+      "inspected": [
+        "CallInner",
+        [],
+        "Ekran",
+        "Yazdır",
+        [],
+        "Konsol"
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "read-path",
+      "ast": [
+        "Program",
+        [
+          "Read",
+          [
+            [
+              "Enter",
+              "Ekran"
+            ]
+          ],
+          "Panel"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          19
+        ]
+      ],
+      "syntax_sha256": "2443fce6b6da0bfe006cf11c05388fd1e58946953cdc9967f0b6256b45e2e933",
+      "inspected": [
+        "Read",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel"
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-path",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [
+            [
+              "Enter",
+              "Ekran"
+            ]
+          ],
+          "Panel",
+          "ekle",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          26
+        ]
+      ],
+      "syntax_sha256": "a81b2fde5f8f9c38f49873df49273a41622d295879edcc75367a7688cb48d50a",
+      "inspected": [
+        "Transfer",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "configure-path",
+      "ast": [
+        "Program",
+        [
+          "Configure",
+          [
+            [
+              "Enter",
+              "Ekran"
+            ]
+          ],
+          "Panel",
+          "Temizle",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          26
+        ]
+      ],
+      "syntax_sha256": "812157c3554bd496878152cbc3567e4342f47088767d23133bf4e32cd5f22c88",
+      "inspected": [
+        "Configure",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "Temizle",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "inner-path",
+      "ast": [
+        "Program",
+        [
+          "CallInner",
+          [
+            [
+              "Enter",
+              "Ekran"
+            ]
+          ],
+          "Panel",
+          "Yenile",
+          [],
+          null
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          27
+        ]
+      ],
+      "syntax_sha256": "ef40c60141d2183770da6cfa30fc3c185dd5a9294f7e8c7739cac1c87e5c1715",
+      "inspected": [
+        "CallInner",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "Yenile",
+        [],
+        null
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-wrong-role",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "configure-old-inner",
+      "status": "PASS",
+      "diagnostic": "E_NOT_FOUND",
+      "position": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": "transfer-ambiguity",
+      "status": "PASS",
+      "diagnostic": "E_AMBIG",
+      "position": [
+        1,
+        10
+      ]
+    },
+    {
+      "id": "transfer-unique",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [],
+          "Konsol",
+          "Veri Oku",
+          [
+            "x"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          23
+        ]
+      ],
+      "syntax_sha256": "c03f9ec17eafecde2c0125d05ae588d077456d84874a3788e1ed78665661ce63",
+      "inspected": [
+        "Transfer",
+        [],
+        "Konsol",
+        "Veri Oku",
+        [
+          "x"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "configure-row-out",
+      "status": "PASS",
+      "diagnostic": "E_INDEX",
+      "position": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": "configure-row-deleted",
+      "status": "PASS",
+      "diagnostic": "E_NULL_SLOT",
+      "position": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": "configure-null-effect",
+      "ast": [
+        "Program",
+        [
+          "Configure",
+          [
+            "Row",
+            [
+              "Read",
+              [],
+              "Panel"
+            ],
+            6
+          ],
+          "sil",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "syntax_sha256": "d92b99f7ea7a74e20060553268ff6cbebc0800a645298d36fcf7013117932961",
+      "inspected": {
+        "length": 6,
+        "index": 6,
+        "slot": null
+      },
+      "status": "PASS"
+    },
+    {
+      "id": "body-empty-object",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "X",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          16
+        ]
+      ],
+      "syntax_sha256": "9bb7793c01610ed19c47490388924de446189b55305101194eeeb8f6fb0a5b45",
+      "inspected": [
+        "Declaration",
+        "X",
+        [],
+        false,
+        [
+          "Body",
+          [
+            "Program"
+          ]
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "list_value-empty-data",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "X",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Bind",
+          "x",
+          [
+            "List",
+            []
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          20
+        ]
+      ],
+      "syntax_sha256": "ae4084188a4507956b6c1ff7045f140cbb54721de0d5fb7efb98a32b2059bd86",
+      "inspected": [
+        "Bind",
+        "x",
+        [
+          "List",
+          []
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "declaration-shadow",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "X",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Declaration",
+                "X",
+                [],
+                false,
+                [
+                  "Body",
+                  [
+                    "Program"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          33
+        ]
+      ],
+      "syntax_sha256": "7401d26d80ea198e3940d856ad54b5dd4d6ef1da3c3b804505400c2502f5e637",
+      "inspected": [
+        "Declaration",
+        "X",
+        [],
+        false,
+        [
+          "Body",
+          [
+            "Program",
+            [
+              "Declaration",
+              "X",
+              [],
+              false,
+              [
+                "Body",
+                [
+                  "Program"
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "declaration-duplicate",
+      "status": "PASS",
+      "diagnostic": "E_DUPLICATE",
+      "position": [
+        1,
+        22
+      ]
+    },
+    {
+      "id": "params-collision",
+      "status": "PASS",
+      "diagnostic": "E_DUPLICATE",
+      "position": [
+        1,
+        34
+      ]
+    },
+    {
+      "id": "inner-not-callable",
+      "status": "PASS",
+      "diagnostic": "E_NOT_CALLABLE",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "sum-empty",
+      "status": "PASS",
+      "diagnostic": "E_EMPTY",
+      "position": [
+        1,
+        5
+      ]
+    },
+    {
+      "id": "sum-singleton",
+      "ast": [
+        "Program",
+        [
+          "Add",
+          [
+            "Access",
+            "sayı",
+            "sayı"
+          ],
+          [
+            "Access",
+            "sayı",
+            "sayı"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          13
+        ]
+      ],
+      "syntax_sha256": "044e2dc6c0a9207d0ff2de8060d53f864180a668985befebcfde962e3a87429a",
+      "inspected": [
+        10
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "sum-concat",
+      "ast": [
+        "Program",
+        [
+          "Add",
+          [
+            "Access",
+            "dizi",
+            "dizi"
+          ],
+          [
+            "Access",
+            "sayı",
+            "sayı"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          13
+        ]
+      ],
+      "syntax_sha256": "137bf77dcb6931746c2e2daaa1a7d2c8e07f658ee8411dbf658de138198cff51",
+      "inspected": [
+        1,
+        2,
+        5
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "product-divide-zero",
+      "status": "PASS",
+      "diagnostic": "E_DIV_ZERO",
+      "position": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "repeat-outside",
+      "status": "PASS",
+      "diagnostic": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "result-outside",
+      "status": "PASS",
+      "diagnostic": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "invoke-explicit",
+      "ast": [
+        "Program",
+        [
+          "CallLocal",
+          "Yenile",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          12
+        ]
+      ],
+      "syntax_sha256": "0ffa9076e0be70d467929c4ff1a654c45a8c8c31b454f338c5aa9183a3e3b12d",
+      "inspected": [
+        "CallLocal",
+        "Yenile",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "invoke-args-required",
+      "status": "PASS",
+      "diagnostic": "E_ARITY",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "statement-bare",
+      "ast": [
+        "Program",
+        [
+          "CallLocal",
+          "Yenile",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          8
+        ]
+      ],
+      "syntax_sha256": "d2bf3d0a3dbe13b7e8ada168bbf8236905b956d7d23c65e7f2364075213608fe",
+      "inspected": [
+        "CallLocal",
+        "Yenile",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "primary-self",
+      "status": "PASS",
+      "diagnostic": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "expression-precedence",
+      "ast": [
+        "Program",
+        [
+          "Add",
+          2,
+          [
+            "Multiply",
+            3,
+            4
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          11
+        ]
+      ],
+      "syntax_sha256": "c5134d23e1f6c3c2e7592f08cd93f2becf23bd98ff988748de401014a7ffe6b2",
+      "inspected": [
+        "Add",
+        2,
+        [
+          "Multiply",
+          3,
+          4
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "retention-append",
+      "status": "PASS",
+      "diagnostic": "E_DEFERRED",
+      "position": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": "result-return",
+      "ast": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          32
+        ]
+      ],
+      "syntax_sha256": "02d8763a4f4a74b96ee0422be3673c535e6e8e3067d4a5555ac72822c2b2261c",
+      "inspected": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "pipeline-forward",
+      "ast": [
+        "Program",
+        [
+          "Pipeline",
+          "konsol.kayıt",
+          [
+            "x"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          21
+        ]
+      ],
+      "syntax_sha256": "10f79c289056434be0fa504dbef472b9080a7fe205b5047b4130695f541ff210",
+      "inspected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          "x"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "pipeline-reverse",
+      "ast": [
+        "Program",
+        [
+          "Pipeline",
+          "konsol.kayıt",
+          [
+            "x"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          21
+        ]
+      ],
+      "syntax_sha256": "614b9119281f27142ded1f526b4144a34a821c54fb1e6a4c4913a7d05486ba9e",
+      "inspected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          "x"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-apostrophe",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [],
+          "Panel",
+          "ekle",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          17
+        ]
+      ],
+      "syntax_sha256": "12ec3a713f0242778ec5e87eecab78bcd23b5d9db33e09607a2d0fdf0f6ee06b",
+      "inspected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "inner-without-apostrophe",
+      "ast": [
+        "Program",
+        [
+          "CallInner",
+          [],
+          "Ekran",
+          "Yazdır",
+          [],
+          "Konsol"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "syntax_sha256": "06f04b777229a087c336a3c2f54c8a32c3b21b35ee9095db4f95389979f7847e",
+      "inspected": [
+        "CallInner",
+        [],
+        "Ekran",
+        "Yazdır",
+        [],
+        "Konsol"
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "read-name-role-collision",
+      "status": "PASS",
+      "diagnostic": "E_AMBIG",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "literal-invalid-character",
+      "status": "PASS",
+      "diagnostic": "E_LITERAL",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "literal-decimal",
+      "ast": [
+        "Program",
+        [
+          "DEC",
+          1.5
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "syntax_sha256": "3b89e13147ea4fb8818d8642e9bd153c7a8935218d04039311e68abad53769f8",
+      "inspected": [
+        "DEC",
+        1.5
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "verb_ref-dot",
+      "status": "PASS",
+      "diagnostic": "E_PARSE",
+      "position": [
+        1,
+        13
+      ]
+    },
+    {
+      "id": "declaration-nfc",
+      "status": "PASS",
+      "diagnostic": "E_DUPLICATE",
+      "position": [
+        1,
+        24
+      ]
+    },
+    {
+      "id": "declaration-turkish-i",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "I",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "İ",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          26
+        ]
+      ],
+      "syntax_sha256": "4341340fdea81876f82de4d93c630b205b2bbe8734fa431bc07e3b87a2a3a25d",
+      "inspected": [
+        "Program",
+        [
+          "Declaration",
+          "I",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "İ",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "pipeline-alias",
+      "ast": [
+        "Program",
+        [
+          "Pipeline",
+          "konsol.kayıt",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          21
+        ]
+      ],
+      "syntax_sha256": "085903b129599f8b6406a15f9f56283250af7a99e05d92559298c0a9ad0fed39",
+      "inspected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          20
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "pipeline-alias-clash",
+      "status": "PASS",
+      "diagnostic": "E_ALIAS",
+      "position": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": "row-visible-no-grant",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": "row-grant-no-read",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "scope-no-enter",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "scope-multi-hop",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [
+            [
+              "Enter",
+              "Ekran"
+            ],
+            [
+              "Enter",
+              "Oda"
+            ]
+          ],
+          "Panel",
+          "ekle",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          34
+        ]
+      ],
+      "syntax_sha256": "d6ed6646f25bd119b597c149ab4257aa1a16c16f095a7624c9e815bd038a84f3",
+      "inspected": [
+        "Transfer",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ],
+          [
+            "Enter",
+            "Oda"
+          ]
+        ],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "scope-multi-hop-denied",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-no-transfer",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-wrong-type",
+      "status": "PASS",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-missing",
+      "status": "PASS",
+      "diagnostic": "E_ARITY",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "own-alias-rebind",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Ali",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "Mehmet",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Bind",
+          "mehmet",
+          [
+            "Access",
+            "ali",
+            "ali"
+          ]
+        ],
+        [
+          "Bind",
+          "mehmet",
+          [
+            "List",
+            []
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          58
+        ]
+      ],
+      "syntax_sha256": "193e2645b596dabf12eeb0221e29745a0c9d664f0e33ecd04589ec9bd532d0b5",
+      "inspected": [
+        "Bind",
+        "mehmet",
+        [
+          "List",
+          []
+        ]
+      ],
+      "observations": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ],
+        [
+          "Bind",
+          "mehmet",
+          "ali",
+          "@1",
+          true
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "own-source-rebind",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Ali",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "Mehmet",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Bind",
+          "mehmet",
+          [
+            "Access",
+            "ali",
+            "ali"
+          ]
+        ],
+        [
+          "Bind",
+          "ali",
+          [
+            "List",
+            []
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          55
+        ]
+      ],
+      "syntax_sha256": "1bab951e1002eb5b0d77bdfedbb46e9a28eebfc030576aea1dd63423c7300148",
+      "inspected": [
+        "Bind",
+        "ali",
+        [
+          "List",
+          []
+        ]
+      ],
+      "observations": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ],
+        [
+          "Bind",
+          "ali",
+          "ali",
+          "@1",
+          true
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "own-alias-read-no-configure",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        14
+      ]
+    },
+    {
+      "id": "own-access-distinct-read",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Ali",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "Mehmet",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Bind",
+          "mehmet",
+          [
+            "Access",
+            "ali",
+            "ali"
+          ]
+        ],
+        [
+          "Read",
+          [],
+          "Mehmet"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          56
+        ]
+      ],
+      "syntax_sha256": "164e5d8ffa512f1a1615bfccd30cb1f9acb8d1a4d4cabb6ff723cb6b27ebd89c",
+      "inspected": [
+        "Read",
+        [],
+        "Mehmet"
+      ],
+      "observations": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "own-temporary-bound",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Mehmet",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Bind",
+          "mehmet",
+          [
+            "List",
+            [
+              20
+            ]
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          33
+        ]
+      ],
+      "syntax_sha256": "4ecc42b4d5d4cb4fbd6e46bb26b8b5a691ca89e84c41a1a80cbd2285e1aa48d3",
+      "inspected": [
+        "Bind",
+        "mehmet",
+        [
+          "List",
+          [
+            20
+          ]
+        ]
+      ],
+      "observations": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "@1",
+          false
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-self-upgrade",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        37
+      ]
+    },
+    {
+      "id": "transfer-receiver-full",
+      "ast": [
+        "Program",
+        [
+          "Fiil",
+          "gir",
+          [
+            "veri"
+          ],
+          true,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                [
+                  "Access",
+                  "gir/@veri",
+                  "gir/@veri"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "Transfer",
+          [],
+          "Konsol",
+          "gir",
+          [
+            "Merhaba Dünya"
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          30
+        ]
+      ],
+      "syntax_sha256": "0fabb4fbedda4bccb89818cd778a32fd064fe19321dc44216ad6f8c8b9ed7bd6",
+      "inspected": [
+        "Program",
+        [
+          "Fiil",
+          "gir",
+          [
+            "veri"
+          ],
+          true,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                [
+                  "Access",
+                  "gir/@veri",
+                  "gir/@veri"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "Transfer",
+          [],
+          "Konsol",
+          "gir",
+          [
+            "Merhaba Dünya"
+          ]
+        ]
+      ],
+      "observations": [
+        {
+          "receiver": "konsol",
+          "parameters": {
+            "veri": "Merhaba Dünya"
+          }
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transfer-arity-full",
+      "status": "PASS",
+      "diagnostic": "E_ARITY",
+      "position": [
+        2,
+        10
+      ]
+    },
+    {
+      "id": "transfer-type-full",
+      "status": "PASS",
+      "diagnostic": "E_TYPE",
+      "position": [
+        2,
+        12
+      ]
+    },
+    {
+      "id": "transfer-multiple-extra",
+      "status": "PASS",
+      "diagnostic": "E_ARITY",
+      "position": [
+        1,
+        15
+      ]
+    },
+    {
+      "id": "complete-repeat-return",
+      "ast": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "If",
+                0,
+                [
+                  "Repeat"
+                ]
+              ],
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          49
+        ]
+      ],
+      "syntax_sha256": "5485b1c4d607ffd05cc571ecb32175ad4681d79ac3948ad40f2dfd5b1ddbd3a7",
+      "inspected": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "If",
+                0,
+                [
+                  "Repeat"
+                ]
+              ],
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "unicode-position",
+      "status": "PASS",
+      "diagnostic": "E_TAG",
+      "position": [
+        2,
+        6
+      ]
+    },
+    {
+      "id": "numeric-overflow",
+      "status": "PASS",
+      "diagnostic": "E_RANGE",
+      "position": [
+        1,
+        21
+      ]
+    },
+    {
+      "id": "negative-division",
+      "ast": [
+        "Program",
+        [
+          "Divide",
+          [
+            "Negate",
+            5
+          ],
+          2
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          8
+        ]
+      ],
+      "syntax_sha256": "32e70902f553ebf64ac6507a79f4ea07c84ad787977f02e0f1bd2c21918c1cf3",
+      "inspected": [
+        -2
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "transferred-ordinal",
+      "ast": [
+        "Program",
+        [
+          "Configure",
+          [
+            "Row",
+            [
+              "Read",
+              [],
+              "Panel"
+            ],
+            6
+          ],
+          "sil",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          25
+        ]
+      ],
+      "syntax_sha256": "d92b99f7ea7a74e20060553268ff6cbebc0800a645298d36fcf7013117932961",
+      "inspected": [
+        "Configure",
+        [
+          "Row",
+          [
+            "Read",
+            [],
+            "Panel"
+          ],
+          6
+        ],
+        "sil",
+        []
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "owner-no-implicit-invoke",
+      "status": "PASS",
+      "diagnostic": "E_NOT_FOUND",
+      "position": [
+        1,
+        8
+      ]
+    },
+    {
+      "id": "unicode-token-spans",
+      "ast": [
+        "Program",
+        [
+          "Transfer",
+          [],
+          "Panel",
+          "ekle",
+          [
+            20
+          ]
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          17
+        ]
+      ],
+      "syntax_sha256": "c2a52421b7631c0bd191cfc532056547293579857196730a9d2716ea293dc4b8",
+      "inspected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "tokens": [
+        [
+          "TRANSFER",
+          "panel",
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            8
+          ]
+        ],
+        [
+          "INT",
+          20,
+          [
+            2,
+            9
+          ],
+          [
+            2,
+            11
+          ]
+        ],
+        [
+          "VERB",
+          "ekle",
+          [
+            2,
+            12
+          ],
+          [
+            2,
+            16
+          ]
+        ],
+        [
+          "DOT",
+          ".",
+          [
+            2,
+            16
+          ],
+          [
+            2,
+            17
+          ]
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "return-runtime",
+      "ast": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          32
+        ]
+      ],
+      "syntax_sha256": "02d8763a4f4a74b96ee0422be3673c535e6e8e3067d4a5555ac72822c2b2261c",
+      "inspected": [
+        "CallLocal",
+        "F",
+        []
+      ],
+      "status": "BLOCKED",
+      "reason": "Static return/call AST verified. Executing the body and observing its result requires Runtime."
+    },
+    {
+      "id": "apostrophe-unknown-suffix",
+      "status": "PASS",
+      "diagnostic": "E_TAG",
+      "position": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "standalone-artifact",
+      "ast": [
+        "Program",
+        [
+          "List",
+          []
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "syntax_sha256": "82c497fb5c638a256ffd901a13c84e3cc963f9a3d9b218ce7bca5898981f2c5b",
+      "inspected": [
+        "List",
+        []
+      ],
+      "observations": [],
+      "status": "PASS"
+    },
+    {
+      "id": "alias-no-read-upgrade",
+      "ast": [
+        "Program",
+        [
+          "Bind",
+          "ayna",
+          [
+            "Access",
+            "panel",
+            "panel"
+          ]
+        ],
+        [
+          "Read",
+          [],
+          "Ayna"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          22
+        ]
+      ],
+      "syntax_sha256": "3d83cc3e30243ee78f35cd21297eb801595db04f6723922b6d445e9f4b53fab3",
+      "inspected": [
+        "Read",
+        [],
+        "Ayna"
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "alias-bind-denial",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "declared-child-read",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Dış",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Declaration",
+                "İç",
+                [],
+                false,
+                [
+                  "Body",
+                  [
+                    "Program"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "Read",
+          [
+            [
+              "Enter",
+              "Dış"
+            ]
+          ],
+          "İç"
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          47
+        ]
+      ],
+      "syntax_sha256": "7b83288ed9c423bbad5f5a5afb9d68c4e0629880a0d79190f26fd87c429f73bc",
+      "inspected": [
+        "Read",
+        [
+          [
+            "Enter",
+            "Dış"
+          ]
+        ],
+        "İç"
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "declared-child-inner",
+      "ast": [
+        "Program",
+        [
+          "Declaration",
+          "Dış",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Fiil",
+                "Yenile",
+                [],
+                false,
+                [
+                  "Body",
+                  [
+                    "Program"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallInner",
+          [],
+          "Dış",
+          "Yenile",
+          [],
+          null
+        ]
+      ],
+      "span": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          60
+        ]
+      ],
+      "syntax_sha256": "726370ffb37011dd62d1673f43abb1872a661743538eb13db7026293bd372f49",
+      "inspected": [
+        "CallInner",
+        [],
+        "Dış",
+        "Yenile",
+        [],
+        null
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "inner-child-denied",
+      "status": "PASS",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        20
+      ]
+    }
+  ]
+}

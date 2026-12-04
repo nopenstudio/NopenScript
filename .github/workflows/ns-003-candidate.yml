@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'Specifications/NS-003-SOZ-DIZIMI-v0.2.*'
+      - 'Specifications/NS-003-SOZ-DIZIMI-v0.3.*'
       - 'Tests/NS-003/**'
       - 'scripts/*ns003*'
       - '.github/workflows/ns-003-candidate.yml'
@@ -11,6 +12,7 @@ on:
     branches: [docs/ns-003-syntax-theory]
     paths:
       - 'Specifications/NS-003-SOZ-DIZIMI-v0.2.*'
+      - 'Specifications/NS-003-SOZ-DIZIMI-v0.3.*'
       - 'Tests/NS-003/**'
       - 'scripts/*ns003*'
       - '.github/workflows/ns-003-candidate.yml'
@@ -37,7 +39,10 @@ jobs:
       - name: Verify grammar, source fingerprint and PDF
         run: |
           python scripts/check_ns003_grammar.py
-          source=Specifications/NS-003-SOZ-DIZIMI-v0.2
+          source=Specifications/NS-003-SOZ-DIZIMI-v0.3
+          python scripts/check_ns003_grammar.py "$source.md"
+          python Tests/NS-003/v03/check.py --evidence /tmp/ns003-raw.json
+          diff -u Tests/NS-003/v03/evidence.json /tmp/ns003-raw.json
           python scripts/render_ns003_candidate.py "$source.md" /tmp/ns003.pdf
           for file in "$source.pdf" /tmp/ns003.pdf; do
             pdftotext -nopgbrk "$file" "$file.txt"

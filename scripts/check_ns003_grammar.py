@@ -2,12 +2,13 @@
 """Validate NS-003 token grammar and fixture inventory without running source programs."""
 import json
 import re
+import sys
 from pathlib import Path
 
 from lark import Lark, UnexpectedInput
 
 root = Path(__file__).resolve().parents[1]
-spec = root / "Specifications/NS-003-SOZ-DIZIMI-v0.2.md"
+spec = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "Specifications/NS-003-SOZ-DIZIMI-v0.2.md"
 grammar = spec.read_text(encoding="utf-8").split("~~~ebnf\n", 1)[1].split("\n~~~", 1)[0]
 rules = re.findall(r"^(\w+):", grammar, re.MULTILINE)
 data = json.loads((root / "Tests/NS-003/fixtures.json").read_text(encoding="utf-8"))
