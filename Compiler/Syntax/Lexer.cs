@@ -136,6 +136,13 @@ public sealed class Lexer
             do Advance(); while (Peek() is ' ' or '\t');
         }
 
+        if (Peek() == '\uFEFF')
+        {
+            var bom = Position;
+            Advance();
+            throw Error("E_TAG", "BOM is only permitted at the start of the source or inside a literal.", bom);
+        }
+
         throw Error("E_TAG", "Expected a delimited Macro Name with one or more words.", start);
     }
 

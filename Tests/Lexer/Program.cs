@@ -267,6 +267,30 @@ var tests = new (string Name, Action Run)[]
         Eq("\uFEFF", quoted.Tokens[1].Literal!.Value.DecodedText);
         Eq(new SourceSpan(new(0, 1, 1), new(5, 1, 4)), quoted.Tokens[0].Span);
     }),
+    ("R2 Macro Name BOM selects the exact offending scalar", () =>
+    {
+        (string Source, SourceSpan Span)[] cases =
+        [
+            ("|A\uFEFFB|", new(new(2, 1, 3), new(5, 1, 4))),
+            ("|\uFEFFA|", new(new(1, 1, 2), new(4, 1, 3))),
+            ("|A \uFEFFB|", new(new(3, 1, 4), new(6, 1, 5))),
+            ("|𐐀\uFEFFB|", new(new(5, 1, 3), new(8, 1, 4))),
+            ("\uFEFF// ok\r\n|𐐀 \uFEFFB|", new(new(16, 2, 4), new(19, 2, 5))),
+        ];
+        foreach (var (source, expected) in cases)
+        {
+            var text = SourceText.FromUtf8(Encoding.UTF8.GetBytes(source));
+            try { Lexer.Lex(text); }
+            catch (SourceException error)
+            {
+                Eq("E_TAG", error.Diagnostic.Code);
+                Eq(expected, error.Diagnostic.Span);
+                Eq("\uFEFF", text.GetText(error.Diagnostic.Span));
+                continue;
+            }
+            throw new InvalidOperationException("Expected Macro Name BOM rejection.");
+        }
+    }),
     ("R1 Unicode 15 NFC conformance and Macro Name separators", () =>
     {
         var r = Lex("x́\U00010EFD x\U00010EFD́ |x́\U00010EFD\t B|");
