@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "commands": {
+    "parser": ["dotnet", "Tests/Golden/ParserAdapter/bin/Release/net10.0/Nopen.Golden.ParserAdapter.dll"]
+  }
+}
