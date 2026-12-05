@@ -1,0 +1,18 @@
+Python 3.12.14 / UCD 15.0.0 / Lark 1.2.2 / Markdown 3.10 / WeasyPrint 68.1
+Commands: see README.md. Counts below are from local runs, all listed commands exited 0.
+
+PASS baseline v0.2/v0.3 token grammar: 26 productions, 56 historical tests
+PASS baseline v0.3 raw source: 78 PASS / 0 FAIL / 1 BLOCKED, exact evidence match
+PASS migration matrix: 135 historical fixture IDs, no duplicates/missing IDs
+PASS v0.4 raw source and symbolic oracles: 76 PASS / 0 FAIL / 2 BLOCKED
+PASS v0.4 evidence.json reproduced byte-for-byte on two independent executions
+BLOCKED repeat-structural: loop reexecution and accumulation require production Runtime
+BLOCKED runtime-call-result: real call execution/result requires production Runtime
+PASS v0.4 PDF re-render: pdftotext -layout exact match and source SHA found on cover
+PASS v0.4 PDF: visual overview of all 5 A4 pages
+PASS Compiler/ and Runtime/ diff against e04ec05: empty
+BLOCKED #6 ABI, #7 wider golden corpus, #23 real applications
+
+SHA-256 Markdown 1a54017420c85d83e7347f154994ad6bc0752064171c952d988330792a0e8e37
+SHA-256 PDF 356f0210a3fccfbda1d3c54f2127b361f8c2be628b35abc779d970d91612b8ca
+SHA-256 evidence bc909c44dbfabeeff4b5d71bb0410a385d86a638e329de324243c1fd0eb94963

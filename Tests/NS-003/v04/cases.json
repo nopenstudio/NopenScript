@@ -1,0 +1,3643 @@
+{
+  "environments": {
+    "base": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "alias-descendant": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ],
+        "Ayna/Panel": [
+          "Configure",
+          "Read",
+          "Configure:1"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "no-row": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Configure"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "no-destination": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "no-child-call": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Read"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "transfer-only": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "text-append": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "text-transfer-only": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Transfer"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "restricted-alias": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Configure"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      }
+    },
+    "old-ile-alias": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      },
+      "aliases": {
+        "ile": ">>"
+      }
+    },
+    "new-alias": {
+      "objects": {
+        "Ekran": {
+          "type": "ekran"
+        },
+        "Ekran/Panel": {
+          "type": "panel",
+          "value": [
+            "secret",
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "Ekran/Yazdır": {
+          "type": "fiil"
+        },
+        "Panel": {
+          "type": "panel",
+          "value": [
+            20
+          ]
+        },
+        "Konsol": {
+          "type": "konsol"
+        },
+        "Ayna": {
+          "type": "ekran"
+        },
+        "Sayı": {
+          "type": "nesne",
+          "value": [
+            20
+          ]
+        },
+        "A": {
+          "value": [
+            1
+          ]
+        },
+        "A B": {
+          "value": [
+            2
+          ]
+        },
+        "Konsol Paneli": {
+          "type": "panel"
+        }
+      },
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Configure:6"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Panel": [
+          "Read",
+          "Transfer",
+          "Configure",
+          "Configure:1",
+          "Access"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer",
+          "Configure"
+        ],
+        "Ayna": [
+          "Access",
+          "Bind",
+          "Enter"
+        ],
+        "Sayı": [
+          "Read",
+          "Access"
+        ],
+        "A": [
+          "Read",
+          "Access"
+        ],
+        "A B": [
+          "Read",
+          "Access"
+        ],
+        "Konsol Paneli": [
+          "Configure"
+        ]
+      },
+      "verbs": {
+        "temizle": {
+          "params": [
+            {
+              "tag": "panel",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "tazele": {
+          "params": [
+            {
+              "tag": "ekran",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ]
+        },
+        "ekle": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "sil": {
+          "params": [
+            {
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "destroy"
+        },
+        "veri oku": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "TEXT"
+            }
+          ]
+        },
+        "topla": {
+          "params": [
+            {
+              "tag": "List",
+              "roles": [
+                "Configure"
+              ]
+            }
+          ],
+          "effect": "sum"
+        },
+        "b c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        },
+        "c": {
+          "params": [
+            {
+              "roles": [
+                "Transfer"
+              ]
+            },
+            {
+              "tag": "INT"
+            }
+          ]
+        }
+      },
+      "inner": {
+        "Ekran/Yazdır": {
+          "destination": "konsol",
+          "params": []
+        }
+      },
+      "aliases": {
+        "artı": "+"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "empty-root",
+      "source": "",
+      "environment": "base",
+      "expected": {
+        "ast": [
+          "RootLoop",
+          []
+        ]
+      }
+    },
+    {
+      "id": "ile-singleton",
+      "source": "9 ile (5+5).",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              9
+            ],
+            [
+              "INT",
+              10
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-explicit-singleton",
+      "source": "9 ile [5+5].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              9
+            ],
+            [
+              "List",
+              [
+                [
+                  "INT",
+                  10
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-explicit-list",
+      "source": "9 ile [10,20].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              9
+            ],
+            [
+              "List",
+              [
+                [
+                  "INT",
+                  10
+                ],
+                [
+                  "INT",
+                  20
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-multi-result",
+      "source": "9 ile ([10,20]+30).",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              9
+            ],
+            [
+              "List",
+              [
+                [
+                  "INT",
+                  10
+                ],
+                [
+                  "INT",
+                  20
+                ],
+                [
+                  "INT",
+                  30
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-chain",
+      "source": "1 ile 2 ile 3.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              1
+            ],
+            [
+              "INT",
+              2
+            ],
+            [
+              "INT",
+              3
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-group-chain",
+      "source": "1 ile (2 ile 3).",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              1
+            ],
+            [
+              "List",
+              [
+                [
+                  "INT",
+                  2
+                ],
+                [
+                  "INT",
+                  3
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "ile-empty-list",
+      "source": "1 ile [].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              1
+            ],
+            [
+              "List",
+              []
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "list-duplicates",
+      "source": "[1,1,2].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "List",
+          [
+            [
+              "INT",
+              1
+            ],
+            [
+              "INT",
+              1
+            ],
+            [
+              "INT",
+              2
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "typed-byte-eq",
+      "source": "0x01 = 1.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              0
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "typed-char-eq",
+      "source": "'x' = \"x\".",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              0
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "sequence-eq",
+      "source": "[1,2] = [1,2].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              1
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "sequence-order",
+      "source": "[1,2] = [2,1].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              0
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "exact-list-nesting",
+      "source": "[[1],2] = [1,2].",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              0
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "byte-arithmetic",
+      "source": "0x01 + 1.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              2
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "byte-signature",
+      "source": "Panele 0x14 ekle.",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        13
+      ]
+    },
+    {
+      "id": "char-signature",
+      "source": "Konsol'a 'x' Veri Oku.",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        14
+      ]
+    },
+    {
+      "id": "operator-second-span",
+      "source": "1 / 1. 1 / 0.",
+      "environment": "base",
+      "diagnostic": "E_DIV_ZERO",
+      "position": [
+        1,
+        10
+      ]
+    },
+    {
+      "id": "literal-range",
+      "source": "9223372036854775808.",
+      "environment": "base",
+      "diagnostic": "E_RANGE",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "sum-overflow",
+      "source": "9223372036854775807 + 1.",
+      "environment": "base",
+      "diagnostic": "E_RANGE",
+      "position": [
+        1,
+        21
+      ]
+    },
+    {
+      "id": "condition-string",
+      "source": "\"x\" ise: {}",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "condition-not-boolean",
+      "source": "2 ise: {}",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "condition-byte",
+      "source": "0x01 ise: {}",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "read-consumption",
+      "source": "Panelin + 1.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              21
+            ]
+          ]
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "read-argument",
+      "source": "Panele Sayının ekle.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "Read",
+            [],
+            "sayı",
+            "sayı"
+          ],
+          [
+            "Call",
+            "ekle",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "panel",
+                  "panel"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "Result",
+                  [
+                    [
+                      "INT",
+                      20
+                    ]
+                  ]
+                ],
+                []
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "computed-index",
+      "source": "oluştur |X|. oluştur |i|. X: [10,20]. i: 1. X_i+1_.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "INT",
+          20
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "unicode-index",
+      "source": "oluştur |X|. X: [10,20]. X₂.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "INT",
+          20
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "multi-index",
+      "source": "oluştur |X|. X: [[10,20],[30,40]]. X_2,1_.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "INT",
+          30
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "three-index",
+      "source": "oluştur |X|. X: [[[10,20]]]. X_1,1,2_.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "INT",
+          20
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "nested-index",
+      "source": "oluştur |X|. oluştur |B|. X: [10,20]. B: [2]. X_B_1__.",
+      "environment": "base",
+      "expected": [
+        "Eval",
+        [
+          "INT",
+          20
+        ]
+      ],
+      "project": "last"
+    },
+    {
+      "id": "zero-index",
+      "source": "Panel_0_.",
+      "environment": "base",
+      "diagnostic": "E_INDEX",
+      "position": [
+        1,
+        7
+      ]
+    },
+    {
+      "id": "negative-index",
+      "source": "Panel_-1_.",
+      "environment": "base",
+      "diagnostic": "E_INDEX",
+      "position": [
+        1,
+        7
+      ]
+    },
+    {
+      "id": "index-type",
+      "source": "Panel_1.0_.",
+      "environment": "base",
+      "diagnostic": "E_TYPE",
+      "position": [
+        1,
+        7
+      ]
+    },
+    {
+      "id": "index-bounds",
+      "source": "Panel_2_.",
+      "environment": "base",
+      "diagnostic": "E_INDEX",
+      "position": [
+        1,
+        7
+      ]
+    },
+    {
+      "id": "old-index-parens",
+      "source": "Panel(1).",
+      "environment": "base",
+      "diagnostic": "E_PARSE",
+      "position": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "old-index-brackets",
+      "source": "Panel[1].",
+      "environment": "base",
+      "diagnostic": "E_PARSE",
+      "position": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "old-semicolon",
+      "source": "oluştur |X|;",
+      "environment": "base",
+      "diagnostic": "E_TAG",
+      "position": [
+        1,
+        12
+      ]
+    },
+    {
+      "id": "malformed-apostrophe",
+      "source": "Panel''in.",
+      "environment": "base",
+      "diagnostic": "E_TAG",
+      "position": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "nfc-duplicate",
+      "source": "oluştur |Güç|. oluştur |Güç|.",
+      "environment": "base",
+      "diagnostic": "E_DUPLICATE",
+      "position": [
+        1,
+        24
+      ]
+    },
+    {
+      "id": "turkish-i",
+      "source": "oluştur |I|. oluştur |İ|.",
+      "environment": "base",
+      "expected": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "ı",
+              []
+            ],
+            [
+              "Object",
+              "i",
+              []
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "utf8-invalid",
+      "source": null,
+      "environment": "base",
+      "diagnostic": "E_UTF8",
+      "offset": 2,
+      "hex": "3130ff2e"
+    },
+    {
+      "id": "spans-decimal",
+      "source": "// 🌱\n1.5.",
+      "environment": "base",
+      "expected": {
+        "spans": [
+          [
+            "DEC",
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              4
+            ]
+          ],
+          [
+            "DOT",
+            [
+              2,
+              4
+            ],
+            [
+              2,
+              5
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "qualified-boundary",
+      "source": "Yenile.Kapat.",
+      "environment": "base",
+      "diagnostic": "E_PARSE",
+      "position": [
+        1,
+        13
+      ]
+    },
+    {
+      "id": "scoped-identity",
+      "source": "oluştur |Ali|. oluştur |Dış|: { oluştur |İç|. İç: Ali. } Dıştaki İçin.",
+      "environment": "base",
+      "expected": {
+        "links": {
+          "dış/iç": "ali"
+        },
+        "events": [
+          [
+            "Bind",
+            "dış/iç",
+            "dış/iç",
+            "ali"
+          ],
+          [
+            "Read",
+            [
+              [
+                "Enter",
+                "dış",
+                "dış"
+              ]
+            ],
+            "dış/iç",
+            "ali"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "alias-descendant-denied",
+      "source": "Ayna: Ekran. Aynadaki Paneli Temizle.",
+      "environment": "base",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        23
+      ]
+    },
+    {
+      "id": "alias-descendant-allowed",
+      "source": "Ayna: Ekran. Aynadaki Paneli Temizle.",
+      "environment": "alias-descendant",
+      "expected": {
+        "events": [
+          [
+            "Bind",
+            "ayna",
+            "ayna",
+            "ekran"
+          ],
+          [
+            "Call",
+            "temizle",
+            [
+              [
+                "Enter",
+                "ayna",
+                "ekran"
+              ]
+            ],
+            [
+              [
+                [
+                  "Access",
+                  "ayna/panel",
+                  "ekran/panel"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "alias-row-denied",
+      "source": "Ayna: Ekran. Aynadaki Panel_1_yı sil.",
+      "environment": "base",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        23
+      ]
+    },
+    {
+      "id": "alias-row-grant",
+      "source": "Ayna: Ekran. Aynadaki Panel_1_yı sil.",
+      "environment": "alias-descendant",
+      "expected": {
+        "events": [
+          [
+            "Bind",
+            "ayna",
+            "ayna",
+            "ekran"
+          ],
+          [
+            "Call",
+            "sil",
+            [
+              [
+                "Enter",
+                "ayna",
+                "ekran"
+              ]
+            ],
+            [
+              [
+                [
+                  "Access",
+                  "ayna/panel",
+                  "ekran/panel"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            [
+              1
+            ]
+          ],
+          [
+            "NullSlot",
+            "ekran/panel",
+            [
+              1
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "row-independent-grant",
+      "source": "Ekrandaki Panel_1_yı sil.",
+      "environment": "no-row",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "slot-null-not-empty",
+      "source": "Panel_1_yı sil. Panel_1_.",
+      "environment": "base",
+      "diagnostic": "E_NULL",
+      "position": [
+        1,
+        23
+      ]
+    },
+    {
+      "id": "rebind-retains-ali",
+      "source": "oluştur |Ali|. oluştur |Mehmet|. Ali: [42]. Mehmet: Ali. Mehmet: []. Ali + 1.",
+      "environment": "base",
+      "expected": {
+        "links": {
+          "ali": "@1",
+          "mehmet": "@2"
+        },
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                43
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "destroy-through-alias",
+      "source": "oluştur |Mehmet|. Mehmet: Panel. Paneli sil. Mehmetin.",
+      "environment": "base",
+      "diagnostic": "E_NULL",
+      "position": [
+        1,
+        46
+      ]
+    },
+    {
+      "id": "alias-root-configure",
+      "source": "Ayna: Ekran. Aynayı tazele.",
+      "environment": "restricted-alias",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        14
+      ]
+    },
+    {
+      "id": "nested-tut-order",
+      "source": "{ 1 tut. { 2 tut. } 3 tut. } 4 tut.",
+      "environment": "base",
+      "expected": {
+        "results": {
+          "root": [
+            [
+              "INT",
+              1
+            ],
+            [
+              "INT",
+              3
+            ]
+          ],
+          "loop@1:1": [
+            [
+              "INT",
+              2
+            ]
+          ],
+          "Runtime": [
+            [
+              "INT",
+              4
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "root-tut-continues",
+      "source": "19u tut. 20 tut.",
+      "environment": "base",
+      "expected": {
+        "results": {
+          "Runtime": [
+            [
+              "INT",
+              19
+            ],
+            [
+              "INT",
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "repeat-structural",
+      "source": "{ 1 tut. tekrarla. }",
+      "environment": "base",
+      "expected": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Loop",
+              "loop@1:1",
+              [
+                [
+                  "Tut",
+                  "root",
+                  [
+                    "INT",
+                    1
+                  ]
+                ],
+                [
+                  "Repeat",
+                  "loop@1:1"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      "pending": "Loop reexecution and accumulation require production Runtime"
+    },
+    {
+      "id": "legacy-tut",
+      "source": "Konsol'a {\"merhaba dünya\"yı tut}\"un 1ini yaz.",
+      "environment": "base",
+      "diagnostic": "E_LITERAL",
+      "position": [
+        1,
+        33
+      ]
+    },
+    {
+      "id": "inner-destination",
+      "source": "Ekran'dan Konsol'a yazdır.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "CallInner",
+            [],
+            [
+              "Access",
+              "ekran",
+              "ekran"
+            ],
+            "ekran/yazdır",
+            "ekran/yazdır",
+            [
+              "Access",
+              "konsol",
+              "konsol"
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "inner-destination-grant",
+      "source": "Ekran'dan Konsol'a yazdır.",
+      "environment": "no-destination",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "inner-child-grant",
+      "source": "Ekran'dan Konsol'a yazdır.",
+      "environment": "no-child-call",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        20
+      ]
+    },
+    {
+      "id": "inner-destination-missing",
+      "source": "Ekran'dan yazdır.",
+      "environment": "base",
+      "diagnostic": "E_ARITY",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "inner-self",
+      "source": "oluştur |Dış|: { oluştur |Yenile|: Tam Sayı { bu tut. } } Dıştan 10 Yenile.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "CallInner",
+            [],
+            [
+              "Access",
+              "dış",
+              "dış"
+            ],
+            "dış/yenile",
+            "dış/yenile",
+            null
+          ]
+        ],
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "dış",
+              [
+                [
+                  "Fiil",
+                  "dış/yenile",
+                  [
+                    "tam sayı"
+                  ],
+                  [
+                    {
+                      "tag": "INT",
+                      "roles": []
+                    }
+                  ],
+                  [
+                    [
+                      "Tut",
+                      "root",
+                      [
+                        "Access",
+                        "dış",
+                        "dış"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "CallInner",
+                  [],
+                  [
+                    "Access",
+                    "dış",
+                    "dış"
+                  ],
+                  "dış/yenile",
+                  "dış/yenile",
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "root-self",
+      "source": "bu tut.",
+      "environment": "base",
+      "diagnostic": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "combined-role",
+      "source": "oluştur |yazdır|: Konsol, Yazı { 1. Parametreye 2. Parametreyi ekle. Ekranı tazele. }\nKonsol ile \"Merhaba Dünya\"yı yazdır.",
+      "environment": "text-append",
+      "expected": {
+        "events": [
+          [
+            "Call",
+            "yazdır",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Configure",
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "Merhaba Dünya"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "grouped-role-lacks-transfer",
+      "source": "oluştur |yazdır|: Konsol, Yazı { 1. Parametreye 2. Parametreyi ekle. Ekranı tazele. }\n(Konsol ile \"Merhaba Dünya\")yı yazdır.",
+      "environment": "text-append",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        2,
+        32
+      ]
+    },
+    {
+      "id": "explicit-transfer-call",
+      "source": "oluştur |yazdır|: Konsol, Yazı { 1. Parametreye 2. Parametreyi ekle. Ekranı tazele. }\nKonsol'a \"Merhaba Dünya\"yı yazdır.",
+      "environment": "text-transfer-only",
+      "expected": {
+        "events": [
+          [
+            "Call",
+            "yazdır",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "Merhaba Dünya"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "combined-missing-configure",
+      "source": "oluştur |yazdır|: Konsol, Yazı { 1. Parametreye 2. Parametreyi ekle. Ekranı tazele. }\nKonsol ile \"Merhaba Dünya\"yı yazdır.",
+      "environment": "text-transfer-only",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": "transfer-body-self-bind",
+      "source": "oluştur |F|: Konsol { bu: []. }",
+      "environment": "base",
+      "diagnostic": "E_PERMISSION",
+      "position": [
+        1,
+        23
+      ]
+    },
+    {
+      "id": "multiword-ambiguity",
+      "source": "Konsol'a A B C.",
+      "environment": "base",
+      "diagnostic": "E_AMBIG",
+      "position": [
+        1,
+        10
+      ]
+    },
+    {
+      "id": "multiword-unique",
+      "source": "Konsol'a \"x\" Veri Oku.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "Call",
+            "veri oku",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "x"
+                ],
+                []
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "five-suffix-compose",
+      "source": "Ekrandaki Panelin.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "Read",
+            [
+              [
+                "Enter",
+                "ekran",
+                "ekran"
+              ]
+            ],
+            "ekran/panel",
+            "ekran/panel"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "owner-panel-clean",
+      "source": "Konsol Panelini Temizle.",
+      "environment": "base",
+      "expected": {
+        "events": [
+          [
+            "Call",
+            "temizle",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol paneli",
+                  "konsol paneli"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "owner-group-sum",
+      "source": "(9 ile 10)u topla.",
+      "environment": "base",
+      "expected": {
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "topla",
+              [],
+              [
+                [
+                  [
+                    "Result",
+                    [
+                      [
+                        "INT",
+                        9
+                      ],
+                      [
+                        "INT",
+                        10
+                      ]
+                    ]
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          [
+            "Result",
+            [
+              [
+                "INT",
+                19
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "runtime-call-result",
+      "source": "(Ekranı tazele).",
+      "environment": "base",
+      "pending": "CALL_RESULT_REQUIRES_RUNTIME"
+    },
+    {
+      "id": "old-ile-alias-rejected",
+      "source": "9 ile 10.",
+      "environment": "old-ile-alias",
+      "diagnostic": "E_ALIAS",
+      "position": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "explicit-alias",
+      "source": "9 artı 10.",
+      "environment": "new-alias",
+      "project": "last",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              19
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "signed-division",
+      "source": "-5 / 2.",
+      "environment": "base",
+      "project": "last",
+      "expected": [
+        "Eval",
+        [
+          "Result",
+          [
+            [
+              "INT",
+              -2
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "empty-add",
+      "source": "[] + 1.",
+      "environment": "base",
+      "diagnostic": "E_EMPTY",
+      "position": [
+        1,
+        4
+      ]
+    }
+  ]
+}

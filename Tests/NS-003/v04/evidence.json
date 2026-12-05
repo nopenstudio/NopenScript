@@ -1,0 +1,8720 @@
+{
+  "counts": {
+    "PASS": 76,
+    "FAIL": 0,
+    "BLOCKED": 2
+  },
+  "results": [
+    {
+      "id": "empty-root",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          []
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [],
+        "last": null
+      }
+    },
+    {
+      "id": "ile-singleton",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    9
+                  ],
+                  [
+                    "INT",
+                    10
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LP",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "RP",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                9
+              ],
+              [
+                "INT",
+                10
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-explicit-singleton",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    9
+                  ],
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        10
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                9
+              ],
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-explicit-list",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    9
+                  ],
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        10
+                      ],
+                      [
+                        "INT",
+                        20
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                9
+              ],
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ],
+                  [
+                    "INT",
+                    20
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-multi-result",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    9
+                  ],
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        10
+                      ],
+                      [
+                        "INT",
+                        20
+                      ],
+                      [
+                        "INT",
+                        30
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LP",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "RP",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              20
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                9
+              ],
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ],
+                  [
+                    "INT",
+                    20
+                  ],
+                  [
+                    "INT",
+                    30
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-chain",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    1
+                  ],
+                  [
+                    "INT",
+                    2
+                  ],
+                  [
+                    "INT",
+                    3
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                1
+              ],
+              [
+                "INT",
+                2
+              ],
+              [
+                "INT",
+                3
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-group-chain",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    1
+                  ],
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        2
+                      ],
+                      [
+                        "INT",
+                        3
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LP",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "RP",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              17
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                1
+              ],
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    2
+                  ],
+                  [
+                    "INT",
+                    3
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ile-empty-list",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    1
+                  ],
+                  [
+                    "List",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                1
+              ],
+              [
+                "List",
+                []
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "list-duplicates",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    1
+                  ],
+                  [
+                    "INT",
+                    1
+                  ],
+                  [
+                    "INT",
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LS",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              6
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "List",
+            [
+              [
+                "INT",
+                1
+              ],
+              [
+                "INT",
+                1
+              ],
+              [
+                "INT",
+                2
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "typed-byte-eq",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "BYTE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "EQ",
+            [
+              1,
+              6
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                0
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "typed-char-eq",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "CHAR",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "EQ",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "TEXT",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                0
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sequence-eq",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LS",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "EQ",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                1
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sequence-order",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LS",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "EQ",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                0
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-list-nesting",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LS",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              6
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "EQ",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              17
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                0
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "byte-arithmetic",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "BYTE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              6
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                2
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "byte-signature",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          13
+        ]
+      }
+    },
+    {
+      "id": "char-signature",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          14
+        ]
+      }
+    },
+    {
+      "id": "operator-second-span",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_DIV_ZERO",
+        "position": [
+          1,
+          10
+        ]
+      }
+    },
+    {
+      "id": "literal-range",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_RANGE",
+        "position": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "sum-overflow",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_RANGE",
+        "position": [
+          1,
+          21
+        ]
+      }
+    },
+    {
+      "id": "condition-string",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "condition-not-boolean",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "condition-byte",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "read-consumption",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    21
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Read",
+            [],
+            "panel",
+            "panel"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "READ",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                21
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "read-argument",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Command",
+              [
+                [
+                  "Read",
+                  [],
+                  "sayı",
+                  "sayı"
+                ],
+                [
+                  "Call",
+                  "ekle",
+                  [],
+                  [
+                    [
+                      [
+                        "Access",
+                        "panel",
+                        "panel"
+                      ],
+                      [
+                        "Transfer"
+                      ]
+                    ],
+                    [
+                      [
+                        "Result",
+                        [
+                          [
+                            "INT",
+                            20
+                          ]
+                        ]
+                      ],
+                      []
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Read",
+            [],
+            "sayı",
+            "sayı"
+          ],
+          [
+            "Call",
+            "ekle",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "panel",
+                  "panel"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "Result",
+                  [
+                    [
+                      "INT",
+                      20
+                    ]
+                  ]
+                ],
+                []
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "TRANSFER",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "READ",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              20
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              20
+            ],
+            [
+              1,
+              21
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Read",
+              [],
+              "sayı",
+              "sayı"
+            ],
+            [
+              "Call",
+              "ekle",
+              [],
+              [
+                [
+                  [
+                    "Access",
+                    "panel",
+                    "panel"
+                  ],
+                  [
+                    "Transfer"
+                  ]
+                ],
+                [
+                  [
+                    "Result",
+                    [
+                      [
+                        "INT",
+                        20
+                      ]
+                    ]
+                  ],
+                  []
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "computed-index",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "x",
+              []
+            ],
+            [
+              "Object",
+              "i",
+              []
+            ],
+            [
+              "Bind",
+              "x",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ],
+                  [
+                    "INT",
+                    20
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Bind",
+              "i",
+              [
+                "INT",
+                1
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "INT",
+                20
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "x",
+            "x",
+            "@1"
+          ],
+          [
+            "Bind",
+            "i",
+            "i",
+            "@2"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "x": "@1",
+          "i": "@2"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              21
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              28
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              31
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              33
+            ],
+            [
+              1,
+              34
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              36
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              36
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              39
+            ],
+            [
+              1,
+              40
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              40
+            ],
+            [
+              1,
+              41
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              42
+            ],
+            [
+              1,
+              43
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              43
+            ],
+            [
+              1,
+              44
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              45
+            ],
+            [
+              1,
+              46
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              46
+            ],
+            [
+              1,
+              47
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              47
+            ],
+            [
+              1,
+              48
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              48
+            ],
+            [
+              1,
+              49
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              49
+            ],
+            [
+              1,
+              50
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              50
+            ],
+            [
+              1,
+              51
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              51
+            ],
+            [
+              1,
+              52
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "INT",
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unicode-index",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "x",
+              []
+            ],
+            [
+              "Bind",
+              "x",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ],
+                  [
+                    "INT",
+                    20
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "INT",
+                20
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "x",
+            "x",
+            "@1"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "x": "@1"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              20
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              20
+            ],
+            [
+              1,
+              21
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              21
+            ],
+            [
+              1,
+              23
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              23
+            ],
+            [
+              1,
+              24
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              24
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              27
+            ]
+          ],
+          [
+            "SUBDIGITS",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              28
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "INT",
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "multi-index",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "x",
+              []
+            ],
+            [
+              "Bind",
+              "x",
+              [
+                "List",
+                [
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        10
+                      ],
+                      [
+                        "INT",
+                        20
+                      ]
+                    ]
+                  ],
+                  [
+                    "List",
+                    [
+                      [
+                        "INT",
+                        30
+                      ],
+                      [
+                        "INT",
+                        40
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "INT",
+                30
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "x",
+            "x",
+            "@1"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "x": "@1"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              21
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              21
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              24
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              24
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              27
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              29
+            ],
+            [
+              1,
+              30
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              33
+            ],
+            [
+              1,
+              34
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              35
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              36
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              38
+            ],
+            [
+              1,
+              39
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              39
+            ],
+            [
+              1,
+              40
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              40
+            ],
+            [
+              1,
+              41
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              41
+            ],
+            [
+              1,
+              42
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              42
+            ],
+            [
+              1,
+              43
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "INT",
+            30
+          ]
+        ]
+      }
+    },
+    {
+      "id": "three-index",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "x",
+              []
+            ],
+            [
+              "Bind",
+              "x",
+              [
+                "List",
+                [
+                  [
+                    "List",
+                    [
+                      [
+                        "List",
+                        [
+                          [
+                            "INT",
+                            10
+                          ],
+                          [
+                            "INT",
+                            20
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "INT",
+                20
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "x",
+            "x",
+            "@1"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "x": "@1"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              15
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              20
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              20
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              23
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              23
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              27
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              28
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              31
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              33
+            ],
+            [
+              1,
+              34
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              35
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              35
+            ],
+            [
+              1,
+              36
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              36
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              38
+            ],
+            [
+              1,
+              39
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "INT",
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "nested-index",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "x",
+              []
+            ],
+            [
+              "Object",
+              "b",
+              []
+            ],
+            [
+              "Bind",
+              "x",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    10
+                  ],
+                  [
+                    "INT",
+                    20
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Bind",
+              "b",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    2
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "INT",
+                20
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "x",
+            "x",
+            "@1"
+          ],
+          [
+            "Bind",
+            "b",
+            "b",
+            "@2"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "x": "@1",
+          "b": "@2"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              21
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              28
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              31
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              33
+            ],
+            [
+              1,
+              34
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              36
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              36
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              39
+            ],
+            [
+              1,
+              40
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              40
+            ],
+            [
+              1,
+              41
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              42
+            ],
+            [
+              1,
+              43
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              43
+            ],
+            [
+              1,
+              44
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              44
+            ],
+            [
+              1,
+              45
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              45
+            ],
+            [
+              1,
+              46
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              47
+            ],
+            [
+              1,
+              48
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              48
+            ],
+            [
+              1,
+              49
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              49
+            ],
+            [
+              1,
+              50
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              50
+            ],
+            [
+              1,
+              51
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              51
+            ],
+            [
+              1,
+              52
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              52
+            ],
+            [
+              1,
+              53
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              53
+            ],
+            [
+              1,
+              54
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              54
+            ],
+            [
+              1,
+              55
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "INT",
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "zero-index",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_INDEX",
+        "position": [
+          1,
+          7
+        ]
+      }
+    },
+    {
+      "id": "negative-index",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_INDEX",
+        "position": [
+          1,
+          7
+        ]
+      }
+    },
+    {
+      "id": "index-type",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TYPE",
+        "position": [
+          1,
+          7
+        ]
+      }
+    },
+    {
+      "id": "index-bounds",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_INDEX",
+        "position": [
+          1,
+          7
+        ]
+      }
+    },
+    {
+      "id": "old-index-parens",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PARSE",
+        "position": [
+          1,
+          6
+        ]
+      }
+    },
+    {
+      "id": "old-index-brackets",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PARSE",
+        "position": [
+          1,
+          6
+        ]
+      }
+    },
+    {
+      "id": "old-semicolon",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TAG",
+        "position": [
+          1,
+          12
+        ]
+      }
+    },
+    {
+      "id": "malformed-apostrophe",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_TAG",
+        "position": [
+          1,
+          6
+        ]
+      }
+    },
+    {
+      "id": "nfc-duplicate",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_DUPLICATE",
+        "position": [
+          1,
+          24
+        ]
+      }
+    },
+    {
+      "id": "turkish-i",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "ı",
+              []
+            ],
+            [
+              "Object",
+              "i",
+              []
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "ı": "ı",
+          "i": "i"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              21
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ]
+        ],
+        "last": [
+          "Object",
+          "i",
+          []
+        ]
+      }
+    },
+    {
+      "id": "utf8-invalid",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_UTF8",
+        "offset": 2
+      }
+    },
+    {
+      "id": "spans-decimal",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "DEC",
+                1.5
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "DEC",
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              4
+            ]
+          ],
+          [
+            "DOT",
+            [
+              2,
+              4
+            ],
+            [
+              2,
+              5
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "DEC",
+            1.5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "qualified-boundary",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PARSE",
+        "position": [
+          1,
+          13
+        ]
+      }
+    },
+    {
+      "id": "scoped-identity",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "ali",
+              []
+            ],
+            [
+              "Object",
+              "dış",
+              [
+                [
+                  "Object",
+                  "dış/iç",
+                  []
+                ],
+                [
+                  "Bind",
+                  "dış/iç",
+                  [
+                    "Access",
+                    "ali",
+                    "ali"
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "Result",
+                []
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "dış/iç",
+            "dış/iç",
+            "ali"
+          ],
+          [
+            "Read",
+            [
+              [
+                "Enter",
+                "dış",
+                "dış"
+              ]
+            ],
+            "dış/iç",
+            "ali"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "ali": "ali",
+          "dış": "dış",
+          "dış/iç": "ali"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              23
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              24
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              29
+            ],
+            [
+              1,
+              30
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              31
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              33
+            ],
+            [
+              1,
+              40
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              41
+            ],
+            [
+              1,
+              45
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              45
+            ],
+            [
+              1,
+              46
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              47
+            ],
+            [
+              1,
+              49
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              49
+            ],
+            [
+              1,
+              50
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              51
+            ],
+            [
+              1,
+              54
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              54
+            ],
+            [
+              1,
+              55
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              56
+            ],
+            [
+              1,
+              57
+            ]
+          ],
+          [
+            "ENTER",
+            [
+              1,
+              58
+            ],
+            [
+              1,
+              65
+            ]
+          ],
+          [
+            "READ",
+            [
+              1,
+              66
+            ],
+            [
+              1,
+              70
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              70
+            ],
+            [
+              1,
+              71
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            []
+          ]
+        ]
+      }
+    },
+    {
+      "id": "alias-descendant-denied",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          23
+        ]
+      }
+    },
+    {
+      "id": "alias-descendant-allowed",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Bind",
+              "ayna",
+              [
+                "Access",
+                "ekran",
+                "ekran"
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "temizle",
+                  [
+                    [
+                      "Enter",
+                      "ayna",
+                      "ekran"
+                    ]
+                  ],
+                  [
+                    [
+                      [
+                        "Access",
+                        "ayna/panel",
+                        "ekran/panel"
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "ayna",
+            "ayna",
+            "ekran"
+          ],
+          [
+            "Call",
+            "temizle",
+            [
+              [
+                "Enter",
+                "ayna",
+                "ekran"
+              ]
+            ],
+            [
+              [
+                [
+                  "Access",
+                  "ayna/panel",
+                  "ekran/panel"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ekran",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "TARGET",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "ENTER",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "CONFIGURE",
+            [
+              1,
+              23
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "temizle",
+              [
+                [
+                  "Enter",
+                  "ayna",
+                  "ekran"
+                ]
+              ],
+              [
+                [
+                  [
+                    "Access",
+                    "ayna/panel",
+                    "ekran/panel"
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "alias-row-denied",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          23
+        ]
+      }
+    },
+    {
+      "id": "alias-row-grant",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Bind",
+              "ayna",
+              [
+                "Access",
+                "ekran",
+                "ekran"
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "sil",
+                  [
+                    [
+                      "Enter",
+                      "ayna",
+                      "ekran"
+                    ]
+                  ],
+                  [
+                    [
+                      [
+                        "Access",
+                        "ayna/panel",
+                        "ekran/panel"
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  [
+                    1
+                  ]
+                ],
+                [
+                  "NullSlot",
+                  "ekran/panel",
+                  [
+                    1
+                  ]
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "ayna",
+            "ayna",
+            "ekran"
+          ],
+          [
+            "Call",
+            "sil",
+            [
+              [
+                "Enter",
+                "ayna",
+                "ekran"
+              ]
+            ],
+            [
+              [
+                [
+                  "Access",
+                  "ayna/panel",
+                  "ekran/panel"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            [
+              1
+            ]
+          ],
+          [
+            "NullSlot",
+            "ekran/panel",
+            [
+              1
+            ]
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ekran",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "TARGET",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              6
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "ENTER",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              23
+            ],
+            [
+              1,
+              28
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              29
+            ],
+            [
+              1,
+              30
+            ]
+          ],
+          [
+            "SUB",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "R_CONFIGURE",
+            [
+              1,
+              31
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "sil",
+              [
+                [
+                  "Enter",
+                  "ayna",
+                  "ekran"
+                ]
+              ],
+              [
+                [
+                  [
+                    "Access",
+                    "ayna/panel",
+                    "ekran/panel"
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              [
+                1
+              ]
+            ],
+            [
+              "NullSlot",
+              "ekran/panel",
+              [
+                1
+              ]
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "row-independent-grant",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          11
+        ]
+      }
+    },
+    {
+      "id": "slot-null-not-empty",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_NULL",
+        "position": [
+          1,
+          23
+        ]
+      }
+    },
+    {
+      "id": "rebind-retains-ali",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "ali",
+              []
+            ],
+            [
+              "Object",
+              "mehmet",
+              []
+            ],
+            [
+              "Bind",
+              "ali",
+              [
+                "List",
+                [
+                  [
+                    "INT",
+                    42
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Bind",
+              "mehmet",
+              [
+                "Access",
+                "ali",
+                "@1"
+              ]
+            ],
+            [
+              "Bind",
+              "mehmet",
+              [
+                "List",
+                []
+              ]
+            ],
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    43
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Bind",
+            "ali",
+            "ali",
+            "@1"
+          ],
+          [
+            "Bind",
+            "mehmet",
+            "mehmet",
+            "@1"
+          ],
+          [
+            "Bind",
+            "mehmet",
+            "@1",
+            "@2"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "ali": "@1",
+          "mehmet": "@2"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              23
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              24
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              37
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              38
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              39
+            ],
+            [
+              1,
+              40
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              40
+            ],
+            [
+              1,
+              42
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              42
+            ],
+            [
+              1,
+              43
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              43
+            ],
+            [
+              1,
+              44
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              45
+            ],
+            [
+              1,
+              51
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              51
+            ],
+            [
+              1,
+              52
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              53
+            ],
+            [
+              1,
+              56
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              56
+            ],
+            [
+              1,
+              57
+            ]
+          ],
+          [
+            "TARGET",
+            [
+              1,
+              58
+            ],
+            [
+              1,
+              64
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              64
+            ],
+            [
+              1,
+              65
+            ]
+          ],
+          [
+            "LS",
+            [
+              1,
+              66
+            ],
+            [
+              1,
+              67
+            ]
+          ],
+          [
+            "RS",
+            [
+              1,
+              67
+            ],
+            [
+              1,
+              68
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              68
+            ],
+            [
+              1,
+              69
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              70
+            ],
+            [
+              1,
+              73
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              74
+            ],
+            [
+              1,
+              75
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              76
+            ],
+            [
+              1,
+              77
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              77
+            ],
+            [
+              1,
+              78
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                43
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "destroy-through-alias",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_NULL",
+        "position": [
+          1,
+          46
+        ]
+      }
+    },
+    {
+      "id": "alias-root-configure",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          14
+        ]
+      }
+    },
+    {
+      "id": "nested-tut-order",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Loop",
+              "loop@1:1",
+              [
+                [
+                  "Tut",
+                  "root",
+                  [
+                    "INT",
+                    1
+                  ]
+                ],
+                [
+                  "Loop",
+                  "loop@1:10",
+                  [
+                    [
+                      "Tut",
+                      "loop@1:1",
+                      [
+                        "INT",
+                        2
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "Tut",
+                  "root",
+                  [
+                    "INT",
+                    3
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Tut",
+              "Runtime",
+              [
+                "INT",
+                4
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Tut",
+            "loop@1:1",
+            "root",
+            [
+              "INT",
+              1
+            ]
+          ],
+          [
+            "Tut",
+            "loop@1:10",
+            "loop@1:1",
+            [
+              "INT",
+              2
+            ]
+          ],
+          [
+            "Tut",
+            "loop@1:1",
+            "root",
+            [
+              "INT",
+              3
+            ]
+          ],
+          [
+            "Tut",
+            "root",
+            "Runtime",
+            [
+              "INT",
+              4
+            ]
+          ]
+        ],
+        "results": {
+          "root": [
+            [
+              "INT",
+              1
+            ],
+            [
+              "INT",
+              3
+            ]
+          ],
+          "loop@1:1": [
+            [
+              "INT",
+              2
+            ]
+          ],
+          "Runtime": [
+            [
+              "INT",
+              4
+            ]
+          ]
+        },
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LB",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              12
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              17
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              20
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              21
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              23
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              27
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              28
+            ],
+            [
+              1,
+              29
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              30
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              35
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              35
+            ],
+            [
+              1,
+              36
+            ]
+          ]
+        ],
+        "last": [
+          "Tut",
+          "Runtime",
+          [
+            "INT",
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "id": "root-tut-continues",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Tut",
+              "Runtime",
+              [
+                "INT",
+                19
+              ]
+            ],
+            [
+              "Tut",
+              "Runtime",
+              [
+                "INT",
+                20
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Tut",
+            "root",
+            "Runtime",
+            [
+              "INT",
+              19
+            ]
+          ],
+          [
+            "Tut",
+            "root",
+            "Runtime",
+            [
+              "INT",
+              20
+            ]
+          ]
+        ],
+        "results": {
+          "Runtime": [
+            [
+              "INT",
+              19
+            ],
+            [
+              "INT",
+              20
+            ]
+          ]
+        },
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "R_CONFIGURE",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              17
+            ]
+          ]
+        ],
+        "last": [
+          "Tut",
+          "Runtime",
+          [
+            "INT",
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "repeat-structural",
+      "status": "BLOCKED",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Loop",
+              "loop@1:1",
+              [
+                [
+                  "Tut",
+                  "root",
+                  [
+                    "INT",
+                    1
+                  ]
+                ],
+                [
+                  "Repeat",
+                  "loop@1:1"
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Tut",
+            "loop@1:1",
+            "root",
+            [
+              "INT",
+              1
+            ]
+          ]
+        ],
+        "results": {
+          "root": [
+            [
+              "INT",
+              1
+            ]
+          ]
+        },
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LB",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              4
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              5
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "REPEAT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              20
+            ],
+            [
+              1,
+              21
+            ]
+          ]
+        ],
+        "last": [
+          "Loop",
+          "loop@1:1",
+          [
+            [
+              "Tut",
+              "root",
+              [
+                "INT",
+                1
+              ]
+            ],
+            [
+              "Repeat",
+              "loop@1:1"
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "legacy-tut",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_LITERAL",
+        "position": [
+          1,
+          33
+        ]
+      }
+    },
+    {
+      "id": "inner-destination",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Command",
+              [
+                [
+                  "CallInner",
+                  [],
+                  [
+                    "Access",
+                    "ekran",
+                    "ekran"
+                  ],
+                  "ekran/yazdır",
+                  "ekran/yazdır",
+                  [
+                    "Access",
+                    "konsol",
+                    "konsol"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "CallInner",
+            [],
+            [
+              "Access",
+              "ekran",
+              "ekran"
+            ],
+            "ekran/yazdır",
+            "ekran/yazdır",
+            [
+              "Access",
+              "konsol",
+              "konsol"
+            ]
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INNER",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "TRANSFER",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              19
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              20
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              27
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "CallInner",
+              [],
+              [
+                "Access",
+                "ekran",
+                "ekran"
+              ],
+              "ekran/yazdır",
+              "ekran/yazdır",
+              [
+                "Access",
+                "konsol",
+                "konsol"
+              ]
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "inner-destination-grant",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          11
+        ]
+      }
+    },
+    {
+      "id": "inner-child-grant",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          20
+        ]
+      }
+    },
+    {
+      "id": "inner-destination-missing",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_ARITY",
+        "position": [
+          1,
+          11
+        ]
+      }
+    },
+    {
+      "id": "inner-self",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Object",
+              "dış",
+              [
+                [
+                  "Fiil",
+                  "dış/yenile",
+                  [
+                    "tam sayı"
+                  ],
+                  [
+                    {
+                      "tag": "INT",
+                      "roles": []
+                    }
+                  ],
+                  [
+                    [
+                      "Tut",
+                      "root",
+                      [
+                        "Access",
+                        "dış",
+                        "dış"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "CallInner",
+                  [],
+                  [
+                    "Access",
+                    "dış",
+                    "dış"
+                  ],
+                  "dış/yenile",
+                  "dış/yenile",
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "CallInner",
+            [],
+            [
+              "Access",
+              "dış",
+              "dış"
+            ],
+            "dış/yenile",
+            "dış/yenile",
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "dış": "dış",
+          "dış/yenile": "dış/yenile"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              14
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              15
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              16
+            ],
+            [
+              1,
+              17
+            ]
+          ],
+          [
+            "CREATE",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              26
+            ],
+            [
+              1,
+              34
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              35
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              36
+            ],
+            [
+              1,
+              44
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              45
+            ],
+            [
+              1,
+              46
+            ]
+          ],
+          [
+            "SELF",
+            [
+              1,
+              47
+            ],
+            [
+              1,
+              49
+            ]
+          ],
+          [
+            "KEEP",
+            [
+              1,
+              50
+            ],
+            [
+              1,
+              53
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              53
+            ],
+            [
+              1,
+              54
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              55
+            ],
+            [
+              1,
+              56
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              57
+            ],
+            [
+              1,
+              58
+            ]
+          ],
+          [
+            "INNER",
+            [
+              1,
+              59
+            ],
+            [
+              1,
+              65
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              66
+            ],
+            [
+              1,
+              68
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              69
+            ],
+            [
+              1,
+              75
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              75
+            ],
+            [
+              1,
+              76
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "CallInner",
+              [],
+              [
+                "Access",
+                "dış",
+                "dış"
+              ],
+              "dış/yenile",
+              "dış/yenile",
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "root-self",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_CONTEXT",
+        "position": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "combined-role",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Fiil",
+              "yazdır",
+              [
+                "konsol",
+                "yazı"
+              ],
+              [
+                {
+                  "tag": "konsol",
+                  "roles": [
+                    "Transfer"
+                  ]
+                },
+                {
+                  "tag": "TEXT",
+                  "roles": [
+                    "Configure"
+                  ]
+                }
+              ],
+              [
+                [
+                  "Command",
+                  [
+                    [
+                      "Call",
+                      "ekle",
+                      [],
+                      [
+                        [
+                          [
+                            "Parameter",
+                            1,
+                            "Transfer"
+                          ],
+                          [
+                            "Transfer"
+                          ]
+                        ],
+                        [
+                          [
+                            "Parameter",
+                            2,
+                            "Configure"
+                          ],
+                          [
+                            "Configure"
+                          ]
+                        ]
+                      ],
+                      null
+                    ]
+                  ],
+                  null
+                ],
+                [
+                  "Command",
+                  [
+                    [
+                      "Call",
+                      "tazele",
+                      [],
+                      [
+                        [
+                          [
+                            "Access",
+                            "ekran",
+                            "ekran"
+                          ],
+                          [
+                            "Configure"
+                          ]
+                        ]
+                      ],
+                      null
+                    ]
+                  ],
+                  null
+                ]
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "yazdır",
+                  [],
+                  [
+                    [
+                      [
+                        "Access",
+                        "konsol",
+                        "konsol"
+                      ],
+                      [
+                        "Configure",
+                        "Transfer"
+                      ]
+                    ],
+                    [
+                      [
+                        "TEXT",
+                        "Merhaba Dünya"
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Call",
+            "yazdır",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Configure",
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "Merhaba Dünya"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "yazdır": "yazdır"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              17
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "ORD",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              36
+            ]
+          ],
+          [
+            "PARAM_ROLE",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              48
+            ]
+          ],
+          [
+            "ORD",
+            [
+              1,
+              49
+            ],
+            [
+              1,
+              51
+            ]
+          ],
+          [
+            "PARAM_ROLE",
+            [
+              1,
+              52
+            ],
+            [
+              1,
+              63
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              64
+            ],
+            [
+              1,
+              68
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              68
+            ],
+            [
+              1,
+              69
+            ]
+          ],
+          [
+            "CONFIGURE",
+            [
+              1,
+              70
+            ],
+            [
+              1,
+              76
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              77
+            ],
+            [
+              1,
+              83
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              83
+            ],
+            [
+              1,
+              84
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              85
+            ],
+            [
+              1,
+              86
+            ]
+          ],
+          [
+            "NAME",
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              7
+            ]
+          ],
+          [
+            "WITH",
+            [
+              2,
+              8
+            ],
+            [
+              2,
+              11
+            ]
+          ],
+          [
+            "TEXT",
+            [
+              2,
+              12
+            ],
+            [
+              2,
+              27
+            ]
+          ],
+          [
+            "R_CONFIGURE",
+            [
+              2,
+              27
+            ],
+            [
+              2,
+              29
+            ]
+          ],
+          [
+            "VERB",
+            [
+              2,
+              30
+            ],
+            [
+              2,
+              36
+            ]
+          ],
+          [
+            "DOT",
+            [
+              2,
+              36
+            ],
+            [
+              2,
+              37
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "yazdır",
+              [],
+              [
+                [
+                  [
+                    "Access",
+                    "konsol",
+                    "konsol"
+                  ],
+                  [
+                    "Configure",
+                    "Transfer"
+                  ]
+                ],
+                [
+                  [
+                    "TEXT",
+                    "Merhaba Dünya"
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "grouped-role-lacks-transfer",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          2,
+          32
+        ]
+      }
+    },
+    {
+      "id": "explicit-transfer-call",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Fiil",
+              "yazdır",
+              [
+                "konsol",
+                "yazı"
+              ],
+              [
+                {
+                  "tag": "konsol",
+                  "roles": [
+                    "Transfer"
+                  ]
+                },
+                {
+                  "tag": "TEXT",
+                  "roles": [
+                    "Configure"
+                  ]
+                }
+              ],
+              [
+                [
+                  "Command",
+                  [
+                    [
+                      "Call",
+                      "ekle",
+                      [],
+                      [
+                        [
+                          [
+                            "Parameter",
+                            1,
+                            "Transfer"
+                          ],
+                          [
+                            "Transfer"
+                          ]
+                        ],
+                        [
+                          [
+                            "Parameter",
+                            2,
+                            "Configure"
+                          ],
+                          [
+                            "Configure"
+                          ]
+                        ]
+                      ],
+                      null
+                    ]
+                  ],
+                  null
+                ],
+                [
+                  "Command",
+                  [
+                    [
+                      "Call",
+                      "tazele",
+                      [],
+                      [
+                        [
+                          [
+                            "Access",
+                            "ekran",
+                            "ekran"
+                          ],
+                          [
+                            "Configure"
+                          ]
+                        ]
+                      ],
+                      null
+                    ]
+                  ],
+                  null
+                ]
+              ]
+            ],
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "yazdır",
+                  [],
+                  [
+                    [
+                      [
+                        "Access",
+                        "konsol",
+                        "konsol"
+                      ],
+                      [
+                        "Transfer"
+                      ]
+                    ],
+                    [
+                      [
+                        "TEXT",
+                        "Merhaba Dünya"
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Call",
+            "yazdır",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "Merhaba Dünya"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli",
+          "yazdır": "yazdır"
+        },
+        "spans": [
+          [
+            "CREATE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              8
+            ]
+          ],
+          [
+            "MACRO",
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              17
+            ]
+          ],
+          [
+            "COLON",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              25
+            ]
+          ],
+          [
+            "COMMA",
+            [
+              1,
+              25
+            ],
+            [
+              1,
+              26
+            ]
+          ],
+          [
+            "NAME",
+            [
+              1,
+              27
+            ],
+            [
+              1,
+              31
+            ]
+          ],
+          [
+            "LB",
+            [
+              1,
+              32
+            ],
+            [
+              1,
+              33
+            ]
+          ],
+          [
+            "ORD",
+            [
+              1,
+              34
+            ],
+            [
+              1,
+              36
+            ]
+          ],
+          [
+            "PARAM_ROLE",
+            [
+              1,
+              37
+            ],
+            [
+              1,
+              48
+            ]
+          ],
+          [
+            "ORD",
+            [
+              1,
+              49
+            ],
+            [
+              1,
+              51
+            ]
+          ],
+          [
+            "PARAM_ROLE",
+            [
+              1,
+              52
+            ],
+            [
+              1,
+              63
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              64
+            ],
+            [
+              1,
+              68
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              68
+            ],
+            [
+              1,
+              69
+            ]
+          ],
+          [
+            "CONFIGURE",
+            [
+              1,
+              70
+            ],
+            [
+              1,
+              76
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              77
+            ],
+            [
+              1,
+              83
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              83
+            ],
+            [
+              1,
+              84
+            ]
+          ],
+          [
+            "RB",
+            [
+              1,
+              85
+            ],
+            [
+              1,
+              86
+            ]
+          ],
+          [
+            "TRANSFER",
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              9
+            ]
+          ],
+          [
+            "TEXT",
+            [
+              2,
+              10
+            ],
+            [
+              2,
+              25
+            ]
+          ],
+          [
+            "R_CONFIGURE",
+            [
+              2,
+              25
+            ],
+            [
+              2,
+              27
+            ]
+          ],
+          [
+            "VERB",
+            [
+              2,
+              28
+            ],
+            [
+              2,
+              34
+            ]
+          ],
+          [
+            "DOT",
+            [
+              2,
+              34
+            ],
+            [
+              2,
+              35
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "yazdır",
+              [],
+              [
+                [
+                  [
+                    "Access",
+                    "konsol",
+                    "konsol"
+                  ],
+                  [
+                    "Transfer"
+                  ]
+                ],
+                [
+                  [
+                    "TEXT",
+                    "Merhaba Dünya"
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "combined-missing-configure",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "id": "transfer-body-self-bind",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_PERMISSION",
+        "position": [
+          1,
+          23
+        ]
+      }
+    },
+    {
+      "id": "multiword-ambiguity",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_AMBIG",
+        "position": [
+          1,
+          10
+        ]
+      }
+    },
+    {
+      "id": "multiword-unique",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "veri oku",
+                  [],
+                  [
+                    [
+                      [
+                        "Access",
+                        "konsol",
+                        "konsol"
+                      ],
+                      [
+                        "Transfer"
+                      ]
+                    ],
+                    [
+                      [
+                        "TEXT",
+                        "x"
+                      ],
+                      []
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Call",
+            "veri oku",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol",
+                  "konsol"
+                ],
+                [
+                  "Transfer"
+                ]
+              ],
+              [
+                [
+                  "TEXT",
+                  "x"
+                ],
+                []
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "TRANSFER",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              9
+            ]
+          ],
+          [
+            "TEXT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              13
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              14
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              22
+            ],
+            [
+              1,
+              23
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "veri oku",
+              [],
+              [
+                [
+                  [
+                    "Access",
+                    "konsol",
+                    "konsol"
+                  ],
+                  [
+                    "Transfer"
+                  ]
+                ],
+                [
+                  [
+                    "TEXT",
+                    "x"
+                  ],
+                  []
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "five-suffix-compose",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "TEXT",
+                    "secret"
+                  ],
+                  [
+                    "INT",
+                    2
+                  ],
+                  [
+                    "INT",
+                    3
+                  ],
+                  [
+                    "INT",
+                    4
+                  ],
+                  [
+                    "INT",
+                    5
+                  ],
+                  [
+                    "INT",
+                    6
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Read",
+            [
+              [
+                "Enter",
+                "ekran",
+                "ekran"
+              ]
+            ],
+            "ekran/panel",
+            "ekran/panel"
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "ENTER",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "READ",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "TEXT",
+                "secret"
+              ],
+              [
+                "INT",
+                2
+              ],
+              [
+                "INT",
+                3
+              ],
+              [
+                "INT",
+                4
+              ],
+              [
+                "INT",
+                5
+              ],
+              [
+                "INT",
+                6
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "owner-panel-clean",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "temizle",
+                  [],
+                  [
+                    [
+                      [
+                        "Access",
+                        "konsol paneli",
+                        "konsol paneli"
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              null
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Call",
+            "temizle",
+            [],
+            [
+              [
+                [
+                  "Access",
+                  "konsol paneli",
+                  "konsol paneli"
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "CONFIGURE",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              16
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              17
+            ],
+            [
+              1,
+              24
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              24
+            ],
+            [
+              1,
+              25
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "temizle",
+              [],
+              [
+                [
+                  [
+                    "Access",
+                    "konsol paneli",
+                    "konsol paneli"
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          null
+        ]
+      }
+    },
+    {
+      "id": "owner-group-sum",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Command",
+              [
+                [
+                  "Call",
+                  "topla",
+                  [],
+                  [
+                    [
+                      [
+                        "Result",
+                        [
+                          [
+                            "INT",
+                            9
+                          ],
+                          [
+                            "INT",
+                            10
+                          ]
+                        ]
+                      ],
+                      [
+                        "Configure"
+                      ]
+                    ]
+                  ],
+                  null
+                ]
+              ],
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    19
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [
+          [
+            "Call",
+            "topla",
+            [],
+            [
+              [
+                [
+                  "Result",
+                  [
+                    [
+                      "INT",
+                      9
+                    ],
+                    [
+                      "INT",
+                      10
+                    ]
+                  ]
+                ],
+                [
+                  "Configure"
+                ]
+              ]
+            ],
+            null
+          ]
+        ],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "LP",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "WITH",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "RP",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ],
+          [
+            "R_CONFIGURE",
+            [
+              1,
+              11
+            ],
+            [
+              1,
+              12
+            ]
+          ],
+          [
+            "VERB",
+            [
+              1,
+              13
+            ],
+            [
+              1,
+              18
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              18
+            ],
+            [
+              1,
+              19
+            ]
+          ]
+        ],
+        "last": [
+          "Command",
+          [
+            [
+              "Call",
+              "topla",
+              [],
+              [
+                [
+                  [
+                    "Result",
+                    [
+                      [
+                        "INT",
+                        9
+                      ],
+                      [
+                        "INT",
+                        10
+                      ]
+                    ]
+                  ],
+                  [
+                    "Configure"
+                  ]
+                ]
+              ],
+              null
+            ]
+          ],
+          [
+            "Result",
+            [
+              [
+                "INT",
+                19
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "runtime-call-result",
+      "status": "BLOCKED",
+      "actual": {
+        "pending": "CALL_RESULT_REQUIRES_RUNTIME"
+      }
+    },
+    {
+      "id": "old-ile-alias-rejected",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_ALIAS",
+        "position": [
+          1,
+          3
+        ]
+      }
+    },
+    {
+      "id": "explicit-alias",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    19
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "INT",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "PLUS",
+            [
+              1,
+              3
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              8
+            ],
+            [
+              1,
+              10
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              10
+            ],
+            [
+              1,
+              11
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                19
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "signed-division",
+      "status": "PASS",
+      "actual": {
+        "ast": [
+          "RootLoop",
+          [
+            [
+              "Eval",
+              [
+                "Result",
+                [
+                  [
+                    "INT",
+                    -2
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "events": [],
+        "results": {},
+        "links": {
+          "ekran": "ekran",
+          "ekran/panel": "ekran/panel",
+          "ekran/yazdır": "ekran/yazdır",
+          "panel": "panel",
+          "konsol": "konsol",
+          "ayna": "ayna",
+          "sayı": "sayı",
+          "a": "a",
+          "a b": "a b",
+          "konsol paneli": "konsol paneli"
+        },
+        "spans": [
+          [
+            "MINUS",
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              3
+            ]
+          ],
+          [
+            "SLASH",
+            [
+              1,
+              4
+            ],
+            [
+              1,
+              5
+            ]
+          ],
+          [
+            "INT",
+            [
+              1,
+              6
+            ],
+            [
+              1,
+              7
+            ]
+          ],
+          [
+            "DOT",
+            [
+              1,
+              7
+            ],
+            [
+              1,
+              8
+            ]
+          ]
+        ],
+        "last": [
+          "Eval",
+          [
+            "Result",
+            [
+              [
+                "INT",
+                -2
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "empty-add",
+      "status": "PASS",
+      "actual": {
+        "diagnostic": "E_EMPTY",
+        "position": [
+          1,
+          4
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1793 @@
+{
+  "version": "0.3",
+  "environments": {
+    "sahip": {
+      "roots": {
+        "Panel": "Panel",
+        "Konsol Paneli": "Panel",
+        "Konsol": "Konsol",
+        "Ekran": "Ekran"
+      },
+      "children": {
+        "Ekran/Panel": "Panel",
+        "Ekran/Yazdır": {
+          "destination": "Konsol",
+          "args": []
+        },
+        "Ekran/Panel/Yenile": {
+          "args": []
+        }
+      },
+      "values": {
+        "Panel": [
+          "dolu",
+          "dolu",
+          "dolu",
+          "dolu",
+          "dolu",
+          "dolu"
+        ]
+      },
+      "external": {
+        "Configure:Panel:Temizle": [],
+        "Configure:Satır:sil": [],
+        "Transfer:Panel:ekle": [
+          "Tam Sayı"
+        ],
+        "Pipeline:Konsol.Kayıt": [
+          "Yazı|Tam Sayı"
+        ]
+      },
+      "grants": {
+        "Panel": [
+          "Access",
+          "Read",
+          "Transfer",
+          "Configure",
+          "RowConfigure:6",
+          "RowConfigure:7"
+        ],
+        "Konsol Paneli": [
+          "Access",
+          "Configure"
+        ],
+        "Konsol": [
+          "Access",
+          "Transfer"
+        ],
+        "Ekran": [
+          "Access",
+          "Enter",
+          "Inner",
+          "Configure"
+        ],
+        "Ekran/Panel": [
+          "Access",
+          "Read",
+          "Transfer",
+          "Configure",
+          "Inner"
+        ],
+        "Konsol.Kayıt": [
+          "Pipeline"
+        ],
+        "Ekran/Yazdır": [
+          "Call"
+        ],
+        "Ekran/Panel/Yenile": [
+          "Call"
+        ]
+      },
+      "spellings": {
+        "temizle": "Temizle",
+        "yazdır": "Yazdır",
+        "yenile": "Yenile",
+        "veri oku": "Veri Oku"
+      },
+      "symbolic": true,
+      "effects": {
+        "Configure:satır:sil": "clear-slot",
+        "Transfer:panel:ekle": "append"
+      }
+    },
+    "sahip-null": {
+      "extends": "sahip",
+      "values": {
+        "Panel": [
+          "dolu",
+          "dolu",
+          "dolu",
+          "dolu",
+          "dolu",
+          null
+        ]
+      }
+    },
+    "multiword": {
+      "extends": "sahip",
+      "values": {
+        "A": [
+          1
+        ],
+        "A B": [
+          2
+        ]
+      },
+      "external": {
+        "Transfer:Konsol:B C": [
+          "Tam Sayı"
+        ],
+        "Transfer:Konsol:C": [
+          "Tam Sayı"
+        ],
+        "Transfer:Konsol:Veri Oku": [
+          "Yazı"
+        ]
+      },
+      "grants": {
+        "A": [
+          "Access",
+          "Read"
+        ],
+        "A B": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    "values": {
+      "values": {
+        "Boş": [],
+        "Sayı": [
+          5
+        ],
+        "Dizi": [
+          1,
+          2
+        ],
+        "Sonuç": [
+          10
+        ]
+      },
+      "grants": {
+        "Boş": [
+          "Access",
+          "Read",
+          "Bind"
+        ],
+        "Sayı": [
+          "Access",
+          "Read",
+          "Bind"
+        ],
+        "Dizi": [
+          "Access",
+          "Read",
+          "Bind"
+        ],
+        "Sonuç": [
+          "Access",
+          "Read",
+          "Bind"
+        ]
+      }
+    },
+    "local": {
+      "local": {
+        "Yenile": {
+          "args": []
+        }
+      },
+      "grants": {
+        "Yenile": [
+          "Access",
+          "Inner",
+          "Read"
+        ]
+      }
+    },
+    "local-with-arg": {
+      "local": {
+        "Yenile": {
+          "args": [
+            "Tam Sayı"
+          ]
+        }
+      },
+      "grants": {
+        "Yenile": [
+          "Access",
+          "Inner",
+          "Read"
+        ]
+      }
+    },
+    "name-collision": {
+      "extends": "sahip",
+      "local": {
+        "Panelin": {
+          "args": []
+        }
+      },
+      "grants": {
+        "Panelin": [
+          "Access",
+          "Inner"
+        ]
+      }
+    },
+    "alias": {
+      "extends": "sahip",
+      "aliases": {
+        "ile": ">>"
+      }
+    },
+    "alias-clash": {
+      "extends": "alias",
+      "values": {
+        "ile": [
+          1
+        ]
+      }
+    },
+    "read-only-row": {
+      "extends": "sahip",
+      "grants": {
+        "Panel": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    "row-no-read": {
+      "extends": "sahip",
+      "grants": {
+        "Panel": [
+          "Access",
+          "RowConfigure:6"
+        ]
+      }
+    },
+    "no-enter": {
+      "extends": "sahip",
+      "grants": {
+        "Ekran": [
+          "Access",
+          "Inner"
+        ]
+      }
+    },
+    "no-destination": {
+      "extends": "sahip",
+      "grants": {
+        "Konsol": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    "dest-type": {
+      "extends": "sahip",
+      "roots": {
+        "Diğer": "Panel"
+      },
+      "grants": {
+        "Diğer": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    "multi-hop": {
+      "extends": "sahip",
+      "children": {
+        "Ekran/Oda": "Oda",
+        "Ekran/Oda/Panel": "Panel"
+      },
+      "grants": {
+        "Ekran/Oda": [
+          "Access",
+          "Enter"
+        ],
+        "Ekran/Oda/Panel": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    "multi-hop-denied": {
+      "extends": "multi-hop",
+      "grants": {
+        "Ekran/Oda": [
+          "Access"
+        ]
+      }
+    },
+    "alias-restricted": {
+      "extends": "sahip",
+      "roots": {
+        "Ayna": "Panel"
+      },
+      "grants": {
+        "Ayna": [
+          "Access",
+          "Configure",
+          "Bind",
+          "Read"
+        ],
+        "Panel": [
+          "Access",
+          "Bind",
+          "Read"
+        ]
+      }
+    },
+    "typed": {
+      "extends": "sahip",
+      "families": {
+        "gir": {
+          "type": "Konsol",
+          "role": "Transfer",
+          "args": [
+            "Yazı"
+          ]
+        }
+      }
+    },
+    "no-callee-call": {
+      "extends": "sahip",
+      "grants": {
+        "Ekran/Yazdır": [
+          "Read"
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "configure-owner",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Konsol Panelini Temizle.",
+      "accept": true,
+      "expected": [
+        "Configure",
+        [],
+        "Konsol Paneli",
+        "Temizle",
+        []
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "transfer-owner",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Panele 20 ekle.",
+      "accept": true,
+      "expected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip",
+      "observe": [
+        {
+          "transfer_target": "panel",
+          "value": [
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            "dolu",
+            20
+          ]
+        }
+      ]
+    },
+    {
+      "id": "configure-row",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Panelin 6. satırını sil.",
+      "accept": true,
+      "expected": [
+        "Configure",
+        [
+          "Row",
+          [
+            "Read",
+            [],
+            "Panel"
+          ],
+          6
+        ],
+        "sil",
+        []
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "inner-owner",
+      "rule": "inner",
+      "phase": "semantic",
+      "source": "Ekran'dan konsol'a yazdır.",
+      "accept": true,
+      "expected": [
+        "CallInner",
+        [],
+        "Ekran",
+        "Yazdır",
+        [],
+        "Konsol"
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "read-path",
+      "rule": "read",
+      "phase": "semantic",
+      "source": "Ekrandaki Panelin.",
+      "accept": true,
+      "expected": [
+        "Read",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel"
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "transfer-path",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Ekrandaki Panele 20 ekle.",
+      "accept": true,
+      "expected": [
+        "Transfer",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "configure-path",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Ekrandaki Paneli Temizle.",
+      "accept": true,
+      "expected": [
+        "Configure",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "Temizle",
+        []
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "inner-path",
+      "rule": "inner",
+      "phase": "semantic",
+      "source": "Ekrandaki Panelden Yenile.",
+      "accept": true,
+      "expected": [
+        "CallInner",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ]
+        ],
+        "Panel",
+        "Yenile",
+        [],
+        null
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "transfer-wrong-role",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Panele Temizle.",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "configure-old-inner",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Ekran'ı Yazdır.",
+      "accept": false,
+      "expected": "E_NOT_FOUND",
+      "position": [
+        1,
+        9
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "transfer-ambiguity",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Konsol'a A B C.",
+      "accept": false,
+      "expected": "E_AMBIG",
+      "position": [
+        1,
+        10
+      ],
+      "environment": "multiword"
+    },
+    {
+      "id": "transfer-unique",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Konsol'a \"x\" Veri Oku.",
+      "accept": true,
+      "expected": [
+        "Transfer",
+        [],
+        "Konsol",
+        "Veri Oku",
+        [
+          "x"
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "multiword"
+    },
+    {
+      "id": "configure-row-out",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Panelin 7. satırını sil.",
+      "accept": false,
+      "expected": "E_INDEX",
+      "position": [
+        1,
+        9
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "configure-row-deleted",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Panelin 6. satırını sil.",
+      "accept": false,
+      "expected": "E_NULL_SLOT",
+      "position": [
+        1,
+        9
+      ],
+      "environment": "sahip-null"
+    },
+    {
+      "id": "configure-null-effect",
+      "rule": "configure",
+      "phase": "semantic",
+      "source": "Panelin 6. satırını sil.",
+      "accept": true,
+      "expected": {
+        "length": 6,
+        "index": 6,
+        "slot": null
+      },
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip",
+      "observe": true
+    },
+    {
+      "id": "body-empty-object",
+      "rule": "body",
+      "phase": "semantic",
+      "source": "oluştur |X|: {}",
+      "accept": true,
+      "expected": [
+        "Declaration",
+        "X",
+        [],
+        false,
+        [
+          "Body",
+          [
+            "Program"
+          ]
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "list_value-empty-data",
+      "rule": "list_value",
+      "phase": "semantic",
+      "source": "oluştur |X|; X: {};",
+      "accept": true,
+      "expected": [
+        "Bind",
+        "x",
+        [
+          "List",
+          []
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "declaration-shadow",
+      "rule": "declaration",
+      "phase": "semantic",
+      "source": "oluştur |X|: { oluştur |X|: {} }",
+      "accept": true,
+      "expected": [
+        "Declaration",
+        "X",
+        [],
+        false,
+        [
+          "Body",
+          [
+            "Program",
+            [
+              "Declaration",
+              "X",
+              [],
+              false,
+              [
+                "Body",
+                [
+                  "Program"
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "declaration-duplicate",
+      "rule": "declaration",
+      "phase": "semantic",
+      "source": "oluştur |X|; oluştur |X|;",
+      "accept": false,
+      "expected": "E_DUPLICATE",
+      "position": [
+        1,
+        22
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "params-collision",
+      "rule": "params",
+      "phase": "semantic",
+      "source": "fiil oluştur |F|, |X|: { oluştur |X|; }",
+      "accept": false,
+      "expected": "E_DUPLICATE",
+      "position": [
+        1,
+        34
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "inner-not-callable",
+      "rule": "inner",
+      "phase": "semantic",
+      "source": "Ekran'dan Panel.",
+      "accept": false,
+      "expected": "E_NOT_CALLABLE",
+      "position": [
+        1,
+        11
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "sum-empty",
+      "rule": "sum",
+      "phase": "semantic",
+      "source": "Boş + Sayı.",
+      "accept": false,
+      "expected": "E_EMPTY",
+      "position": [
+        1,
+        5
+      ],
+      "environment": "values",
+      "value": true
+    },
+    {
+      "id": "sum-singleton",
+      "rule": "sum",
+      "phase": "semantic",
+      "source": "Sayı + Sayı.",
+      "accept": true,
+      "expected": [
+        10
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "values",
+      "value": true
+    },
+    {
+      "id": "sum-concat",
+      "rule": "sum",
+      "phase": "semantic",
+      "source": "Dizi + Sayı.",
+      "accept": true,
+      "expected": [
+        1,
+        2,
+        5
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "values",
+      "value": true
+    },
+    {
+      "id": "product-divide-zero",
+      "rule": "product",
+      "phase": "semantic",
+      "source": "1 / 0.",
+      "accept": false,
+      "expected": "E_DIV_ZERO",
+      "position": [
+        1,
+        3
+      ],
+      "environment": "sahip",
+      "value": true
+    },
+    {
+      "id": "repeat-outside",
+      "rule": "repeat",
+      "phase": "semantic",
+      "source": "tekrarla;",
+      "accept": false,
+      "expected": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "result-outside",
+      "rule": "result",
+      "phase": "semantic",
+      "source": "dön 1;",
+      "accept": false,
+      "expected": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "invoke-explicit",
+      "rule": "invoke",
+      "phase": "semantic",
+      "source": "Yenile'mek.",
+      "accept": true,
+      "expected": [
+        "CallLocal",
+        "Yenile",
+        []
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "local"
+    },
+    {
+      "id": "invoke-args-required",
+      "rule": "invoke",
+      "phase": "semantic",
+      "source": "Yenile'mek.",
+      "accept": false,
+      "expected": "E_ARITY",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "local-with-arg"
+    },
+    {
+      "id": "statement-bare",
+      "rule": "statement",
+      "phase": "semantic",
+      "source": "Yenile.",
+      "accept": true,
+      "expected": [
+        "CallLocal",
+        "Yenile",
+        []
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "local"
+    },
+    {
+      "id": "primary-self",
+      "rule": "primary",
+      "phase": "semantic",
+      "source": "bu.",
+      "accept": false,
+      "expected": "E_CONTEXT",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "expression-precedence",
+      "rule": "expression",
+      "phase": "semantic",
+      "source": "2 + 3 * 4.",
+      "accept": true,
+      "expected": [
+        "Add",
+        2,
+        [
+          "Multiply",
+          3,
+          4
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "retention-append",
+      "rule": "retention",
+      "phase": "semantic",
+      "source": "20 tut Sonuç;",
+      "accept": false,
+      "expected": "E_DEFERRED",
+      "position": [
+        1,
+        4
+      ],
+      "environment": "values",
+      "migration": "Tut append onaysız. Biçim tanınır, işlem ertelenir."
+    },
+    {
+      "id": "result-return",
+      "rule": "result",
+      "phase": "semantic",
+      "source": "fiil oluştur |F|: { dön 1; } F.",
+      "accept": true,
+      "expected": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip",
+      "whole": true,
+      "migration": "Gövde ve çağrı AST denetlenir; beklenen gerçek çalışma sonucu ayrı BLOCKED."
+    },
+    {
+      "id": "pipeline-forward",
+      "rule": "pipeline",
+      "phase": "semantic",
+      "source": "\"x\" >> Konsol.Kayıt;",
+      "accept": true,
+      "expected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          "x"
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "pipeline-reverse",
+      "rule": "pipeline",
+      "phase": "semantic",
+      "source": "Konsol.Kayıt << \"x\";",
+      "accept": true,
+      "expected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          "x"
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "transfer-apostrophe",
+      "rule": "transfer",
+      "phase": "semantic",
+      "source": "Panel’e 20 ekle.",
+      "accept": true,
+      "expected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "inner-without-apostrophe",
+      "rule": "inner",
+      "phase": "semantic",
+      "source": "Ekrandan konsola yazdır.",
+      "accept": true,
+      "expected": [
+        "CallInner",
+        [],
+        "Ekran",
+        "Yazdır",
+        [],
+        "Konsol"
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "read-name-role-collision",
+      "rule": "read",
+      "phase": "semantic",
+      "source": "Panelin.",
+      "accept": false,
+      "expected": "E_AMBIG",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "name-collision"
+    },
+    {
+      "id": "literal-invalid-character",
+      "rule": "literal",
+      "phase": "semantic",
+      "source": "'AB'.",
+      "accept": false,
+      "expected": "E_LITERAL",
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "literal-decimal",
+      "rule": "literal",
+      "phase": "semantic",
+      "source": "1.5.",
+      "accept": true,
+      "expected": [
+        "DEC",
+        1.5
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "verb_ref-dot",
+      "rule": "verb_ref",
+      "phase": "semantic",
+      "source": "Yenile.Kapat.",
+      "accept": false,
+      "expected": "E_PARSE",
+      "position": [
+        1,
+        13
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "declaration-nfc",
+      "rule": "declaration",
+      "phase": "semantic",
+      "source": "oluştur |Güç|; oluştur |Güç|;",
+      "accept": false,
+      "expected": "E_DUPLICATE",
+      "position": [
+        1,
+        24
+      ],
+      "environment": "sahip"
+    },
+    {
+      "id": "declaration-turkish-i",
+      "rule": "declaration",
+      "phase": "semantic",
+      "source": "oluştur |I|; oluştur |İ|;",
+      "accept": true,
+      "expected": [
+        "Program",
+        [
+          "Declaration",
+          "I",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ],
+        [
+          "Declaration",
+          "İ",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program"
+            ]
+          ]
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "sahip",
+      "whole": true
+    },
+    {
+      "id": "pipeline-alias",
+      "rule": "pipeline",
+      "phase": "semantic",
+      "source": "20 ile Konsol.Kayıt;",
+      "accept": true,
+      "expected": [
+        "Pipeline",
+        "konsol.kayıt",
+        [
+          20
+        ]
+      ],
+      "position": [
+        1,
+        1
+      ],
+      "environment": "alias"
+    },
+    {
+      "id": "pipeline-alias-clash",
+      "rule": "pipeline",
+      "phase": "semantic",
+      "source": "20 ile Konsol.Kayıt;",
+      "accept": false,
+      "expected": "E_ALIAS",
+      "position": [
+        1,
+        4
+      ],
+      "environment": "alias-clash"
+    },
+    {
+      "id": "row-visible-no-grant",
+      "source": "Panelin 6. satırını sil.",
+      "environment": "read-only-row",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        9
+      ]
+    },
+    {
+      "id": "row-grant-no-read",
+      "source": "Panelin 6. satırını sil.",
+      "environment": "row-no-read",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "scope-no-enter",
+      "source": "Ekrandaki Panele 20 ekle.",
+      "environment": "no-enter",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "scope-multi-hop",
+      "source": "Ekrandaki Odadaki Panele 20 ekle.",
+      "environment": "multi-hop",
+      "accept": true,
+      "expected": [
+        "Transfer",
+        [
+          [
+            "Enter",
+            "Ekran"
+          ],
+          [
+            "Enter",
+            "Oda"
+          ]
+        ],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "position": null
+    },
+    {
+      "id": "scope-multi-hop-denied",
+      "source": "Ekrandaki Odadaki Panele 20 ekle.",
+      "environment": "multi-hop-denied",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-no-transfer",
+      "source": "Ekran'dan Konsol'a yazdır.",
+      "environment": "no-destination",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-wrong-type",
+      "source": "Ekran'dan Diğer'e yazdır.",
+      "environment": "dest-type",
+      "accept": false,
+      "expected": "E_TYPE",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "destination-missing",
+      "source": "Ekran'dan yazdır.",
+      "environment": "sahip",
+      "accept": false,
+      "expected": "E_ARITY",
+      "position": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "own-alias-rebind",
+      "source": "oluştur |Ali|; oluştur |Mehmet|; Mehmet: Ali; Mehmet: {};",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Bind",
+        "mehmet",
+        [
+          "List",
+          []
+        ]
+      ],
+      "position": null,
+      "observe": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ],
+        [
+          "Bind",
+          "mehmet",
+          "ali",
+          "@1",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "own-source-rebind",
+      "source": "oluştur |Ali|; oluştur |Mehmet|; Mehmet: Ali; Ali: {};",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Bind",
+        "ali",
+        [
+          "List",
+          []
+        ]
+      ],
+      "position": null,
+      "observe": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ],
+        [
+          "Bind",
+          "ali",
+          "ali",
+          "@1",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "own-alias-read-no-configure",
+      "source": "Ayna: Panel; Aynayı Temizle.",
+      "environment": "alias-restricted",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        14
+      ]
+    },
+    {
+      "id": "own-access-distinct-read",
+      "source": "oluştur |Ali|; oluştur |Mehmet|; Mehmet: Ali; Mehmetin.",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Read",
+        [],
+        "Mehmet"
+      ],
+      "position": null,
+      "observe": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "ali",
+          false
+        ]
+      ]
+    },
+    {
+      "id": "own-temporary-bound",
+      "source": "oluştur |Mehmet|; Mehmet: {20;};",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Bind",
+        "mehmet",
+        [
+          "List",
+          [
+            20
+          ]
+        ]
+      ],
+      "position": null,
+      "observe": [
+        [
+          "Bind",
+          "mehmet",
+          "mehmet",
+          "@1",
+          false
+        ]
+      ]
+    },
+    {
+      "id": "transfer-self-upgrade",
+      "source": "fiil oluştur |gir|, |veri|: Nesne~{ bu: {}; }\nKonsol'a \"Merhaba Dünya\" gir.",
+      "environment": "typed",
+      "accept": false,
+      "expected": "E_PERMISSION",
+      "position": [
+        1,
+        37
+      ]
+    },
+    {
+      "id": "transfer-receiver-full",
+      "source": "fiil oluştur |gir|, |veri|: Nesne~{ dön veri; }\nKonsol'a \"Merhaba Dünya\" gir.",
+      "environment": "typed",
+      "accept": true,
+      "expected": [
+        "Program",
+        [
+          "Fiil",
+          "gir",
+          [
+            "veri"
+          ],
+          true,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "Return",
+                [
+                  "Access",
+                  "gir/@veri",
+                  "gir/@veri"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "Transfer",
+          [],
+          "Konsol",
+          "gir",
+          [
+            "Merhaba Dünya"
+          ]
+        ]
+      ],
+      "position": null,
+      "whole": true,
+      "observe": [
+        {
+          "receiver": "konsol",
+          "parameters": {
+            "veri": "Merhaba Dünya"
+          }
+        }
+      ]
+    },
+    {
+      "id": "transfer-arity-full",
+      "source": "fiil oluştur |gir|, |veri|: Nesne~{ dön veri; }\nKonsol'a gir.",
+      "environment": "typed",
+      "accept": false,
+      "expected": "E_ARITY",
+      "position": [
+        2,
+        10
+      ]
+    },
+    {
+      "id": "transfer-type-full",
+      "source": "fiil oluştur |gir|, |veri|: Nesne~{ dön veri; }\nKonsol'a 3 gir.",
+      "environment": "typed",
+      "accept": false,
+      "expected": "E_TYPE",
+      "position": [
+        2,
+        12
+      ]
+    },
+    {
+      "id": "transfer-multiple-extra",
+      "source": "Panele 20, 30 ekle.",
+      "environment": "sahip",
+      "accept": false,
+      "expected": "E_ARITY",
+      "position": [
+        1,
+        15
+      ]
+    },
+    {
+      "id": "complete-repeat-return",
+      "source": "fiil oluştur |F|: { 0 ise: tekrarla; dön 1; } F.",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Program",
+        [
+          "Fiil",
+          "F",
+          [],
+          false,
+          [
+            "Body",
+            [
+              "Program",
+              [
+                "If",
+                0,
+                [
+                  "Repeat"
+                ]
+              ],
+              [
+                "Return",
+                1
+              ]
+            ]
+          ]
+        ],
+        [
+          "CallLocal",
+          "F",
+          []
+        ]
+      ],
+      "position": null,
+      "whole": true
+    },
+    {
+      "id": "unicode-position",
+      "source": "// Türkçe 🌱\nEkran''dan Yazdır.",
+      "environment": "sahip",
+      "accept": false,
+      "expected": "E_TAG",
+      "position": [
+        2,
+        6
+      ]
+    },
+    {
+      "id": "numeric-overflow",
+      "source": "9223372036854775807 + 1.",
+      "environment": "sahip",
+      "accept": false,
+      "expected": "E_RANGE",
+      "position": [
+        1,
+        21
+      ],
+      "value": true
+    },
+    {
+      "id": "negative-division",
+      "source": "-5 / 2.",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        -2
+      ],
+      "position": null,
+      "value": true
+    },
+    {
+      "id": "transferred-ordinal",
+      "source": "Panelin 6. satırını sil.",
+      "environment": "sahip",
+      "accept": true,
+      "expected": [
+        "Configure",
+        [
+          "Row",
+          [
+            "Read",
+            [],
+            "Panel"
+          ],
+          6
+        ],
+        "sil",
+        []
+      ],
+      "position": null
+    },
+    {
+      "id": "owner-no-implicit-invoke",
+      "source": "Panele Yenile.",
+      "environment": "sahip",
+      "accept": false,
+      "expected": "E_NOT_FOUND",
+      "position": [
+        1,
+        8
+      ]
+    },
+    {
+      "id": "unicode-token-spans",
+      "source": "// 🌱\nPanel’e 20 ekle.",
+      "expected": [
+        "Transfer",
+        [],
+        "Panel",
+        "ekle",
+        [
+          20
+        ]
+      ],
+      "accept": true,
+      "environment": "sahip",
+      "tokens": [
+        [
+          "TRANSFER",
+          "panel",
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            8
+          ]
+        ],
+        [
+          "INT",
+          20,
+          [
+            2,
+            9
+          ],
+          [
+            2,
+            11
+          ]
+        ],
+        [
+          "VERB",
+          "ekle",
+          [
+            2,
+            12
+          ],
+          [
+            2,
+            16
+          ]
+        ],
+        [
+          "DOT",
+          ".",
+          [
+            2,
+            16
+          ],
+          [
+            2,
+            17
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "return-runtime",
+      "source": "fiil oluştur |F|: { dön 1; } F.",
+      "expected": [
+        "CallLocal",
+        "F",
+        []
+      ],
+      "accept": true,
+      "environment": "sahip",
+      "pending": "Static return/call AST verified. Executing the body and observing its result requires Runtime."
+    },
+    {
+      "id": "apostrophe-unknown-suffix",
+      "source": "Panel'xyz.",
+      "expected": "E_TAG",
+      "accept": false,
+      "environment": "sahip",
+      "position": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "standalone-artifact",
+      "source": "{}.",
+      "expected": [
+        "List",
+        []
+      ],
+      "accept": true,
+      "environment": "sahip",
+      "observe": []
+    },
+    {
+      "id": "alias-no-read-upgrade",
+      "source": "Ayna: Panel; Aynanın.",
+      "expected": [
+        "Read",
+        [],
+        "Ayna"
+      ],
+      "accept": true,
+      "environment": "alias-restricted"
+    },
+    {
+      "id": "alias-bind-denial",
+      "source": "Panel: Konsol;",
+      "expected": "E_PERMISSION",
+      "accept": false,
+      "environment": "sahip",
+      "position": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "declared-child-read",
+      "source": "oluştur |Dış|: { oluştur |İç|; } Dıştaki İçin.",
+      "expected": [
+        "Read",
+        [
+          [
+            "Enter",
+            "Dış"
+          ]
+        ],
+        "İç"
+      ],
+      "accept": true,
+      "environment": "sahip",
+      "position": null
+    },
+    {
+      "id": "declared-child-inner",
+      "source": "oluştur |Dış|: { fiil oluştur |Yenile|: {} } Dıştan Yenile.",
+      "expected": [
+        "CallInner",
+        [],
+        "Dış",
+        "Yenile",
+        [],
+        null
+      ],
+      "accept": true,
+      "environment": "sahip",
+      "position": null
+    },
+    {
+      "id": "inner-child-denied",
+      "source": "Ekran'dan Konsol'a yazdır.",
+      "expected": "E_PERMISSION",
+      "accept": false,
+      "environment": "no-callee-call",
+      "position": [
+        1,
+        20
+      ]
+    }
+  ]
+}
