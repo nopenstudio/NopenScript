@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "commands": {
+    "source": ["dotnet", "Tests/Golden/LexerAdapter/bin/Release/net10.0/Nopen.Golden.LexerAdapter.dll"],
+    "token": ["dotnet", "Tests/Golden/LexerAdapter/bin/Release/net10.0/Nopen.Golden.LexerAdapter.dll"]
+  }
+}
