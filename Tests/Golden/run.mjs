@@ -56,6 +56,12 @@ function bytesFor(input, fixtures) {
   return bytes;
 }
 
+function fixedDiagnosticStage(code) {
+  if (code === 'E_UTF8') return 'source';
+  if (code === 'E_PARSE') return 'parser';
+  return undefined;
+}
+
 function loadCorpus() {
   assert.equal(corpus.version, 1);
   assert.match(corpus.baseline, /^[a-f0-9]{40}$/);
@@ -84,11 +90,19 @@ function loadCorpus() {
       clauses.get(ref).push({ id: test.id, stage: test.stage, gate: test.gate });
     }
     const bytes = bytesFor(test.input, fixtures);
-    const outcome = Object.keys(test.expected);
+    const outcome = Object.keys(test.expected).filter(key => key !== 'tokenSpans');
     assert(outcome.length === 1 && ['diagnostic', 'observation', 'tokens'].includes(outcome[0]));
+    if (has(test.expected, 'tokenSpans')) {
+      assert.equal(outcome[0], 'tokens');
+      assert.equal(test.expected.tokenSpans.length, test.expected.tokens.length);
+      for (const span of test.expected.tokenSpans) checkSpan(span, test.input.sourceId, bytes);
+    }
     const diagnostic = test.expected.diagnostic;
     if (diagnostic) {
       assert.match(diagnostic.code, /^E_[A-Z0-9_]+$/);
+      const stage = diagnostic.stage ?? test.stage;
+      assert(has(corpus.gates, stage));
+      assert.equal(stage, fixedDiagnosticStage(diagnostic.code) ?? stage);
       if (diagnostic.span) {
         const source = test.setup?.source ?? test.input;
         checkSpan(diagnostic.span, source.sourceId, bytesFor(source, fixtures));
@@ -106,7 +120,11 @@ function loadCorpus() {
   assert.equal(corpus.legacy.file, 'Tests/NS-003/v04/cases.json');
   const legacy = JSON.parse(read('../NS-003/v04/cases.json'));
   assert.deepEqual(Object.keys(corpus.legacy.migration).sort(), legacy.cases.map(test => test.id).sort());
-  for (const target of Object.values(corpus.legacy.migration)) assert(ids.has(target), target);
+  for (const migration of Object.values(corpus.legacy.migration)) {
+    const targets = Array.isArray(migration) ? migration : [migration];
+    assert(targets.length > 0 && new Set(targets).size === targets.length);
+    for (const target of targets) assert(ids.has(target), target);
+  }
   assert.equal(perf.mandate, 28);
   assert.equal(perf.status, 'pending');
   assert(new Set(perf.workloads.map(w => w.id)).size === perf.workloads.length);
@@ -131,7 +149,7 @@ function match(expected, actual, field = 'result') {
 }
 
 function compare(test, reply) {
-  const [kind] = Object.keys(test.expected);
+  const [kind] = Object.keys(test.expected).filter(key => key !== 'tokenSpans');
   assert.equal(reply.version, 1);
   assert.equal(reply.id, test.id);
   assert.equal(reply.stage, test.stage);
@@ -140,6 +158,12 @@ function compare(test, reply) {
   if (kind === 'tokens') {
     assert.equal(reply.tokens.length, test.expected.tokens.length);
     test.expected.tokens.forEach((token, i) => match(token, reply.tokens[i].slice(0, token.length)));
+    if (test.expected.tokenSpans) match(test.expected.tokenSpans, reply.tokenSpans, 'tokenSpans');
+  } else if (kind === 'diagnostic') {
+    const producingStage = reply.diagnostic?.stage;
+    assert.equal(producingStage, test.expected.diagnostic.stage ?? test.stage, 'producing diagnostic stage');
+    assert.equal(producingStage, fixedDiagnosticStage(reply.diagnostic.code) ?? producingStage, 'diagnostic code stage');
+    match(test.expected.diagnostic, reply.diagnostic, 'diagnostic');
   } else {
     match(test.expected[kind], reply[kind]);
   }
@@ -157,7 +181,12 @@ function run(configFile, fixtures) {
   const timeout = config.timeoutMs ?? 10000;
   assert(integer(timeout, 1) && timeout <= 120000);
   const counts = { PASS: 0, FAIL: 0, PENDING: 0 };
-  for (const test of corpus.cases) {
+  const selection = config.caseIds ?? corpus.cases.map(test => test.id);
+  assert(Array.isArray(selection) && new Set(selection).size === selection.length);
+  const selected = new Set(selection);
+  const cases = corpus.cases.filter(test => selected.has(test.id));
+  assert.equal(cases.length, selected.size, 'unknown case ID');
+  for (const test of cases) {
     const command = has(config.commands, test.stage) && config.commands[test.stage];
     if (!command) {
       console.log(`PENDING ${test.id} ${test.gate}`);
@@ -191,14 +220,44 @@ function run(configFile, fixtures) {
       console.error(`FAIL ${test.id}: ${error.message}`);
     }
   }
-  console.log(JSON.stringify(counts));
+  console.log(JSON.stringify({ ...counts, NOT_SELECTED: corpus.cases.length - cases.length }));
   process.exitCode = counts.FAIL > 0 ? 1 : 0;
+}
+
+function controls() {
+  const get = id => corpus.cases.find(test => test.id === id);
+  const reply = (test, diagnostic) => ({
+    version: 1, id: test.id, stage: test.stage, status: 'diagnostic', diagnostic,
+  });
+  const parse = get('BIND.PARSE-BEFORE-TYPE');
+  assert.equal(compare(parse, reply(parse, { code: 'E_PARSE', stage: 'parser' })), 'PASS');
+  assert.throws(() => compare(parse, reply(parse, { code: 'E_PARSE', stage: 'binder' })), /producing diagnostic stage/);
+  const downstream = { ...parse, stage: 'binder' };
+  assert.throws(() => compare(downstream, reply(downstream, { code: 'E_PARSE', stage: 'parser' })), /producing diagnostic stage/);
+  assert.throws(() => compare(downstream, reply(downstream, { code: 'E_PARSE', stage: 'binder' })), /diagnostic code stage/);
+  const decode = get('LEX.DECODE-PRECEDENCE');
+  const diagnostic = decode.expected.diagnostic;
+  assert.equal(compare(decode, reply(decode, diagnostic)), 'PASS');
+  assert.throws(() => compare(decode, reply(decode, { ...diagnostic, stage: 'token' })), /producing diagnostic stage/);
+  assert.throws(() => compare(decode, reply(decode, { code: diagnostic.code, span: diagnostic.span })), /producing diagnostic stage/);
+  const row = get('RUN.ROW-RHS');
+  const expected = { ...row.expected.diagnostic, stage: 'runtime' };
+  assert.equal(compare(row, reply(row, expected)), 'PASS');
+  const { state, ...withoutState } = expected;
+  assert.throws(() => compare(row, reply(row, withoutState)), /diagnostic.state/);
+  assert.throws(() => compare(row, reply(row, {
+    ...expected, state: { ...state, replacementApplied: true },
+  })), /diagnostic.state.replacementApplied/);
+  console.log(JSON.stringify({ protocolControls: 10, conformanceExecuted: 0 }));
 }
 
 const [mode = 'check', config, ...rest] = process.argv.slice(2);
 assert(rest.length === 0 && (mode === 'run' ? config : !config));
 const { fixtures, clauses } = loadCorpus();
 switch (mode) {
+  case 'controls':
+    controls();
+    break;
   case 'check': {
     const stages = Object.fromEntries(Object.keys(corpus.gates).map(stage =>
       [stage, corpus.cases.filter(test => test.stage === stage).length]));
@@ -213,5 +272,5 @@ switch (mode) {
     run(config, fixtures);
     break;
   default:
-    throw new Error('Usage: node Tests/Golden/run.mjs check|matrix|run [adapter-config.json]');
+    throw new Error('Usage: node Tests/Golden/run.mjs check|controls|matrix|run [adapter-config.json]');
 }

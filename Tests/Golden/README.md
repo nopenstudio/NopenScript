@@ -11,12 +11,14 @@ come from v0.5.1.
 
 ```sh
 node Tests/Golden/run.mjs check
+node Tests/Golden/run.mjs controls
 node Tests/Golden/run.mjs matrix
 ```
 
 These commands need Node 20+ and no packages. Use `check` as an opt-in CI
 integrity step. It validates fixture paths, sizes and SHA-256, patch bounds,
-case IDs, gates, spans and historical links. `matrix` emits the full
+case IDs, gates, spans and historical links. `controls` exercises the
+comparator only and runs no language cases. `matrix` emits the full
 section-to-ID/stage/gate index from the same corpus.
 
 | Contract | Coverage | Stages |
@@ -55,7 +57,8 @@ configuration. It starts one external process per configured case. Configure
 trusted commands only. Commands are passed as argv without a shell. All paths
 in a command are relative to the launch directory unless absolute. The
 configuration shape is `{"version":1,"timeoutMs":10000,"commands":{"stage":["executable","arg"]}}`.
-Use stage keys from `corpus.json`.
+Use stage keys from `corpus.json`. An optional `caseIds` array selects a
+targeted subset. Other cases are counted as NOT_SELECTED, never PASS.
 
 Each adapter receives one UTF-8 JSON object on stdin:
 
@@ -68,6 +71,26 @@ Each adapter receives one UTF-8 JSON object on stdin:
   identity labels are stable fixture labels. Translate them to actual handles
   in the engine and project the observed handles back to the labels.
 
+When present, `setup.environment.bindings` is the complete host fixture for
+the declared paths. Load each row with its exact `path`, `identity`, `type` and
+`roles`. Start from an empty fixture scope. A callable row also declares
+`signature` with convention, optional receiver/destination, ordered explicit
+slots, and Result. Each slot records type, mode and required roles. Rows with
+the same spelling and distinct callable identities in an ambiguity case are
+separate visible candidates. Child paths resolve under each listed parent.
+Apply `environment.rows` only to the given path and full tuple. These are the
+fixture's entire grants. Signatures, role suffixes and nominal types confer
+no additional grants. Source-created paths listed in `localOwnerGrants` are
+checked against the creator operations in the supplied program.
+
+A `source-declaration` provider supplies an actual declaration to compile
+before the input. For GROUP-SUM, use this declaration to implement the one
+host fixture symbol, preserving the stated signature and grants. Do not
+instantiate a second visible symbol from the metadata. A
+`trusted-row-primitive` provider invokes the production row operation with
+the registered signature and real grant checks. An unavailable provider or
+probe makes the case pending.
+
 The adapter drives the real implementation to the requested gate. Parser and
 binder adapters project the real typed nodes, selected operands and diagnostics.
 Runtime adapters compile or load input, set the declared environment, execute
@@ -76,12 +99,16 @@ and lifetime gates use the production runtime with controlled test fixtures.
 The request omits expected output. Fixture state and requested checkpoints
 come from the corpus. Adapters must not synthesize semantic results.
 
-Reply on stdout with one UTF-8 JSON object, echoing `version`, `id` and
-the stage that produced the outcome. Valid replies are:
+Reply on stdout with one UTF-8 JSON object, echoing `version`, `id` and the
+requested `stage`. The diagnostic separately carries the stage that actually
+produced it. Valid replies are:
 
 - `status: "ok"` with `observation` or `tokens`.
-- `status: "diagnostic"` with `diagnostic.code` and, where specified,
-  `diagnostic.span` and any asserted diagnostic metadata.
+- `status: "diagnostic"` with `diagnostic.code`, mandatory
+  `diagnostic.stage`, and any asserted `diagnostic.span` or metadata.
+  Use `source` for decoding errors and `parser` for grammar rejection.
+  An expected diagnostic stage defaults to the requested stage unless
+  the corpus explicitly tests a failure at an earlier gate.
 - `status: "unsupported"` for a missing stage or required test hook.
 
 Use stderr for logs and zero process exit for protocol replies. Runner
@@ -89,8 +116,30 @@ timeouts, crashes and mismatches fail. Unconfigured or explicitly unsupported
 cases are pending. Observations use exact scalar and ordered array comparison.
 Objects are asserted field by field, so adapters can expose extra fields.
 Token tuples are `[kind, raw, canonicalName?, decodedText?]`, checked up to
-the expected length. EOF is omitted. Root Result and OS exit status are
+the expected length. Optional parallel `tokenSpans` checks original coordinates.
+EOF is omitted. Root Result and OS exit status are
 separate observations.
+
+A failing execution with asserted `diagnostic.state` captures actual state
+at the failure boundary before cleanup hides published changes. Compare
+that state even when the error code matches. Earlier successful effects
+remain observable. For the row RHS failure the shorter payload survives,
+while the failing replacement and its event do not publish. The nonescaping
+SELF example resolves the owner during execution and also checks terminal
+success. Report unsupported if the real state/probe cannot be observed.
+
+## R1 coverage corrections
+
+| Audit finding | Corpus or adapter correction |
+| --- | --- |
+| A | `BIND.FIVE-SUFFIX`, `PAR.FIVE-SUFFIX-NO-COMMA`, `BIND.EXAMPLE-CONFIGURE` |
+| B | `BIND.PARSE-BEFORE-TYPE` was already parser at the audited HEAD. Separate diagnostic origin, `LEX.DECODE-PRECEDENCE`, transfer intent and comparator controls. |
+| C | Explicit affected call fixtures, `RUN.INNER-SELF`, `RUN.GROUP-SUM`, `RUN.ROW-RHS`, borrow and cycle failure state. |
+| D | Updated historical mappings for project alias, nested inequality, empty group element, Read arithmetic, scoped identity, token spans, runtime selectors and clear-then-select. |
+
+The migration index can link multiple complementary cases. Fixtures for old
+syntax remain historical. The qualified-boundary pair covers original token
+adjacency and rejection in statement context.
 
 ## Run the production Lexer
 

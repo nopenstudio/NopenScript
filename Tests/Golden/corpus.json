@@ -776,6 +776,181 @@
       }
     },
     {
+      "id": "LEX.DECIMAL-SPANS",
+      "stage": "token",
+      "gate": "NS-006-A",
+      "status": "pending",
+      "refs": [
+        "language:1"
+      ],
+      "input": {
+        "utf8": "// 🌱\n1.5.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "tokens": [
+          [
+            "DecimalLiteral",
+            "1.5"
+          ],
+          [
+            "Dot",
+            "."
+          ]
+        ],
+        "tokenSpans": [
+          {
+            "sourceId": "case.ns",
+            "start": [
+              8,
+              2,
+              1
+            ],
+            "end": [
+              11,
+              2,
+              4
+            ]
+          },
+          {
+            "sourceId": "case.ns",
+            "start": [
+              11,
+              2,
+              4
+            ],
+            "end": [
+              12,
+              2,
+              5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "LEX.QUALIFIED-BOUNDARY",
+      "stage": "token",
+      "gate": "NS-006-A",
+      "status": "pending",
+      "refs": [
+        "language:1"
+      ],
+      "input": {
+        "utf8": "Yenile.Kapat.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "tokens": [
+          [
+            "Identifier",
+            "Yenile",
+            "yenile"
+          ],
+          [
+            "Dot",
+            "."
+          ],
+          [
+            "Identifier",
+            "Kapat",
+            "kapat"
+          ],
+          [
+            "Dot",
+            "."
+          ]
+        ],
+        "tokenSpans": [
+          {
+            "sourceId": "case.ns",
+            "start": [
+              0,
+              1,
+              1
+            ],
+            "end": [
+              6,
+              1,
+              7
+            ]
+          },
+          {
+            "sourceId": "case.ns",
+            "start": [
+              6,
+              1,
+              7
+            ],
+            "end": [
+              7,
+              1,
+              8
+            ]
+          },
+          {
+            "sourceId": "case.ns",
+            "start": [
+              7,
+              1,
+              8
+            ],
+            "end": [
+              12,
+              1,
+              13
+            ]
+          },
+          {
+            "sourceId": "case.ns",
+            "start": [
+              12,
+              1,
+              13
+            ],
+            "end": [
+              13,
+              1,
+              14
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "LEX.DECODE-PRECEDENCE",
+      "stage": "token",
+      "gate": "NS-006-A",
+      "status": "pending",
+      "refs": [
+        "language:1",
+        "language:6"
+      ],
+      "input": {
+        "hex": "41e282",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "diagnostic": {
+          "code": "E_UTF8",
+          "span": {
+            "sourceId": "case.ns",
+            "start": [
+              1,
+              1,
+              2
+            ],
+            "end": [
+              3,
+              1,
+              2
+            ]
+          },
+          "stage": "source"
+        }
+      }
+    },
+    {
       "id": "PAR.EMPTY",
       "stage": "parser",
       "gate": "NS-007-parser",
@@ -1094,6 +1269,189 @@
       "input": {
         "utf8": "1 / 0. ().",
         "sourceId": "case.ns"
+      },
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      }
+    },
+    {
+      "id": "PAR.FIVE-SUFFIX-NO-COMMA",
+      "stage": "parser",
+      "gate": "NS-007-parser",
+      "status": "pending",
+      "refs": [
+        "language:2",
+        "language:3"
+      ],
+      "input": {
+        "utf8": "Ekrandaki Oda'dan Konsol'a Panelin 20yi yazdır.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Enter"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda"
+              ],
+              "identity": "room",
+              "type": "Oda",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Oda",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Read"
+                    ]
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Read"
+              ],
+              "payload": {
+                "type": "INT",
+                "value": 10
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      }
+    },
+    {
+      "id": "PAR.QUALIFIED-BOUNDARY",
+      "stage": "parser",
+      "gate": "NS-007-parser",
+      "status": "pending",
+      "refs": [
+        "language:1",
+        "language:2"
+      ],
+      "input": {
+        "utf8": "Yenile.Kapat.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "context": "statement",
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Yenile"
+              ],
+              "identity": "refresh",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Kapat"
+              ],
+              "identity": "close",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2239,9 +2597,36 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "LIST Configure"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "topla"
+              ],
+              "identity": "call:topla:0",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "LIST",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -2275,10 +2660,43 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "INT Configure",
-          "LIST Configure"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "F"
+              ],
+              "identity": "call:F:0",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  },
+                  {
+                    "type": "LIST",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -2315,11 +2733,44 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "INT",
-          "INT",
-          "INT"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "F"
+              ],
+              "identity": "call:F:0",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2342,10 +2793,39 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "INT",
-          "INT"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "F"
+              ],
+              "identity": "call:F:0",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2381,16 +2861,69 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signatures": [
-          [
-            "LIST Configure"
-          ],
-          [
-            "INT Configure",
-            "INT Configure"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "F"
+              ],
+              "identity": "call:F:0",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "LIST",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "F"
+              ],
+              "identity": "call:F:1",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
           ]
-        ],
-        "allGrants": true
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2414,15 +2947,54 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT Configure"
-        ],
-        "receiverGrant": [
-          "Access",
-          "Transfer",
-          "Configure"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "yazdır"
+              ],
+              "identity": "call:yazdır",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2458,107 +3030,73 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access"
+              ]
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "removeGrant": {
-          "path": [
-            "Konsol"
-          ],
-          "role": "Transfer"
-        },
-        "signature": [
-          "destination Konsol Transfer",
-          "INT",
-          "INT"
-        ]
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -2594,105 +3132,65 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "Panel",
+                    "mode": "REF",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Read"
+              ]
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "removeGrant": {
-          "path": [
-            "Panel"
-          ],
-          "role": "Configure"
-        },
-        "signature": [
-          "REF Panel Configure"
-        ]
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -3452,24 +3950,55 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "owner": {
-          "name": "Dış",
-          "identity": "outer",
-          "roles": [
-            "Access",
-            "Inner"
-          ]
-        },
-        "child": {
-          "name": "F",
-          "identity": "outer-f",
-          "roles": [
-            "Access",
-            "Call"
-          ],
-          "signature": [
-            "INT",
-            "INT"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Dış"
+              ],
+              "identity": "outer",
+              "type": "Dış",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Dış",
+                "F"
+              ],
+              "identity": "outer-f",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Dış",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
           ]
         }
       },
@@ -3501,24 +4030,55 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "owner": {
-          "name": "Dış",
-          "identity": "outer",
-          "roles": [
-            "Access",
-            "Inner"
-          ]
-        },
-        "child": {
-          "name": "F",
-          "identity": "outer-f",
-          "roles": [
-            "Access",
-            "Call"
-          ],
-          "signature": [
-            "INT",
-            "INT"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Dış"
+              ],
+              "identity": "outer",
+              "type": "Dış",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Dış",
+                "F"
+              ],
+              "identity": "outer-f",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Dış",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
           ]
         }
       },
@@ -3550,101 +4110,74 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "signature": [
-          "destination Konsol Transfer",
-          "INT",
-          "INT"
-        ]
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -3655,7 +4188,8 @@
             10,
             20
           ],
-          "explicitCount": 2
+          "explicitCount": 2,
+          "child": "inner-write"
         }
       }
     },
@@ -3674,99 +4208,66 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "Panel",
+                    "mode": "REF",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Read",
+                "Configure"
+              ]
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "signature": [
-          "REF Panel Configure"
-        ]
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -3777,7 +4278,8 @@
               "identity": "panel",
               "role": "Configure"
             }
-          ]
+          ],
+          "child": "inner-write"
         }
       }
     },
@@ -3796,100 +4298,54 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "yazdır"
+              ],
+              "identity": "call:yazdır",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT Configure"
-        ]
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -3923,100 +4379,54 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "yazdır"
+              ],
+              "identity": "call:yazdır",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
-        },
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT Configure"
-        ]
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -4755,14 +5165,62 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "Panel": [
-          10
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "ekle"
+              ],
+              "identity": "call:ekle",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Panel",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "observation": {
+          "callable": "call:ekle",
           "receiverRole": "Transfer",
-          "appended": 20
+          "args": [
+            {
+              "type": "INT",
+              "value": 20
+            }
+          ]
         }
       }
     },
@@ -4781,101 +5239,58 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol Paneli"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "Temizle"
+              ],
+              "identity": "call:Temizle",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Panel",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Configure"
+                  ]
+                },
+                "destination": null,
+                "explicit": [],
+                "result": "RESULT"
+              }
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
+          ]
         }
       },
       "expected": {
         "observation": {
-          "receiver": "Konsol",
-          "argumentRole": "Configure"
+          "convention": "external",
+          "callable": "call:Temizle",
+          "receiver": {
+            "identity": "panel",
+            "path": [
+              "Konsol Paneli"
+            ],
+            "role": "Configure"
+          },
+          "args": []
         }
       }
     },
@@ -4894,102 +5309,70 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "bindings": {
-          "Ekran": {
-            "identity": "screen",
-            "children": {
-              "Oda": "room",
-              "Yenile": "refresh"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
             }
-          },
-          "Oda": {
-            "identity": "room",
-            "children": {
-              "Yenile": "room-refresh"
-            }
-          },
-          "Konsol": {
-            "identity": "console",
-            "type": "Konsol"
-          },
-          "Panel": {
-            "identity": "panel"
-          }
-        },
-        "grants": [
-          {
-            "path": [
-              "Ekran"
-            ],
-            "roles": [
-              "Access",
-              "Enter",
-              "Inner"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Yenile"
-            ],
-            "roles": [
-              "Access",
-              "Call"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda"
-            ],
-            "roles": [
-              "Access",
-              "Enter"
-            ]
-          },
-          {
-            "path": [
-              "Ekran",
-              "Oda",
-              "Yenile"
-            ],
-            "roles": [
-              "Access"
-            ]
-          },
-          {
-            "path": [
-              "Konsol"
-            ],
-            "roles": [
-              "Access",
-              "Transfer",
-              "Configure"
-            ]
-          },
-          {
-            "path": [
-              "Panel"
-            ],
-            "roles": [
-              "Access",
-              "Read",
-              "Configure"
-            ]
-          }
-        ],
-        "functions": {
-          "Yenile": {
-            "arity": 0,
-            "identity": "refresh"
-          }
+          ]
         }
       },
       "expected": {
         "observation": {
           "convention": "inner",
           "destination": "console",
-          "explicitCount": 0
+          "explicitCount": 0,
+          "child": "inner-write"
         }
       }
     },
@@ -5102,13 +5485,51 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Panel Transfer",
-          "INT"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "ekle"
+              ],
+              "identity": "call:ekle",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Panel",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5143,13 +5564,51 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "Veri Oku"
+              ],
+              "identity": "call:Veri Oku",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5221,13 +5680,53 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT Configure"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "yazdır"
+              ],
+              "identity": "call:yazdır",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5262,11 +5761,50 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Panel Transfer",
-          "INT"
-        ],
-        "receiverGrant": []
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access"
+              ]
+            },
+            {
+              "path": [
+                "ekle"
+              ],
+              "identity": "call:ekle",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Panel",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5301,18 +5839,62 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "ownerGrant": [
-          "Inner"
-        ],
-        "childGrant": [
-          "Access"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ],
-        "signature": [
-          "destination Konsol Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5347,18 +5929,62 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "ownerGrant": [
-          "Access"
-        ],
-        "childGrant": [
-          "Call"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ],
-        "signature": [
-          "destination Konsol Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5392,9 +6018,63 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "destination Konsol Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Ekran",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            }
+          ]
+        }
       },
       "expected": {
         "diagnostic": {
@@ -5416,13 +6096,51 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Konsol Transfer",
-          "TEXT"
-        ],
-        "receiverGrant": [
-          "Transfer"
-        ]
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "Veri Oku"
+              ],
+              "identity": "call:Veri Oku",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "TEXT",
+                    "mode": "VALUE",
+                    "requiredRoles": []
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -5568,19 +6286,66 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "receiver Panel Transfer",
-          "INT"
-        ],
-        "Panel": {
-          "roles": [
-            "Transfer"
-          ]
-        },
-        "A": {
-          "value": 10,
-          "roles": [
-            "Read"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "ekle"
+              ],
+              "identity": "call:ekle",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "external",
+                "receiver": {
+                  "type": "Panel",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Read"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "A"
+              ],
+              "identity": "a",
+              "type": "INT",
+              "roles": [
+                "Access",
+                "Read"
+              ],
+              "payload": {
+                "type": "INT",
+                "value": 10
+              }
+            }
           ]
         }
       },
@@ -5606,16 +6371,110 @@
         "language:3"
       ],
       "input": {
-        "utf8": "Ekrandaki Oda'dan Konsol'a Panelin 20yi yazdır.",
+        "utf8": "Ekrandaki Oda'dan Konsol'a Panelin, 20yi yazdır.",
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "destination Konsol Transfer",
-          "INT Read",
-          "INT Configure"
-        ],
-        "allExactGrants": true
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "identity": "screen",
+              "type": "Ekran",
+              "roles": [
+                "Access",
+                "Enter"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda"
+              ],
+              "identity": "room",
+              "type": "Oda",
+              "roles": [
+                "Access",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda",
+                "yazdır"
+              ],
+              "identity": "inner-write",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "inner",
+                "receiver": {
+                  "type": "Oda",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Access"
+                  ]
+                },
+                "destination": {
+                  "type": "Konsol",
+                  "mode": "REF",
+                  "requiredRoles": [
+                    "Transfer"
+                  ]
+                },
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Read"
+                    ]
+                  },
+                  {
+                    "type": "INT",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "identity": "console",
+              "type": "Konsol",
+              "roles": [
+                "Access",
+                "Transfer"
+              ]
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "Panel",
+              "roles": [
+                "Access",
+                "Read"
+              ],
+              "payload": {
+                "type": "INT",
+                "value": 10
+              }
+            }
+          ]
+        }
       },
       "expected": {
         "observation": {
@@ -5627,7 +6486,25 @@
             "Configure"
           ],
           "convention": "inner",
-          "explicitCount": 2
+          "explicitCount": 2,
+          "owner": "room",
+          "child": "inner-write",
+          "destination": "console",
+          "args": [
+            {
+              "node": "Read",
+              "path": [
+                "Panel"
+              ],
+              "valueType": "INT",
+              "role": "Read"
+            },
+            {
+              "type": "INT",
+              "value": 20,
+              "role": "Configure"
+            }
+          ]
         }
       }
     },
@@ -6949,10 +7826,42 @@
         "sourceId": "case.ns"
       },
       "setup": {
-        "signature": [
-          "LIST Configure"
-        ],
-        "provider": "declared sum oracle"
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "topla"
+              ],
+              "identity": "call:topla",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "LIST",
+                    "mode": "VALUE",
+                    "requiredRoles": [
+                      "Configure"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ]
+        },
+        "provider": {
+          "kind": "source-declaration",
+          "position": "before input",
+          "sourceId": "sum-provider.ns",
+          "utf8": "oluştur |topla|: Liste { ((1. Parametreyi)_1_ + (1. Parametreyi)_2_) tut. }\n"
+        }
       },
       "expected": {
         "observation": {
@@ -7903,7 +8812,9 @@
         "replace": 30,
         "payloadAfterRhs": [
           10
-        ]
+        ],
+        "senderOutgoingBefore": 0,
+        "parentIncomingBefore": 0
       },
       "expected": {
         "diagnostic": {
@@ -7920,6 +8831,14 @@
               1,
               3
             ]
+          },
+          "state": {
+            "payload": [
+              10
+            ],
+            "replacementApplied": false,
+            "senderOutgoingCount": 0,
+            "parentIncomingCount": 0
           }
         }
       }
@@ -8322,19 +9241,57 @@
         "language:5"
       ],
       "input": {
-        "utf8": "oluştur |Dış|: { oluştur |Yenile|: Tam Sayı { bu tut. } } Dıştan 10 Yenile.",
+        "utf8": "oluştur |Dış|: { oluştur |Yenile|: Tam Sayı { bu. 1. Parametreyi tut. } } Dıştan 10yi Yenile.",
         "sourceId": "case.ns"
       },
       "setup": {
-        "owner": "outer",
-        "grantMask": 33,
-        "childCall": true,
-        "observationPoint": "before Tut"
+        "executionProbe": {
+          "kind": "resolve-self",
+          "callablePath": [
+            "Dış",
+            "Yenile"
+          ],
+          "ownerPath": [
+            "Dış"
+          ],
+          "ownerIdentity": "outer"
+        },
+        "localOwnerGrants": [
+          {
+            "path": [
+              "Dış"
+            ],
+            "roles": [
+              "Access",
+              "Inner"
+            ]
+          },
+          {
+            "path": [
+              "Dış",
+              "Yenile"
+            ],
+            "roles": [
+              "Access",
+              "Call"
+            ]
+          }
+        ]
       },
       "expected": {
         "observation": {
           "selfIdentity": "outer",
-          "ordinal1": 10
+          "ordinal1": 10,
+          "calleeResult": {
+            "type": "RESULT",
+            "value": [
+              10
+            ]
+          },
+          "rootResult": {
+            "type": "RESULT",
+            "value": []
+          }
         }
       }
     },
@@ -8430,6 +9387,421 @@
         "observation": {
           "sameIdentity": true,
           "mutatedPayload": []
+        }
+      }
+    },
+    {
+      "id": "RUN.NT-EXPLICIT-ALIAS",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "9 artı 10 tut.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "projectMode": "nt",
+        "aliases": {
+          "artı": "+"
+        }
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 19
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.EQ-NESTING-UNEQUAL",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "([[1],2] = [1,2]) tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.GROUP-EMPTY-LIST",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "(1 ile []) tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "LIST",
+              "value": [
+                1,
+                []
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.READ-ARITHMETIC",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "(Panel'in + 1) tut.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "INT",
+              "roles": [
+                "Access",
+                "Read"
+              ],
+              "payload": {
+                "type": "INT",
+                "value": 20
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 21
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.CHILD-SCOPED-IDENTITY",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:3",
+        "language:4"
+      ],
+      "input": {
+        "utf8": "oluştur |Ali|. oluştur |Dış|: { oluştur |İç|. İç: Ali. } Dıştaki İçin.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "sourceCreatedIdentities": [
+          {
+            "path": [
+              "Ali"
+            ],
+            "identity": "ali"
+          }
+        ],
+        "localOwnerGrants": [
+          {
+            "path": [
+              "Ali"
+            ],
+            "roles": [
+              "Access",
+              "Read"
+            ]
+          },
+          {
+            "path": [
+              "Dış"
+            ],
+            "roles": [
+              "Access",
+              "Enter"
+            ]
+          },
+          {
+            "path": [
+              "Dış",
+              "İç"
+            ],
+            "roles": [
+              "Access",
+              "Bind",
+              "Read"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "observation": {
+          "aliasBinding": {
+            "targetPath": [
+              "Dış",
+              "İç"
+            ],
+            "identity": "ali"
+          },
+          "read": {
+            "path": [
+              "Dış",
+              "İç"
+            ],
+            "identity": "ali",
+            "payload": {
+              "type": "LIST",
+              "value": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "RUN.INDEX-COMPUTED",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "oluştur |X|. oluştur |i|. X: [10,20]. i: 1. X_i+1_ tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 20
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.INDEX-MULTI",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "oluştur |X|. X: [[10,20],[30,40]]. X_2,1_ tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.INDEX-THREE",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "oluştur |X|. X: [[[10,20]]]. X_1,1,2_ tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 20
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.INDEX-NESTED",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "language:5"
+      ],
+      "input": {
+        "utf8": "oluştur |X|. oluştur |B|. X: [10,20]. B: [2]. X_B_1__ tut.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "observation": {
+          "rootContributions": [
+            {
+              "type": "INT",
+              "value": 20
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "RUN.ROW-CLEAR-THEN-SELECT",
+      "stage": "runtime",
+      "gate": "NS-011-execution",
+      "status": "pending",
+      "refs": [
+        "language:4",
+        "abi:8.2",
+        "abi:9"
+      ],
+      "input": {
+        "utf8": "Panel_1_yı sil. Panel_1_ tut.",
+        "sourceId": "case.ns"
+      },
+      "setup": {
+        "environment": {
+          "bindings": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "identity": "panel",
+              "type": "LIST",
+              "roles": [
+                "Access",
+                "Read",
+                "Configure"
+              ],
+              "payload": {
+                "type": "LIST",
+                "value": [
+                  10,
+                  20
+                ]
+              }
+            },
+            {
+              "path": [
+                "sil"
+              ],
+              "identity": "row-clear",
+              "type": "KOMUT",
+              "roles": [
+                "Access",
+                "Call"
+              ],
+              "signature": {
+                "convention": "ordinary",
+                "receiver": null,
+                "destination": null,
+                "explicit": [
+                  {
+                    "type": "INT",
+                    "mode": "ROW",
+                    "requiredRoles": [
+                      "Configure",
+                      "Row",
+                      "Destroy"
+                    ]
+                  }
+                ],
+                "result": "RESULT"
+              }
+            }
+          ],
+          "rows": [
+            {
+              "path": [
+                "Panel"
+              ],
+              "tuple": [
+                1
+              ],
+              "roles": [
+                "Configure",
+                "Row",
+                "Destroy"
+              ]
+            }
+          ]
+        },
+        "provider": {
+          "kind": "trusted-row-primitive",
+          "callable": "row-clear",
+          "operation": "CLEAR_ROW"
+        },
+        "observationPoint": "terminal failure after successful clear"
+      },
+      "expected": {
+        "diagnostic": {
+          "code": "E_NULL",
+          "span": {
+            "sourceId": "case.ns",
+            "start": [
+              23,
+              1,
+              23
+            ],
+            "end": [
+              24,
+              1,
+              24
+            ]
+          },
+          "state": {
+            "payload": [
+              null,
+              20
+            ],
+            "length": 2,
+            "clearCommitted": true,
+            "rootEvents": 0
+          }
         }
       }
     },
@@ -8576,12 +9948,14 @@
       "setup": {
         "requested": 2,
         "granted": 10,
-        "effective": 2,
         "attempt": 8
       },
       "expected": {
         "diagnostic": {
-          "code": "E_PERMISSION"
+          "code": "E_PERMISSION",
+          "state": {
+            "effectiveMask": 2
+          }
         }
       }
     },
@@ -8623,11 +9997,17 @@
           "nested-list",
           "REF borrow"
         ],
-        "attempt": "persistent Bind"
+        "attempt": "persistent Bind",
+        "target": "persistent-slot",
+        "bindingBefore": "initial"
       },
       "expected": {
         "diagnostic": {
-          "code": "E_PERMISSION"
+          "code": "E_PERMISSION",
+          "state": {
+            "binding": "initial",
+            "escapedBorrow": false
+          }
         }
       }
     },
@@ -8644,11 +10024,18 @@
       },
       "setup": {
         "capture": "borrowed REF",
-        "attempt": "escape closure"
+        "attempt": "escape closure",
+        "target": "closure-slot",
+        "bindingBefore": "initial"
       },
       "expected": {
         "diagnostic": {
-          "code": "E_PERMISSION"
+          "code": "E_PERMISSION",
+          "state": {
+            "binding": "initial",
+            "closurePublished": false,
+            "escapedBorrow": false
+          }
         }
       }
     },
@@ -8669,11 +10056,18 @@
           "REF borrow"
         ],
         "attempt": "Tut",
-        "eventCountAfter": 0
+        "senderOutgoingBefore": 0,
+        "parentIncomingBefore": 0
       },
       "expected": {
         "diagnostic": {
-          "code": "E_PERMISSION"
+          "code": "E_PERMISSION",
+          "state": {
+            "eventCountAfter": 0,
+            "senderOutgoingCount": 0,
+            "parentIncomingCount": 0,
+            "published": false
+          }
         }
       }
     },
@@ -8920,15 +10314,23 @@
         "fixture": "sig"
       },
       "setup": {
-        "aggregate": "cycle",
+        "aggregate": "cycle with reachable borrowed REF",
         "oldGeneration": 3,
-        "newGeneration": 4
+        "newGeneration": 4,
+        "forceGc": "before persistent Bind",
+        "staleReferenceReachesReusedSlot": true,
+        "target": "persistent-slot",
+        "bindingBefore": "initial"
       },
       "expected": {
-        "observation": {
-          "terminated": true,
-          "staleMarkedNew": false,
-          "escapedBorrow": false
+        "diagnostic": {
+          "code": "E_PERMISSION",
+          "state": {
+            "terminated": true,
+            "staleMarkedNew": false,
+            "binding": "initial",
+            "escapedBorrow": false
+          }
         }
       }
     },
@@ -9024,13 +10426,13 @@
       "ile-multi-result": "RUN.GROUP-CONCAT",
       "ile-chain": "RUN.GROUP-CHAIN",
       "ile-group-chain": "RUN.GROUP-NESTED",
-      "ile-empty-list": "RUN.EMPTY-LIST",
+      "ile-empty-list": "RUN.GROUP-EMPTY-LIST",
       "list-duplicates": "RUN.LIST-DUPLICATES",
       "typed-byte-eq": "RUN.EQ-STRICT",
       "typed-char-eq": "RUN.CHAR-EQUALITY",
       "sequence-eq": "RUN.EQ-SHAPE",
       "sequence-order": "RUN.SEQUENCE-ORDER",
-      "exact-list-nesting": "RUN.GROUP-NESTED",
+      "exact-list-nesting": "RUN.EQ-NESTING-UNEQUAL",
       "byte-arithmetic": "RUN.BYTE-PROMOTION",
       "byte-signature": "BIND.BYTE-SIGNATURE",
       "char-signature": "BIND.CHAR-SIGNATURE",
@@ -9040,13 +10442,13 @@
       "condition-string": "BIND.STRING-CONDITION",
       "condition-not-boolean": "BIND.BAD-BRANCH",
       "condition-byte": "BIND.BYTE-CONDITION",
-      "read-consumption": "RUN.NULL-SHAPE",
+      "read-consumption": "RUN.READ-ARITHMETIC",
       "read-argument": "BIND.READ-ARG",
-      "computed-index": "BIND.INDEX-COMPUTED",
+      "computed-index": "RUN.INDEX-COMPUTED",
       "unicode-index": "PAR.INDEX-UNICODE",
-      "multi-index": "BIND.INDEX-COMPUTED",
-      "three-index": "PAR.INDEX-NESTED",
-      "nested-index": "PAR.INDEX-NESTED",
+      "multi-index": "RUN.INDEX-MULTI",
+      "three-index": "RUN.INDEX-THREE",
+      "nested-index": "RUN.INDEX-NESTED",
       "zero-index": "BIND.INDEX-ZERO",
       "negative-index": "BIND.INDEX-NEGATIVE",
       "index-type": "BIND.INDEX-TYPE",
@@ -9058,15 +10460,18 @@
       "nfc-duplicate": "BIND.NFC-DUP",
       "turkish-i": "BIND.TURKISH-KEYS",
       "utf8-invalid": "SRC.UTF8-PRECEDENCE",
-      "spans-decimal": "LEX.DOT-ORDINAL",
-      "qualified-boundary": "LEX.DOT-ORDINAL",
-      "scoped-identity": "BIND.SHADOW",
+      "spans-decimal": "LEX.DECIMAL-SPANS",
+      "qualified-boundary": [
+        "LEX.QUALIFIED-BOUNDARY",
+        "PAR.QUALIFIED-BOUNDARY"
+      ],
+      "scoped-identity": "RUN.CHILD-SCOPED-IDENTITY",
       "alias-descendant-denied": "RUN.CHILD-ALIAS-DENIED",
       "alias-descendant-allowed": "RUN.CHILD-ALIAS-ENTER",
       "alias-row-denied": "RUN.ALIAS-ROW-DENIED",
       "alias-row-grant": "RUN.ALIAS-ROW",
       "row-independent-grant": "RUN.ROW-GRANT",
-      "slot-null-not-empty": "RUN.DYNAMIC-NULL",
+      "slot-null-not-empty": "RUN.ROW-CLEAR-THEN-SELECT",
       "rebind-retains-ali": "RUN.REBIND",
       "destroy-through-alias": "RUN.DESTROY-ALIAS",
       "alias-root-configure": "RUN.ALIAS-CONFIGURE",
@@ -9092,9 +10497,14 @@
       "owner-group-sum": "RUN.GROUP-SUM",
       "runtime-call-result": "RUN.PARAM-RESULT",
       "old-ile-alias-rejected": "BIND.QUALIFIED-OLD-ALIAS",
-      "explicit-alias": "RUN.EXPLICIT",
+      "explicit-alias": "RUN.NT-EXPLICIT-ALIAS",
       "signed-division": "RUN.DIV",
       "empty-add": "BIND.EMPTY"
+    },
+    "rationale": {
+      "qualified-boundary": "Lexer preserves adjacent dots and source spans. Parser separately rejects the unbound qualified form in statement context.",
+      "slot-null-not-empty": "One invocation commits a real row clear, then selects that exact slot and inspects the terminal payload.",
+      "explicit-alias": "Project-mode alias resolution and arithmetic are observed together."
     }
   }
 }

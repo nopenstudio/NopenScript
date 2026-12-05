@@ -18,34 +18,34 @@ var fixture = input.GetProperty("input");
 var sourceId = fixture.GetProperty("sourceId").GetString()!;
 var bytes = fixture.GetProperty("bytesBase64").GetBytesFromBase64();
 
+var producingStage = "source";
 try
 {
     var source = SourceText.FromUtf8(bytes, sourceId);
-    var tokens = stage == "token"
-        ? Lexer.Lex(source).Tokens
-            .Where(token => token.Kind != TokenKind.EndOfFile)
-            .Select(token => new string?[] {
-                token.Kind.ToString(), source.GetText(token.Span),
-                token.CanonicalName, token.Literal?.DecodedText
-            }).ToArray()
-        : Array.Empty<string?[]>();
-    Console.WriteLine(JsonSerializer.Serialize(new { version = 1, id, stage, status = "ok", tokens }));
+    producingStage = stage;
+    var lexed = stage == "token"
+        ? Lexer.Lex(source).Tokens.Where(token => token.Kind != TokenKind.EndOfFile).ToArray()
+        : Array.Empty<SyntaxToken>();
+    var tokens = lexed.Select(token => new string?[] {
+        token.Kind.ToString(), source.GetText(token.Span),
+        token.CanonicalName, token.Literal?.DecodedText
+    });
+    var tokenSpans = lexed.Select(token => ProjectSpan(sourceId, token.Span));
+    Console.WriteLine(JsonSerializer.Serialize(new { version = 1, id, stage, status = "ok", tokens, tokenSpans }));
 }
 catch (SourceException ex)
 {
     var diagnostic = ex.Diagnostic;
-    var span = new
-    {
-        sourceId = diagnostic.SourceName,
-        start = Position(diagnostic.Span.Start),
-        end = Position(diagnostic.Span.End)
-    };
+    var span = ProjectSpan(diagnostic.SourceName, diagnostic.Span);
     Console.WriteLine(JsonSerializer.Serialize(new
     {
         version = 1, id, stage, status = "diagnostic",
-        diagnostic = new { code = diagnostic.Code, span }
+        diagnostic = new { code = diagnostic.Code, stage = producingStage, span }
     }));
 }
+
+static object ProjectSpan(string sourceId, SourceSpan span) =>
+    new { sourceId, start = Position(span.Start), end = Position(span.End) };
 
 static int[] Position(SourcePosition position) =>
     [position.ByteOffset, position.Line, position.Column];
