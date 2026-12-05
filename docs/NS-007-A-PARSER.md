@@ -126,3 +126,26 @@ That config executes all 15 production parser cases and reports 216 pending
 unconfigured cases. The corrected Lexer case retains its R1 1/1 evidence.
 The R2 flow does not require rebuilding or running the Lexer adapter. The
 P1 projection contract remains unchanged.
+
+### R3 terminal context
+
+A call tail can contain a bare callable, or an operand followed by a
+callable inside one name surface. The latter is allowed in the first
+explicit operand position and immediately after a legal argument comma.
+An inner destination leaves the first explicit position available. When
+a preceding explicit operand already occupied that position, a new operand
+requires a comma. A grouped or combined call already carries its operand.
+The packed tail retains both bare and split interpretations where the
+grammar admits both.
+
+The R2 production adapter rejects `Ekran'dan Konsol'a X'ın yazdır.` at
+parser E_PARSE over bytes [19,32). The R3 targeted test checks owner
+[0,9), destination [10,18), Read operand [19,24) and callable [25,32).
+The group includes qualified and multiword callables, bare alternatives,
+a comma-separated subsequent operand, and malformed counterparts lacking
+a separator or a callable.
+
+Use the Release build, Compiler smoke, `--self-test` and parser-only
+Golden commands above for R3. The impact is limited to parser call
+surfaces. The R1 Lexer result remains historical. The corpus and P1
+projection adapter are unchanged.

@@ -178,6 +178,43 @@ internal static class ParserChecks
                 multiword.Source.GetText(split.Operand) == "Uzun Ad" &&
                 multiword.Source.GetText(split.Callable) == "Veri Oku"));
         });
+        Check("terminal splits follow explicit operand context", () =>
+        {
+            foreach (var name in new[] { "yazdır", "Veri Yazdır", "Sys.yazdır" })
+            {
+                var tree = Parse($"Ekran'dan Konsol'a X'ın {name}.");
+                var call = Calls(tree).Single(candidate => candidate.Destination is not null);
+                var split = call.TerminalSplits.Single();
+                Require(call.Commas.IsEmpty && call.Parts.Length == 3 &&
+                    call.Parts[0].Span.Start.ByteOffset == 0 && call.Parts[0].Span.End.ByteOffset == 9 &&
+                    call.Destination!.Span.Start.ByteOffset == 10 && call.Destination.Span.End.ByteOffset == 18 &&
+                    split.Operand.Start.ByteOffset == 19 && split.Operand.End.ByteOffset == 24 &&
+                    split.Callable.Start.ByteOffset == 25 &&
+                    split.Callable.End.ByteOffset == 25 + Encoding.UTF8.GetByteCount(name) &&
+                    tree.Source.GetText(split.Operand) == "X'ın" && tree.Source.GetText(split.Callable) == name);
+            }
+
+            var later = Parse("Ekran'dan Konsol'a 1, X'ın yazdır.");
+            Require(Calls(later).Any(call => call is { Destination: not null, Commas.Length: 1 } &&
+                call.TerminalSplits is [var split] && later.Source.GetText(split.Operand) == "X'ın"));
+
+            // A plain multiword tail can be a callable or a first operand plus callable.
+            var ambiguous = Parse("Ekran'dan Konsol'a Uzun Ad Veri Yazdır.");
+            Require(Calls(ambiguous).Any(call =>
+                call.Destination is not null && call.Parts[^1] is NameSyntax tail &&
+                tail.Tokens.All(token => token.Kind == TokenKind.Identifier) &&
+                ambiguous.Source.GetText(tail.Span) == "Uzun Ad Veri Yazdır" &&
+                call.TerminalSplits.Any(split => ambiguous.Source.GetText(split.Operand) == "Uzun Ad" &&
+                    ambiguous.Source.GetText(split.Callable) == "Veri Yazdır")));
+            var bare = Parse("Ekran'dan Konsol'a yazdır.");
+            Require(Calls(bare).Any(call => call.Destination is not null && call.TerminalSplits.IsEmpty &&
+                bare.Source.GetText(call.Parts[^1].Span) == "yazdır"));
+
+            Error("Ekran'dan Konsol'a X'ın.", "E_PARSE", 19, 5);
+            Error("Konsol'a 1, X'a.", "E_PARSE", 12, 3);
+            Error("Ekran'dan Konsol'a 1 X'ın yazdır.", "E_PARSE", 21, 13);
+            Error("(1+2)yi X'ın F.", "E_PARSE", 8, 7);
+        });
         Check("role placement and complete call structure", () =>
         {
             Error("1, F.", "E_PARSE", 0, 1);

@@ -803,6 +803,7 @@ public sealed class Parser
         var hasExplicitOperand = commaAfterInlineOperand;
         NameSyntax? destination = null;
         var lastSeparated = false;
+        var terminalAllowsOperand = false;
         while (At(TokenKind.Comma) || StartsPrimary(Current))
         {
             var separated = At(TokenKind.Comma);
@@ -817,6 +818,9 @@ public sealed class Parser
             else if (!At(TokenKind.Identifier) && (hasExplicitOperand || !CanPrecedeFirstArgument(first)))
                 throw Error("Expected a comma or callable name.");
 
+            // A destination does not fill the first explicit operand slot. A later
+            // operand needs a comma, and grouped/combined calls already have one.
+            terminalAllowsOperand = !singleOperandCall && (separated || !hasExplicitOperand);
             var part = ParseRole(ParsePostfix(splitDestination: !separated && innerOwner && parts.Count == 1));
             if (part is NameSyntax name)
                 part = ParseQualifiedTail(name);
@@ -841,8 +845,9 @@ public sealed class Parser
         var terminal = parts[^1];
         if (terminal is not (NameSyntax or QualifiedNameSyntax))
             throw Error("Expected a callable name.");
-        var splits = lastSeparated ? TerminalSplits(terminal) : [];
-        if ((lastSeparated && splits.IsEmpty) || (!lastSeparated && !IsCallableName(terminal)))
+        var splits = terminalAllowsOperand ? TerminalSplits(terminal) : [];
+        var bareCallableAllowed = !lastSeparated && IsCallableName(terminal);
+        if (!bareCallableAllowed && splits.IsEmpty)
             throw Error("Expected a callable name after the operand.", terminal.Span);
         return new InvocationSyntax(parts.ToImmutable(), commas.ToImmutable(), Through(first.Span, terminal.Span))
         {
