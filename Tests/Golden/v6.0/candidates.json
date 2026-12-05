@@ -1,0 +1,2828 @@
+{
+  "language": "6.0",
+  "kind": "design-oracles",
+  "execution": "pending-production-adapter",
+  "grammarMode": "resolved-terminal-fixtures",
+  "vectors": [
+    {
+      "id": "OP.READ.postfixJoined",
+      "input": {
+        "utf8": "Ekranın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Read",
+        "requestedMask": 2,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            5,
+            1,
+            6
+          ],
+          "end": [
+            8,
+            1,
+            8
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Read",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.READ.postfixSeparated",
+      "input": {
+        "utf8": "Ekran ın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Read",
+        "requestedMask": 2,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            6,
+            1,
+            7
+          ],
+          "end": [
+            9,
+            1,
+            9
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Read",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.READ.prefixJoined",
+      "input": {
+        "utf8": "ınEkran.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Read",
+        "requestedMask": 2,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            3,
+            1,
+            3
+          ],
+          "end": [
+            8,
+            1,
+            8
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            3
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Read",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.READ.prefixSeparated",
+      "input": {
+        "utf8": "ın Ekran.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Read",
+        "requestedMask": 2,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            4,
+            1,
+            4
+          ],
+          "end": [
+            9,
+            1,
+            9
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            3
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Read",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.TRANSFER.postfixJoined",
+      "input": {
+        "utf8": "Konsola 20 ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Transfer",
+        "requestedMask": 4,
+        "path": [
+          "Konsol"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            6,
+            1,
+            7
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            6,
+            1,
+            7
+          ],
+          "end": [
+            7,
+            1,
+            8
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Transfer",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Konsol"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "ekle",
+          "receiver": "Konsol",
+          "receiverRole": "Transfer",
+          "explicitTypes": [
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.TRANSFER.postfixSeparated",
+      "input": {
+        "utf8": "Konsol a 20 ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Transfer",
+        "requestedMask": 4,
+        "path": [
+          "Konsol"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            6,
+            1,
+            7
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            7,
+            1,
+            8
+          ],
+          "end": [
+            8,
+            1,
+            9
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Transfer",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Konsol"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "ekle",
+          "receiver": "Konsol",
+          "receiverRole": "Transfer",
+          "explicitTypes": [
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.TRANSFER.prefixJoined",
+      "input": {
+        "utf8": "aKonsol 20 ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Transfer",
+        "requestedMask": 4,
+        "path": [
+          "Konsol"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            1,
+            1,
+            2
+          ],
+          "end": [
+            7,
+            1,
+            8
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Transfer",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Konsol"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "ekle",
+          "receiver": "Konsol",
+          "receiverRole": "Transfer",
+          "explicitTypes": [
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.TRANSFER.prefixSeparated",
+      "input": {
+        "utf8": "a Konsol 20 ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Transfer",
+        "requestedMask": 4,
+        "path": [
+          "Konsol"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            2,
+            1,
+            3
+          ],
+          "end": [
+            8,
+            1,
+            9
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Transfer",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Konsol"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "ekle",
+          "receiver": "Konsol",
+          "receiverRole": "Transfer",
+          "explicitTypes": [
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.CONFIGURE.postfixJoined",
+      "input": {
+        "utf8": "Paneli Temizle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "requestedMask": 8,
+        "path": [
+          "Panel"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            5,
+            1,
+            6
+          ],
+          "end": [
+            6,
+            1,
+            7
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Configure",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "Temizle",
+          "receiver": "Panel",
+          "receiverRole": "Configure",
+          "explicitTypes": []
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Configure"
+        ]
+      }
+    },
+    {
+      "id": "OP.CONFIGURE.postfixSeparated",
+      "input": {
+        "utf8": "Panel i Temizle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "requestedMask": 8,
+        "path": [
+          "Panel"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            6,
+            1,
+            7
+          ],
+          "end": [
+            7,
+            1,
+            8
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Configure",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "Temizle",
+          "receiver": "Panel",
+          "receiverRole": "Configure",
+          "explicitTypes": []
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Configure"
+        ]
+      }
+    },
+    {
+      "id": "OP.CONFIGURE.prefixJoined",
+      "input": {
+        "utf8": "iPanel Temizle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "requestedMask": 8,
+        "path": [
+          "Panel"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            1,
+            1,
+            2
+          ],
+          "end": [
+            6,
+            1,
+            7
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Configure",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "Temizle",
+          "receiver": "Panel",
+          "receiverRole": "Configure",
+          "explicitTypes": []
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Configure"
+        ]
+      }
+    },
+    {
+      "id": "OP.CONFIGURE.prefixSeparated",
+      "input": {
+        "utf8": "i Panel Temizle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "requestedMask": 8,
+        "path": [
+          "Panel"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            2,
+            1,
+            3
+          ],
+          "end": [
+            7,
+            1,
+            8
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Configure",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "callee": "Temizle",
+          "receiver": "Panel",
+          "receiverRole": "Configure",
+          "explicitTypes": []
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Configure"
+        ]
+      }
+    },
+    {
+      "id": "OP.INNER.postfixJoined",
+      "input": {
+        "utf8": "Ekrandan Konsol a 10, 20 yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Inner",
+        "requestedMask": 32,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            5,
+            1,
+            6
+          ],
+          "end": [
+            8,
+            1,
+            9
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER INT COMMA INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Inner",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "yazdır"
+          ],
+          "destination": "Konsol",
+          "explicitTypes": [
+            "INT",
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Inner",
+          "child Call",
+          "destination Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.INNER.postfixSeparated",
+      "input": {
+        "utf8": "Ekran dan Konsol a 10, 20 yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Inner",
+        "requestedMask": 32,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            6,
+            1,
+            7
+          ],
+          "end": [
+            9,
+            1,
+            10
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER INT COMMA INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Inner",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "yazdır"
+          ],
+          "destination": "Konsol",
+          "explicitTypes": [
+            "INT",
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Inner",
+          "child Call",
+          "destination Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.INNER.prefixJoined",
+      "input": {
+        "utf8": "danEkran Konsol a 10, 20 yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Inner",
+        "requestedMask": 32,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            3,
+            1,
+            4
+          ],
+          "end": [
+            8,
+            1,
+            9
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            4
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER INT COMMA INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Inner",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "yazdır"
+          ],
+          "destination": "Konsol",
+          "explicitTypes": [
+            "INT",
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Inner",
+          "child Call",
+          "destination Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.INNER.prefixSeparated",
+      "input": {
+        "utf8": "dan Ekran Konsol a 10, 20 yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Inner",
+        "requestedMask": 32,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            4,
+            1,
+            5
+          ],
+          "end": [
+            9,
+            1,
+            10
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            4
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER INT COMMA INT VERB DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Inner",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "yazdır"
+          ],
+          "destination": "Konsol",
+          "explicitTypes": [
+            "INT",
+            "INT"
+          ]
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Inner",
+          "child Call",
+          "destination Transfer"
+        ]
+      }
+    },
+    {
+      "id": "OP.ENTER.postfixJoined",
+      "input": {
+        "utf8": "Ekrandaki Panel in.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Enter",
+        "requestedMask": 16,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            5,
+            1,
+            6
+          ],
+          "end": [
+            9,
+            1,
+            10
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "ENTER READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Enter",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "Panel"
+          ],
+          "childRole": "Read"
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Enter",
+          "child Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.ENTER.postfixSeparated",
+      "input": {
+        "utf8": "Ekran daki Panel in.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Enter",
+        "requestedMask": 16,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            6,
+            1,
+            7
+          ],
+          "end": [
+            10,
+            1,
+            11
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "ENTER READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Enter",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "Panel"
+          ],
+          "childRole": "Read"
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Enter",
+          "child Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.ENTER.prefixJoined",
+      "input": {
+        "utf8": "dakiEkran Panel in.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Enter",
+        "requestedMask": 16,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            4,
+            1,
+            5
+          ],
+          "end": [
+            9,
+            1,
+            10
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            4,
+            1,
+            5
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "ENTER READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Enter",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "Panel"
+          ],
+          "childRole": "Read"
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Enter",
+          "child Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.ENTER.prefixSeparated",
+      "input": {
+        "utf8": "daki Ekran Panel in.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Enter",
+        "requestedMask": 16,
+        "path": [
+          "Ekran"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            5,
+            1,
+            6
+          ],
+          "end": [
+            10,
+            1,
+            11
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            4,
+            1,
+            5
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "ENTER READ DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Enter",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "Ekran"
+            ],
+            "kind": "NESNE"
+          }
+        ],
+        "additionalBindingsByContext": {
+          "childPath": [
+            "Ekran",
+            "Panel"
+          ],
+          "childRole": "Read"
+        },
+        "exactGrantRoles": [
+          "Access",
+          "Enter",
+          "child Read"
+        ]
+      }
+    },
+    {
+      "id": "OP.EXPLICIT.postfixJoined",
+      "input": {
+        "utf8": "Fmek.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Explicit",
+        "requestedMask": 64,
+        "path": [
+          "F"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            1,
+            1,
+            2
+          ],
+          "end": [
+            4,
+            1,
+            5
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "EXPLICIT DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Explicit",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "F"
+            ],
+            "kind": "Fiil",
+            "explicitArity": 0
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Call"
+        ]
+      }
+    },
+    {
+      "id": "OP.EXPLICIT.postfixSeparated",
+      "input": {
+        "utf8": "F mek.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Explicit",
+        "requestedMask": 64,
+        "path": [
+          "F"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            1,
+            1,
+            2
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            2,
+            1,
+            3
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "EXPLICIT DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Explicit",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "F"
+            ],
+            "kind": "Fiil",
+            "explicitArity": 0
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Call"
+        ]
+      }
+    },
+    {
+      "id": "OP.EXPLICIT.prefixJoined",
+      "input": {
+        "utf8": "mekF.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Explicit",
+        "requestedMask": 64,
+        "path": [
+          "F"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            3,
+            1,
+            4
+          ],
+          "end": [
+            4,
+            1,
+            5
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            4
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "EXPLICIT DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Explicit",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "F"
+            ],
+            "kind": "Fiil",
+            "explicitArity": 0
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Call"
+        ]
+      }
+    },
+    {
+      "id": "OP.EXPLICIT.prefixSeparated",
+      "input": {
+        "utf8": "mek F.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Explicit",
+        "requestedMask": 64,
+        "path": [
+          "F"
+        ],
+        "operandSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            4,
+            1,
+            5
+          ],
+          "end": [
+            5,
+            1,
+            6
+          ]
+        },
+        "operatorSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            4
+          ]
+        }
+      },
+      "grammar": {
+        "resolved": "EXPLICIT DOT",
+        "accepted": true
+      },
+      "equivalenceGroup": "Explicit",
+      "environment": {
+        "declarations": [
+          {
+            "path": [
+              "F"
+            ],
+            "kind": "Fiil",
+            "explicitArity": 0
+          }
+        ],
+        "additionalBindingsByContext": null,
+        "exactGrantRoles": [
+          "Access",
+          "Call"
+        ]
+      }
+    },
+    {
+      "id": "DECL.POSTFIX.ORDER-A",
+      "input": {
+        "utf8": "oluştur |Arab|. oluştur |Araba|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "arab",
+        "expanded": "araba",
+        "operator": "a",
+        "primary": "Araba",
+        "related": "Arab"
+      },
+      "grammar": {
+        "resolved": "CREATE MACRO DOT CREATE MACRO DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "DECL.POSTFIX.ORDER-B",
+      "input": {
+        "utf8": "oluştur |Araba|. oluştur |Arab|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "arab",
+        "expanded": "araba",
+        "operator": "a",
+        "primary": "Araba",
+        "related": "Arab"
+      },
+      "grammar": {
+        "resolved": "CREATE MACRO DOT CREATE MACRO DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "DECL.PREFIX",
+      "input": {
+        "utf8": "oluştur |Ekran|. oluştur |ınEkran|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "ekran",
+        "expanded": "ınekran",
+        "operator": "ın"
+      }
+    },
+    {
+      "id": "DECL.POSTFIX.READ",
+      "input": {
+        "utf8": "oluştur |Ekranın|. oluştur |Ekran|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "ekran",
+        "expanded": "ekranın",
+        "operator": "ın"
+      }
+    },
+    {
+      "id": "DECL.NFC",
+      "input": {
+        "utf8": "oluştur |Güç|. oluştur |Güçün|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "güç",
+        "expanded": "güçün",
+        "operator": "ün"
+      }
+    },
+    {
+      "id": "DECL.TURKISH",
+      "input": {
+        "utf8": "oluştur |IŞIK|. oluştur |IŞIKIN|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "ışık",
+        "expanded": "ışıkın",
+        "operator": "ın"
+      }
+    },
+    {
+      "id": "DECL.ORDINARY",
+      "input": {
+        "utf8": "oluştur |Araba|. Araba.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "accepted": true,
+        "node": "Access",
+        "identity": "car"
+      },
+      "environment": {
+        "absent": [
+          "Arab"
+        ],
+        "identities": {
+          "Araba": "car"
+        }
+      },
+      "grammar": {
+        "resolved": "CREATE MACRO DOT NAME DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "DECL.CHILD",
+      "input": {
+        "utf8": "oluştur |Dış|: { oluştur |Ekran|. oluştur |Ekranın|. }",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "path": [
+          "Dış"
+        ],
+        "base": "ekran",
+        "expanded": "ekranın"
+      }
+    },
+    {
+      "id": "DECL.SIBLINGS",
+      "input": {
+        "utf8": "{ oluştur |Arab|. } { oluştur |Araba|. }",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "accepted": true,
+        "mutuallyVisible": false
+      }
+    },
+    {
+      "id": "DECL.SHADOW",
+      "input": {
+        "utf8": "oluştur |Arab|. { oluştur |Arab|. oluştur |Araba|. }",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "related": "inner Arab",
+        "ignored": "shadowed outer Arab"
+      }
+    },
+    {
+      "id": "DECL.IMPORT",
+      "input": {
+        "utf8": "oluştur |Ekranın|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "ekran",
+        "expanded": "ekranın"
+      },
+      "environment": {
+        "imports": [
+          {
+            "provider": "display",
+            "export": "ConsolePanel",
+            "localName": "Ekran"
+          }
+        ],
+        "scope": "root",
+        "grant": 0
+      }
+    },
+    {
+      "id": "DECL.ALIAS",
+      "input": {
+        "utf8": "oluştur |Ekran|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_ALIAS"
+        }
+      },
+      "environment": {
+        "projectMode": "nt",
+        "aliases": {
+          "Ekran": "+"
+        }
+      }
+    },
+    {
+      "id": "DECL.SEPARATED",
+      "input": {
+        "utf8": "oluştur |Ekran|. oluştur |Ekran ın|.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_OPERATOR_CONFLICT"
+        },
+        "base": "ekran",
+        "expanded": "ekran ın",
+        "operator": "ın"
+      }
+    },
+    {
+      "id": "DECL.DISTINCT-OWNER",
+      "input": {
+        "utf8": "oluştur |A|: { oluştur |Arab|. } oluştur |B|: { oluştur |Araba|. }",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "declaration",
+      "status": "pending",
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "RESOLVE.AMBIG",
+      "input": {
+        "utf8": "inEkranın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_AMBIG"
+        },
+        "candidates": [
+          {
+            "path": [
+              "Ekranın"
+            ],
+            "placement": "prefixJoined",
+            "role": "Read"
+          },
+          {
+            "path": [
+              "inEkran"
+            ],
+            "placement": "postfixJoined",
+            "role": "Read"
+          }
+        ]
+      },
+      "environment": {
+        "visible": [
+          "Ekranın",
+          "inEkran"
+        ],
+        "grantMasks": {
+          "Ekranın": 2,
+          "inEkran": 0
+        },
+        "absent": [
+          "Ekran",
+          "inEkranın"
+        ]
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "RESOLVE.DENIED",
+      "input": {
+        "utf8": "ın Ekran.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "permission",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PERMISSION"
+        },
+        "path": [
+          "Ekran"
+        ],
+        "role": "Read",
+        "roleSpan": {
+          "sourceId": "candidate.ns",
+          "start": [
+            0,
+            1,
+            1
+          ],
+          "end": [
+            3,
+            1,
+            3
+          ]
+        }
+      },
+      "environment": {
+        "visible": [
+          "Ekran"
+        ],
+        "grantMasks": {
+          "Ekran": 1
+        }
+      },
+      "grammar": {
+        "resolved": "READ DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "LEX.CHAR",
+      "input": {
+        "utf8": "'🌱'.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "token",
+      "status": "pending",
+      "expected": {
+        "type": "CHAR",
+        "scalar": 127793
+      },
+      "grammar": {
+        "resolved": "CHAR DOT",
+        "accepted": true
+      }
+    },
+    {
+      "id": "LEX.BYTE",
+      "input": {
+        "utf8": "0x14a.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "token",
+      "status": "pending",
+      "expected": {
+        "tokens": [
+          "BYTE",
+          "IDENTIFIER"
+        ],
+        "raw": [
+          "0x14",
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "LEX.TEXT",
+      "input": {
+        "utf8": "\"X'ın\".",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "token",
+      "status": "pending",
+      "expected": {
+        "type": "TEXT",
+        "decoded": "X'ın"
+      }
+    },
+    {
+      "id": "LEX.OLD-APOSTROPHE",
+      "input": {
+        "utf8": "Ekran'ın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "token",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_LITERAL"
+        }
+      }
+    },
+    {
+      "id": "LEX.RIGHT-APOSTROPHE",
+      "input": {
+        "utf8": "Ekran’ın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "token",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_TAG"
+        }
+      }
+    },
+    {
+      "id": "CALL.FIRST",
+      "input": {
+        "utf8": "dan Ekran Konsol a ın X Sys.yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "owner": "Ekran",
+        "destination": "Konsol",
+        "args": [
+          {
+            "role": "Read",
+            "path": [
+              "X"
+            ]
+          }
+        ],
+        "callable": "Sys.yazdır"
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER READ VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Ekran": "screen",
+          "Konsol": "console",
+          "X": "x"
+        },
+        "child": [
+          "Ekran",
+          "Sys.yazdır"
+        ],
+        "signature": {
+          "convention": "inner",
+          "destination": "Konsol Transfer",
+          "explicit": [
+            "INT Read"
+          ]
+        },
+        "grants": {
+          "Ekran": [
+            "Access",
+            "Inner"
+          ],
+          "Ekran.Sys.yazdır": [
+            "Access",
+            "Call"
+          ],
+          "Konsol": [
+            "Access",
+            "Transfer"
+          ],
+          "X": [
+            "Access",
+            "Read"
+          ]
+        }
+      }
+    },
+    {
+      "id": "CALL.LATER",
+      "input": {
+        "utf8": "Ekran dan a Konsol 1, X ın Veri Yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "convention": "inner",
+        "destination": "Konsol",
+        "args": [
+          1,
+          {
+            "role": "Read",
+            "path": [
+              "X"
+            ]
+          }
+        ],
+        "callable": "Veri Yazdır"
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER INT COMMA READ VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Ekran": "screen",
+          "Konsol": "console",
+          "X": "x"
+        },
+        "child": [
+          "Ekran",
+          "Veri Yazdır"
+        ],
+        "signature": {
+          "convention": "inner",
+          "destination": "Konsol Transfer",
+          "explicit": [
+            "INT",
+            "INT Read"
+          ]
+        },
+        "grants": {
+          "Ekran": [
+            "Access",
+            "Inner"
+          ],
+          "Ekran.Veri Yazdır": [
+            "Access",
+            "Call"
+          ],
+          "Konsol": [
+            "Access",
+            "Transfer"
+          ],
+          "X": [
+            "Access",
+            "Read"
+          ]
+        }
+      }
+    },
+    {
+      "id": "CALL.MISSING-VERB",
+      "input": {
+        "utf8": "Ekran dan Konsol a X ın.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER READ DOT",
+        "accepted": false
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "visible": [
+          "Ekran",
+          "Konsol",
+          "X"
+        ],
+        "visibleCallables": [
+          "yazdır"
+        ],
+        "nameRoles": [
+          "Inner",
+          "Transfer",
+          "Read"
+        ],
+        "operatorWordsAsNames": []
+      }
+    },
+    {
+      "id": "CALL.MISSING-COMMA",
+      "input": {
+        "utf8": "Ekran dan Konsol a Panel in 20 yi yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER READ INT R_CONFIGURE VERB DOT",
+        "accepted": false
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "visible": [
+          "Ekran",
+          "Konsol",
+          "Panel"
+        ],
+        "visibleCallables": [
+          "yazdır"
+        ],
+        "nameRoles": [
+          "Inner",
+          "Transfer",
+          "Read",
+          "Configure"
+        ],
+        "operatorWordsAsNames": []
+      }
+    },
+    {
+      "id": "CALL.RAW-SUM",
+      "input": {
+        "utf8": "Konsol a 1+2 ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER INT PLUS INT VERB DOT",
+        "accepted": false
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      }
+    },
+    {
+      "id": "CALL.PAREN-SUM",
+      "input": {
+        "utf8": "Konsol a (1+2) ekle.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "receiver": "Konsol",
+        "args": [
+          {
+            "node": "Add"
+          }
+        ]
+      },
+      "grammar": {
+        "resolved": "TRANSFER LP INT PLUS INT RP VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Konsol": "console"
+        },
+        "signature": {
+          "convention": "external",
+          "receiver": "Konsol Transfer",
+          "explicit": [
+            "INT"
+          ]
+        },
+        "callee": "ekle",
+        "grants": {
+          "Konsol": [
+            "Access",
+            "Transfer"
+          ],
+          "ekle": [
+            "Call"
+          ]
+        }
+      }
+    },
+    {
+      "id": "SELECT.postfixJoined",
+      "input": {
+        "utf8": "Panel_6_yı sil.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "owner": "Panel",
+        "tuple": [
+          6
+        ],
+        "rowLocator": true
+      },
+      "equivalenceGroup": "IndexedConfigure",
+      "grammar": {
+        "resolved": "NAME SUB INT SUB R_CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Panel": {
+            "identity": "panel",
+            "payload": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        },
+        "callee": "sil",
+        "signature": {
+          "explicit": [
+            {
+              "mode": "ROW",
+              "type": "INT",
+              "requiredRoles": [
+                "Configure",
+                "Row",
+                "Destroy"
+              ]
+            }
+          ]
+        },
+        "grants": {
+          "Panel": [
+            "Access",
+            "Read"
+          ],
+          "sil": [
+            "Call"
+          ]
+        },
+        "exactRowGrants": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "coordinateTuple": [
+              6
+            ],
+            "roles": [
+              "Configure",
+              "Row",
+              "Destroy"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SELECT.postfixSeparated",
+      "input": {
+        "utf8": "Panel_6_ yı sil.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "owner": "Panel",
+        "tuple": [
+          6
+        ],
+        "rowLocator": true
+      },
+      "equivalenceGroup": "IndexedConfigure",
+      "grammar": {
+        "resolved": "NAME SUB INT SUB R_CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Panel": {
+            "identity": "panel",
+            "payload": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        },
+        "callee": "sil",
+        "signature": {
+          "explicit": [
+            {
+              "mode": "ROW",
+              "type": "INT",
+              "requiredRoles": [
+                "Configure",
+                "Row",
+                "Destroy"
+              ]
+            }
+          ]
+        },
+        "grants": {
+          "Panel": [
+            "Access",
+            "Read"
+          ],
+          "sil": [
+            "Call"
+          ]
+        },
+        "exactRowGrants": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "coordinateTuple": [
+              6
+            ],
+            "roles": [
+              "Configure",
+              "Row",
+              "Destroy"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SELECT.prefixJoined",
+      "input": {
+        "utf8": "yıPanel_6_ sil.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "owner": "Panel",
+        "tuple": [
+          6
+        ],
+        "rowLocator": true
+      },
+      "equivalenceGroup": "IndexedConfigure",
+      "grammar": {
+        "resolved": "R_CONFIGURE NAME SUB INT SUB VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Panel": {
+            "identity": "panel",
+            "payload": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        },
+        "callee": "sil",
+        "signature": {
+          "explicit": [
+            {
+              "mode": "ROW",
+              "type": "INT",
+              "requiredRoles": [
+                "Configure",
+                "Row",
+                "Destroy"
+              ]
+            }
+          ]
+        },
+        "grants": {
+          "Panel": [
+            "Access",
+            "Read"
+          ],
+          "sil": [
+            "Call"
+          ]
+        },
+        "exactRowGrants": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "coordinateTuple": [
+              6
+            ],
+            "roles": [
+              "Configure",
+              "Row",
+              "Destroy"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SELECT.prefixSeparated",
+      "input": {
+        "utf8": "yı Panel_6_ sil.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "role": "Configure",
+        "owner": "Panel",
+        "tuple": [
+          6
+        ],
+        "rowLocator": true
+      },
+      "equivalenceGroup": "IndexedConfigure",
+      "grammar": {
+        "resolved": "R_CONFIGURE NAME SUB INT SUB VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Panel": {
+            "identity": "panel",
+            "payload": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        },
+        "callee": "sil",
+        "signature": {
+          "explicit": [
+            {
+              "mode": "ROW",
+              "type": "INT",
+              "requiredRoles": [
+                "Configure",
+                "Row",
+                "Destroy"
+              ]
+            }
+          ]
+        },
+        "grants": {
+          "Panel": [
+            "Access",
+            "Read"
+          ],
+          "sil": [
+            "Call"
+          ]
+        },
+        "exactRowGrants": [
+          {
+            "path": [
+              "Panel"
+            ],
+            "coordinateTuple": [
+              6
+            ],
+            "roles": [
+              "Configure",
+              "Row",
+              "Destroy"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SELECT.NESTED",
+      "input": {
+        "utf8": "yı A_B_({1 tut.})__ sil.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "selectorBase": "A",
+        "innerSelectorBase": "B",
+        "innerCoordinate": "GroupedBlock"
+      },
+      "grammar": {
+        "resolved": "R_CONFIGURE NAME SUB NAME SUB LP LB INT KEEP DOT RB RP SUB SUB VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      }
+    },
+    {
+      "id": "ORD.PREFIX",
+      "input": {
+        "utf8": "oluştur |F|: Tam Sayı { 1. yi Parametre tut. }",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "ordinal": 1,
+        "role": "Configure"
+      },
+      "grammar": {
+        "resolved": "CREATE MACRO COLON NAME LB ORD PARAM_CONFIGURE KEEP DOT RB",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "signature": {
+          "convention": "ordinary",
+          "explicit": [
+            "INT Configure"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ORD.TRANSFER-NOT-VALUE",
+      "input": {
+        "utf8": "1. a Parametre.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "ORD PARAM_TRANSFER DOT",
+        "accepted": false
+      }
+    },
+    {
+      "id": "CALL.LITERAL-POSTFIX",
+      "input": {
+        "utf8": "Konsol a \"x\"yı yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "binder",
+      "status": "pending",
+      "expected": {
+        "receiver": "Konsol",
+        "role": "Transfer",
+        "args": [
+          {
+            "type": "TEXT",
+            "role": "Configure"
+          }
+        ]
+      },
+      "grammar": {
+        "resolved": "TRANSFER TEXT R_CONFIGURE VERB DOT",
+        "accepted": true
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "bindings": {
+          "Konsol": "console"
+        },
+        "signature": {
+          "convention": "external",
+          "receiver": "Konsol Transfer",
+          "explicit": [
+            "TEXT Configure"
+          ]
+        },
+        "callee": "yazdır",
+        "grants": {
+          "Konsol": [
+            "Access",
+            "Transfer"
+          ],
+          "yazdır": [
+            "Call"
+          ]
+        }
+      }
+    },
+    {
+      "id": "CALL.LITERAL-PREFIX",
+      "input": {
+        "utf8": "Konsol a yı \"x\" yazdır.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "TRANSFER R_CONFIGURE TEXT VERB DOT",
+        "accepted": false
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      }
+    },
+    {
+      "id": "CALL.ROLE-NOT-A-VERB",
+      "input": {
+        "utf8": "Ekran dan Konsol a.",
+        "sourceId": "candidate.ns"
+      },
+      "stage": "parser",
+      "status": "pending",
+      "expected": {
+        "diagnostic": {
+          "code": "E_PARSE"
+        }
+      },
+      "grammar": {
+        "resolved": "INNER TRANSFER DOT",
+        "accepted": false
+      },
+      "categoryContext": {
+        "kind": "explicit-environment",
+        "rule": "Use only the named objects, role surfaces and signatures in the case; resolved grammar vectors assert complete category sequences."
+      },
+      "environment": {
+        "visible": [
+          "Ekran",
+          "Konsol"
+        ],
+        "visibleCallables": [
+          "yazdır"
+        ],
+        "nameRoles": [
+          "Inner",
+          "Transfer"
+        ],
+        "operatorWordsAsNames": []
+      }
+    }
+  ]
+}
