@@ -64,7 +64,7 @@ front-end selection. All other historical records are preserved; they are
 outside this run. The three superseded lexical records retain explicit links
 to their successors in the frozen map and the runner output.
 
-## Frozen negative missing source category context
+## Initial delivery: missing source category context
 
 `CALL.LITERAL-PREFIX` has raw source `Konsol a yı "x" yazdır.` and a
 resolved-terminal rejection expectation, but it has no frozen visible
@@ -78,11 +78,11 @@ does not validate whether the potential receiver exists.
 The same source produces parser E_PARSE with the explicit `Konsol` and
 `yazdır` surface catalogue from frozen `CALL.LITERAL-POSTFIX`. That
 separate control does not substitute for the unconstrained frozen record.
-The original case remains FAIL. Acceptance remains BLOCKED until management
-clarifies the fixture context or formally changes the language rule about
-multiword receiver candidates. Neither policy was changed in this slice.
+The original case was FAIL and the initial delivery was BLOCKED at
+`f62ac3f5f59c364b6d36a535aa2a107b9518eaa9`.
+[Original delivery evidence](https://github.com/nopenstudio/NopenScript/issues/33#issuecomment-7444843508).
 
-## Observed Release results
+## Observed Release results at the initial checkpoint
 
 Local Linux 6.18.64 x86-64, Xeon Platinum 8573C, .NET SDK 10.0.100.
 Three adapters and Compiler built with zero warnings/errors. Compiler smoke
@@ -114,3 +114,28 @@ current-thread allocated bytes, scheduling and GC noise present):
 Allocation and selector latency leave room for profiling and optimization.
 These measurements are local evidence, without a throughput target or
 performance acceptance. NS-PERF-001 and the ABI are preserved.
+
+## R1: ECTX-001
+
+[Management authorized ECTX-001](https://github.com/nopenstudio/NopenScript/pull/34#issuecomment-7445031141).
+The versioned `Tests/Golden/v6-frontend.config.json` entry records the order,
+frozen commit and candidate SHA-256, target, provider and exact catalogue.
+The runner checks the candidate bytes and confirms the catalogue against the
+provider environment before sending any request. Only the original
+`CALL.LITERAL-PREFIX` receives this override among the frozen candidates.
+The source, source ID and parser diagnostic oracle retain their frozen values.
+
+Run `node Tests/Golden/v6-frontend.mjs --parser-only` with the production
+Release adapter built at the initial checkpoint and `dotnet` on PATH.
+
+| Selection | Observed production Parser result |
+| --- | --- |
+| v6 design Parser | 10/10 PASS, including `CALL.LITERAL-PREFIX` with `Konsol` / `yazdır` and actual source diagnostic `E_PARSE` at UTF-8 bytes [13,16) |
+| `ECTX-001.POSTFIX-SYNTAX` | PASS with the original catalogue and postfix literal role. The frozen Binder case remains pending. |
+| `ECTX-001.UNRESTRICTED` and `ECTX-001.MULTIWORD-ONLY` | Both PASS as syntax controls. The returned AST contains Configure receiver `Konsol a` [0,8), separated role `yı` [9,12), text literal `"x"` and callable `yazdır`. |
+| Binder / declaration / permission | 50 / 15 / 3 PENDING |
+
+The three syntax controls are counted separately from the ten design Parser
+cases. The earlier explicit-catalogue negative control is represented by
+the corrected original case. The Release build, smoke and 42 historical,
+39 migration and six v6 token results above are initial-checkpoint evidence.

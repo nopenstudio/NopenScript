@@ -16,5 +16,23 @@
       "dotnet",
       "Tests/Golden/ParserAdapter/bin/Release/net10.0/Nopen.Golden.ParserAdapter.dll"
     ]
-  }
+  },
+  "contextOverrides": [
+    {
+      "id": "ECTX-001",
+      "fixture": "CALL.LITERAL-PREFIX",
+      "provider": "CALL.LITERAL-POSTFIX",
+      "frozenCommit": "816b82cbf65a660af66de68844f3fa17b1737996",
+      "candidatesSha256": "0d9b70088ac7dfd06825908c86bd5ee989899a521eba127ccb619adc228d4048",
+      "authority": "https://github.com/nopenstudio/NopenScript/pull/34#issuecomment-7445031141",
+      "catalogue": {
+        "names": [
+          "Konsol"
+        ],
+        "verbs": [
+          "yazdır"
+        ]
+      }
+    }
+  ]
 }
