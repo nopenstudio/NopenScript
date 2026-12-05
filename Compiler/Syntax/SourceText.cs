@@ -59,6 +59,14 @@ public sealed class SourceText
     public string GetText(SourceSpan span) =>
         StrictUtf8.GetString(bytes.AsSpan(span.Start.ByteOffset, span.ByteLength));
 
+    internal bool IsHorizontalTrivia(int start, int end)
+    {
+        foreach (var value in bytes.AsSpan(start, end - start))
+            if (value is not ((byte)' ' or (byte)'\t'))
+                return false;
+        return true;
+    }
+
     /// <summary>Resolves a scalar boundary in the original input. A CRLF is a single newline.</summary>
     public SourcePosition GetPosition(int byteOffset)
     {

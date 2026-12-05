@@ -73,10 +73,19 @@ public sealed class Parser
     public static ProgramSyntax Parse(SourceText source, int maxDepth = DefaultMaxDepth) =>
         Parse(Lexer.Lex(source), maxDepth);
 
+    public static SyntaxNode Parse(SourceText source, SourceDialect dialect, V6SyntaxContext? context = null) => dialect switch
+    {
+        SourceDialect.V051 when context is null => Parse(source),
+        SourceDialect.V60 => V6Parser.Parse(source, context),
+        _ => throw new ArgumentException("Unsupported dialect or syntax context.")
+    };
+
     /// <summary>Hosts may lower the resource budget. Lexed input must come from the accepted lexer.</summary>
     public static ProgramSyntax Parse(LexedSource input, int maxDepth = DefaultMaxDepth)
     {
         ArgumentNullException.ThrowIfNull(input);
+        if (input.Dialect != SourceDialect.V051)
+            throw new ArgumentException("Use V6Parser for an explicit v6.0 token stream.", nameof(input));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDepth, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxDepth, DefaultMaxDepth);
         if (input.Tokens.IsDefaultOrEmpty || input.Tokens[^1].Kind != TokenKind.EndOfFile)

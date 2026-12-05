@@ -1,0 +1,20 @@
+{
+  "v6": [
+    "dotnet",
+    "Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll"
+  ],
+  "legacy": {
+    "source": [
+      "dotnet",
+      "Tests/Golden/LexerAdapter/bin/Release/net10.0/Nopen.Golden.LexerAdapter.dll"
+    ],
+    "token": [
+      "dotnet",
+      "Tests/Golden/LexerAdapter/bin/Release/net10.0/Nopen.Golden.LexerAdapter.dll"
+    ],
+    "parser": [
+      "dotnet",
+      "Tests/Golden/ParserAdapter/bin/Release/net10.0/Nopen.Golden.ParserAdapter.dll"
+    ]
+  }
+}
