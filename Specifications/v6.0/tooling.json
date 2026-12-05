@@ -25,7 +25,8 @@
       "severity",
       "message",
       "primarySpan",
-      "related"
+      "related",
+      "locator"
     ],
     "stages": [
       "source",
@@ -48,11 +49,10 @@
     "optional": [
       "fixIts",
       "module",
-      "section",
-      "pc",
       "expectedRoleMask",
       "effectiveRoleMask",
-      "candidateSpans"
+      "candidateSpans",
+      "packageRef"
     ],
     "fixIt": {
       "fields": [
@@ -61,12 +61,74 @@
       ],
       "rule": "Only when reparsing preserves resolved meaning and permissions"
     },
-    "reportOrder": [
-      "sourceId",
-      "primarySpan.start.byteOffset",
-      "stagePrecedence",
-      "canonicalKey",
-      "code"
+    "reportOrder": {
+      "source": [
+        "sourceId",
+        "primarySpan.start.byteOffset",
+        "stagePrecedence",
+        "canonicalKey",
+        "code"
+      ],
+      "package": [
+        "packageRef",
+        "stagePrecedence",
+        "section",
+        "pc",
+        "canonicalKey",
+        "code"
+      ],
+      "crossKind": [
+        "source",
+        "package"
+      ],
+      "unknownFields": "after known fields within kind"
+    },
+    "primarySpan": {
+      "oneOf": [
+        "original-source-span",
+        "null"
+      ],
+      "required": true
+    },
+    "locator": {
+      "discriminator": "kind",
+      "variants": {
+        "source": {
+          "required": [
+            "kind",
+            "sourceId"
+          ],
+          "primarySpan": "non-null and same sourceId"
+        },
+        "package": {
+          "required": [
+            "kind",
+            "packageRef"
+          ],
+          "optional": [
+            "section",
+            "pc",
+            "byteOffset",
+            "providerRef"
+          ],
+          "primarySpan": "null; use source locator when real SOURCE/MAP provides a source span"
+        }
+      },
+      "note": "diagnostic.stage is actual producing stage for either variant"
+    },
+    "selectionOrder": [
+      "source",
+      "token",
+      "parser",
+      "declaration",
+      "binder",
+      "permission",
+      "emit",
+      "format",
+      "verify",
+      "link",
+      "runtime",
+      "native"
     ]
   },
   "scope": {
@@ -146,7 +208,38 @@
       "Destroy": 8,
       "Row": 9
     },
-    "rule": "Requests do not grant rights. Host policy, exact path/entity and borrow ceiling intersect."
+    "rule": "Requests do not grant rights. Host policy, exact path/entity and borrow ceiling intersect.",
+    "fixture": {
+      "required": [
+        "bindings",
+        "tuplePolicies",
+        "callContext"
+      ],
+      "binding": [
+        "path",
+        "entityId",
+        "type",
+        "pathMask",
+        "entityMask",
+        "hostMask",
+        "inheritedCeiling",
+        "lifetime"
+      ],
+      "tuplePolicy": [
+        "path",
+        "entityId",
+        "coordinateTuple",
+        "mask"
+      ],
+      "callContext": [
+        "callerFrame",
+        "calleeFrame",
+        "borrow"
+      ],
+      "defaultMissingRole": "deny",
+      "rule": "Each mask is explicit. Missing bits deny; missing tuple denies ROW. No inherited, callable or tuple grant inferred from a declaration or signature.",
+      "callContextNull": "Allowed only for a non-call observation."
+    }
   },
   "cli": {
     "operations": [
@@ -168,5 +261,26 @@
       "target profile"
     ],
     "implementation": "pending"
+  },
+  "testAdapter": {
+    "envelopeField": "targetStage",
+    "producerField": "diagnostic.stage",
+    "mappingProducerField": "producingStage",
+    "lifecycle": {
+      "targetStage": "lifecycle",
+      "producingStage": [
+        "runtime",
+        "native"
+      ],
+      "rule": "Lifecycle is not a diagnostic producer."
+    },
+    "binderPermission": {
+      "targetStage": "binder",
+      "producingStage": "permission"
+    },
+    "runtimePermission": {
+      "targetStage": "runtime",
+      "producingStage": "runtime"
+    }
   }
 }

@@ -7,7 +7,7 @@ statement: bind | conditional | repetition | emit | command | body | expression 
 bind: "TARGET" "COLON" expression "DOT"
 conditional: expression "IF" "COLON"? (body | statement)
 repetition: "REPEAT" "DOT"
-emit: (expression role? | role named_postfix) "KEEP" "DOT"
+emit: (expression role? | prefixed_named) "KEEP" "DOT"
 command: invoke "DOT" | "BARE" "DOT" | pipeline "DOT"
 pipeline: expression "RIGHT" "VERB" | "VERB" "LEFT" expression
 invoke: inner | external | combined | grouped | indexed
@@ -15,10 +15,11 @@ inner: "ENTER"* "INNER" destination? arguments? "VERB"
 destination: "TRANSFER"
 external: ("ENTER"* ("TRANSFER" | "CONFIGURE") | parameter_access) arguments? "VERB"
 combined: "NAME" "WITH" operand "VERB"
-grouped: (postfix role | role named_postfix) "VERB"
-indexed: ("ENTER"* "NAME" selector+ role | role "ENTER"* "NAME" selector+) "VERB"
+grouped: (postfix role | prefixed_named) "VERB"
+indexed: ("ENTER"* "NAME" selector+ role | "ENTER"* role "NAME" selector+ | role "ENTER"+ "NAME" selector+) "VERB"
 arguments: operand ("COMMA" operand)*
-operand: parameter_transfer | postfix role? | role named_postfix
+operand: parameter_transfer | postfix role? | prefixed_named
+prefixed_named: role named_postfix | "ENTER"+ role "NAME" selector*
 named_postfix: ("ENTER"* "NAME" | "SELF") selector*
 parameter_access: parameter_transfer | parameter_value
 parameter_transfer: "ORD" "PARAM_TRANSFER"

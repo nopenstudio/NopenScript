@@ -12,7 +12,9 @@
       "targetId": "SRC.UTF8-PRECEDENCE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic."
+      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic.",
+      "targetStage": "source",
+      "producingStage": "source"
     },
     {
       "historicalId": "SRC.UTF8-BEFORE-TAG",
@@ -20,7 +22,9 @@
       "targetId": "SRC.UTF8-BEFORE-TAG",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic."
+      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic.",
+      "targetStage": "source",
+      "producingStage": "source"
     },
     {
       "historicalId": "LEX.BYTE-SUFFIX",
@@ -28,7 +32,9 @@
       "targetId": "LEX.BYTE-SUFFIX",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.TURKISH-NFC",
@@ -36,7 +42,9 @@
       "targetId": "LEX.TURKISH-NFC",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.MACRO",
@@ -44,7 +52,9 @@
       "targetId": "LEX.MACRO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.NUL-SUPPLEMENTARY",
@@ -52,7 +62,9 @@
       "targetId": "LEX.NUL-SUPPLEMENTARY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.EXPLICIT",
@@ -65,7 +77,18 @@
         "LEX.RIGHT-APOSTROPHE",
         "OP.EXPLICIT.postfixJoined"
       ],
-      "reason": "Old Apostrophe tokens retired; split into rejection and new explicit-call coverage."
+      "reason": "Old Apostrophe tokens retired; split into rejection and new explicit-call coverage.",
+      "targetStage": "token",
+      "producingStage": "token",
+      "successorStages": {
+        "token": [
+          "LEX.OLD-APOSTROPHE",
+          "LEX.RIGHT-APOSTROPHE"
+        ],
+        "binder": [
+          "OP.EXPLICIT.postfixJoined"
+        ]
+      }
     },
     {
       "historicalId": "LEX.BOM-SUBSCRIPT",
@@ -73,7 +96,9 @@
       "targetId": "LEX.BOM-SUBSCRIPT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BYTE-LONG",
@@ -81,7 +106,9 @@
       "targetId": "LEX.BYTE-LONG",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BYTE-THIRD",
@@ -89,7 +116,9 @@
       "targetId": "LEX.BYTE-THIRD",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BYTE-SHORT",
@@ -97,7 +126,9 @@
       "targetId": "LEX.BYTE-SHORT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.NUL",
@@ -105,7 +136,9 @@
       "targetId": "LEX.NUL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.NUL-COMMENT",
@@ -113,7 +146,9 @@
       "targetId": "LEX.NUL-COMMENT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BOM-MACRO",
@@ -121,7 +156,9 @@
       "targetId": "LEX.BOM-MACRO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BOM-CRLF",
@@ -129,7 +166,9 @@
       "targetId": "LEX.BOM-CRLF",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BOM-COMMENT",
@@ -137,7 +176,9 @@
       "targetId": "LEX.BOM-COMMENT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.BAD-ESCAPE",
@@ -145,7 +186,9 @@
       "targetId": "LEX.BAD-ESCAPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.CHAR-COMBINING",
@@ -153,7 +196,9 @@
       "targetId": "LEX.CHAR-COMBINING",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.SEMICOLON",
@@ -161,7 +206,9 @@
       "targetId": "LEX.SEMICOLON",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.MACRO-NBSP",
@@ -169,7 +216,9 @@
       "targetId": "LEX.MACRO-NBSP",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.APOSTROPHE",
@@ -178,9 +227,11 @@
       "status": "pending",
       "disposition": "superseded",
       "candidates": [
-        "LEX.OLD-APOSTROPHE"
+        "LEX.EMPTY-CHAR"
       ],
-      "reason": "A bare quote begins a Character literal; expect a literal error, not the old separator-token diagnostic."
+      "reason": "Panel''in. now reaches the empty Character literal diagnostic, separately from an unclosed quote.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.MALFORMED-MACRO",
@@ -188,7 +239,9 @@
       "targetId": "LEX.MALFORMED-MACRO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.DOT-ORDINAL",
@@ -196,7 +249,9 @@
       "targetId": "LEX.DOT-ORDINAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.DECIMAL-SPANS",
@@ -204,7 +259,9 @@
       "targetId": "LEX.DECIMAL-SPANS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.QUALIFIED-BOUNDARY",
@@ -212,7 +269,9 @@
       "targetId": "LEX.QUALIFIED-BOUNDARY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit."
+      "oracle": "Keep original UTF-8 bytes and lexical oracle; source mode is explicit.",
+      "targetStage": "token",
+      "producingStage": "token"
     },
     {
       "historicalId": "LEX.DECODE-PRECEDENCE",
@@ -220,7 +279,9 @@
       "targetId": "LEX.DECODE-PRECEDENCE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic."
+      "oracle": "Exact invalid UTF-8 bytes and decode-stage diagnostic.",
+      "targetStage": "token",
+      "producingStage": "source"
     },
     {
       "historicalId": "PAR.EMPTY",
@@ -228,7 +289,9 @@
       "targetId": "PAR.EMPTY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.PRECEDENCE",
@@ -236,7 +299,9 @@
       "targetId": "PAR.PRECEDENCE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.ORDINAL",
@@ -244,7 +309,9 @@
       "targetId": "PAR.ORDINAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.INDEX-NESTED",
@@ -252,7 +319,9 @@
       "targetId": "PAR.INDEX-NESTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.INDEX-UNICODE",
@@ -260,7 +329,9 @@
       "targetId": "PAR.INDEX-UNICODE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.ZERO-VS-OBJECT",
@@ -268,7 +339,9 @@
       "targetId": "PAR.ZERO-VS-OBJECT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.PIPELINES",
@@ -276,7 +349,9 @@
       "targetId": "PAR.PIPELINES",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.EMPTY-GROUP",
@@ -284,7 +359,9 @@
       "targetId": "PAR.EMPTY-GROUP",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.PAREN",
@@ -292,7 +369,9 @@
       "targetId": "PAR.PAREN",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.BRACKET",
@@ -300,7 +379,9 @@
       "targetId": "PAR.BRACKET",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.UNTERMINATED",
@@ -308,7 +389,9 @@
       "targetId": "PAR.UNTERMINATED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.OLD-BLOCK",
@@ -320,7 +403,17 @@
         "LEX.OLD-APOSTROPHE",
         "PAR.OLD-BLOCK-BALANCED"
       ],
-      "reason": "Keep historical token E_LITERAL span [34,47) as frozen evidence. Old role quote now encounters the Character literal gate first; do not copy the span."
+      "reason": "Keep historical token E_LITERAL span [34,47) as frozen evidence. Old role quote now encounters the Character literal gate first; do not copy the span.",
+      "targetStage": "token",
+      "producingStage": "token",
+      "successorStages": {
+        "token": [
+          "LEX.OLD-APOSTROPHE"
+        ],
+        "parser": [
+          "PAR.OLD-BLOCK-BALANCED"
+        ]
+      }
     },
     {
       "historicalId": "PAR.OLD-BLOCK-BALANCED",
@@ -332,7 +425,9 @@
         "utf8": "Konsol a {\"merhaba dünya\"yı tut.} yaz.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "BIND.PARSE-BEFORE-TYPE",
@@ -340,7 +435,9 @@
       "targetId": "BIND.PARSE-BEFORE-TYPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.FIVE-SUFFIX-NO-COMMA",
@@ -352,7 +449,9 @@
         "utf8": "Ekrandaki Oda dan Konsol a Panelin 20yi yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "PAR.QUALIFIED-BOUNDARY",
@@ -360,7 +459,9 @@
       "targetId": "PAR.QUALIFIED-BOUNDARY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "parser",
+      "producingStage": "parser"
     },
     {
       "historicalId": "BIND.LEGACY-NAMES",
@@ -368,7 +469,9 @@
       "targetId": "BIND.LEGACY-NAMES",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.CHILD",
@@ -376,7 +479,9 @@
       "targetId": "BIND.CHILD",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.CHILD-ALIAS",
@@ -384,7 +489,9 @@
       "targetId": "BIND.CHILD-ALIAS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.CHILD-ARG",
@@ -396,7 +503,9 @@
         "utf8": "Konsol a Ekrandaki Yenile ekle.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.SELF-CHILD",
@@ -408,7 +517,9 @@
         "utf8": "bu daki Yenile.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.CHAIN",
@@ -416,7 +527,9 @@
       "targetId": "BIND.CHAIN",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.NO-ENTER",
@@ -424,7 +537,9 @@
       "targetId": "BIND.NO-ENTER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.SECOND-ENTER",
@@ -432,7 +547,9 @@
       "targetId": "BIND.SECOND-ENTER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.SELF-ESCAPE",
@@ -444,7 +561,9 @@
         "utf8": "Mehmet: bu daki Yenile.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.READS",
@@ -452,7 +571,9 @@
       "targetId": "BIND.READS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.GROUP-LIST",
@@ -460,7 +581,9 @@
       "targetId": "BIND.GROUP-LIST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.GROUP-SLOTS",
@@ -468,7 +591,9 @@
       "targetId": "BIND.GROUP-SLOTS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.ARITY",
@@ -476,7 +601,9 @@
       "targetId": "BIND.ARITY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.TYPE",
@@ -484,7 +611,9 @@
       "targetId": "BIND.TYPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.GROUP-AMBIG",
@@ -492,7 +621,9 @@
       "targetId": "BIND.GROUP-AMBIG",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.GROUP-TRANSFER",
@@ -500,7 +631,9 @@
       "targetId": "BIND.GROUP-TRANSFER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.DEST-TRANSFER",
@@ -512,7 +645,9 @@
         "utf8": "Ekran dan Konsol a 10, 20 yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.PANEL-CONFIGURE",
@@ -524,7 +659,9 @@
         "utf8": "Ekran dan (Panel)i yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.ORDINAL",
@@ -532,7 +669,9 @@
       "targetId": "BIND.ORDINAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.ROOT-SELF",
@@ -540,7 +679,9 @@
       "targetId": "BIND.ROOT-SELF",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.NOT-CALLABLE",
@@ -552,7 +693,9 @@
         "utf8": "oluştur |F|: {} F mek.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.DUPLICATE",
@@ -560,7 +703,9 @@
       "targetId": "BIND.DUPLICATE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Preserve historical outcome and source; v6 declaration gate produces the diagnostic before semantic binding.",
+      "targetStage": "declaration",
+      "producingStage": "declaration"
     },
     {
       "historicalId": "BIND.BUILTIN-REDECLARE",
@@ -568,7 +713,9 @@
       "targetId": "BIND.BUILTIN-REDECLARE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Preserve historical outcome and source; v6 declaration gate produces the diagnostic before semantic binding.",
+      "targetStage": "declaration",
+      "producingStage": "declaration"
     },
     {
       "historicalId": "BIND.SIGNED-MIN-POSTFIX",
@@ -576,7 +723,9 @@
       "targetId": "BIND.SIGNED-MIN-POSTFIX",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-10",
@@ -584,7 +733,9 @@
       "targetId": "BIND.INNER-10",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-11",
@@ -592,7 +743,9 @@
       "targetId": "BIND.INNER-11",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-DEST",
@@ -604,7 +757,9 @@
         "utf8": "Ekran dan Konsol a 10, 20 yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-ROWLESS",
@@ -616,7 +771,9 @@
         "utf8": "Ekran dan (Panel)i yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.EXTERNAL",
@@ -628,7 +785,9 @@
         "utf8": "Konsol a \"Merhaba Dünya\"yı yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.COMBINED",
@@ -636,7 +795,9 @@
       "targetId": "BIND.COMBINED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.TYPED-BODY",
@@ -644,7 +805,9 @@
       "targetId": "BIND.TYPED-BODY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.TYPED-BODY-INT",
@@ -652,7 +815,9 @@
       "targetId": "BIND.TYPED-BODY-INT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.READ-PARAM",
@@ -660,7 +825,9 @@
       "targetId": "BIND.READ-PARAM",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.SIBLINGS",
@@ -668,7 +835,9 @@
       "targetId": "BIND.SIBLINGS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.SHADOW",
@@ -676,7 +845,9 @@
       "targetId": "BIND.SHADOW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.ORDINARY",
@@ -684,7 +855,9 @@
       "targetId": "BIND.ORDINARY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.OPERAND-CALLABLE",
@@ -692,7 +865,9 @@
       "targetId": "BIND.OPERAND-CALLABLE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.DIV-ZERO",
@@ -700,7 +875,9 @@
       "targetId": "BIND.DIV-ZERO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.MIN-DIV",
@@ -708,7 +885,9 @@
       "targetId": "BIND.MIN-DIV",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.OVERFLOW",
@@ -716,7 +895,9 @@
       "targetId": "BIND.OVERFLOW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.DEC-OVERFLOW",
@@ -724,7 +905,9 @@
       "targetId": "BIND.DEC-OVERFLOW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.EMPTY",
@@ -732,7 +915,9 @@
       "targetId": "BIND.EMPTY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.MIX",
@@ -740,7 +925,9 @@
       "targetId": "BIND.MIX",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-SUB",
@@ -748,7 +935,9 @@
       "targetId": "BIND.BAD-SUB",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-MUL",
@@ -756,7 +945,9 @@
       "targetId": "BIND.BAD-MUL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-DIV",
@@ -764,7 +955,9 @@
       "targetId": "BIND.BAD-DIV",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-NEG",
@@ -772,7 +965,9 @@
       "targetId": "BIND.BAD-NEG",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-NOT",
@@ -780,7 +975,9 @@
       "targetId": "BIND.BAD-NOT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BAD-BRANCH",
@@ -788,7 +985,9 @@
       "targetId": "BIND.BAD-BRANCH",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.KOMUT-EQ",
@@ -796,7 +995,9 @@
       "targetId": "BIND.KOMUT-EQ",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INDEX-ZERO",
@@ -804,7 +1005,9 @@
       "targetId": "BIND.INDEX-ZERO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INDEX-NEGATIVE",
@@ -812,7 +1015,9 @@
       "targetId": "BIND.INDEX-NEGATIVE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INDEX-TYPE",
@@ -820,7 +1025,9 @@
       "targetId": "BIND.INDEX-TYPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.EXAMPLE-TRANSFER",
@@ -828,7 +1035,9 @@
       "targetId": "BIND.EXAMPLE-TRANSFER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.EXAMPLE-CONFIGURE",
@@ -836,7 +1045,9 @@
       "targetId": "BIND.EXAMPLE-CONFIGURE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.EXAMPLE-INNER-DEST",
@@ -848,7 +1059,9 @@
         "utf8": "Ekran dan Konsol a yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.OPERATOR-SECOND-SPAN",
@@ -856,7 +1069,9 @@
       "targetId": "BIND.OPERATOR-SECOND-SPAN",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.NFC-DUP",
@@ -864,7 +1079,9 @@
       "targetId": "BIND.NFC-DUP",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Preserve historical outcome and source; v6 declaration gate produces the diagnostic before semantic binding.",
+      "targetStage": "declaration",
+      "producingStage": "declaration"
     },
     {
       "historicalId": "BIND.UNSIGNED-OVERFLOW",
@@ -872,7 +1089,9 @@
       "targetId": "BIND.UNSIGNED-OVERFLOW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BYTE-SIGNATURE",
@@ -880,7 +1099,9 @@
       "targetId": "BIND.BYTE-SIGNATURE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.CHAR-SIGNATURE",
@@ -892,7 +1113,9 @@
         "utf8": "Konsol a 'x' Veri Oku.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.BYTE-CONDITION",
@@ -900,7 +1123,9 @@
       "targetId": "BIND.BYTE-CONDITION",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.STRING-CONDITION",
@@ -908,7 +1133,9 @@
       "targetId": "BIND.STRING-CONDITION",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.COMBINED-GRANT",
@@ -916,7 +1143,9 @@
       "targetId": "BIND.COMBINED-GRANT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.TYPE-BEFORE-PERMISSION",
@@ -924,7 +1153,9 @@
       "targetId": "BIND.TYPE-BEFORE-PERMISSION",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-CALL-GRANT",
@@ -936,7 +1167,9 @@
         "utf8": "Ekran dan Konsol a yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.INNER-OWNER-GRANT",
@@ -948,7 +1181,9 @@
         "utf8": "Ekran dan Konsol a yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.INNER-NO-DEST",
@@ -960,7 +1195,9 @@
         "utf8": "Ekran dan yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.MULTIWORD",
@@ -972,7 +1209,9 @@
         "utf8": "Konsol a \"x\" Veri Oku.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.QUALIFIED-OLD-ALIAS",
@@ -980,7 +1219,9 @@
       "targetId": "BIND.QUALIFIED-OLD-ALIAS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Preserve historical outcome and source; v6 declaration gate produces the diagnostic before semantic binding.",
+      "targetStage": "declaration",
+      "producingStage": "declaration"
     },
     {
       "historicalId": "BIND.INDEX-COMPUTED",
@@ -988,7 +1229,9 @@
       "targetId": "BIND.INDEX-COMPUTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.TURKISH-KEYS",
@@ -996,7 +1239,9 @@
       "targetId": "BIND.TURKISH-KEYS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.INNER-BORROW-BIND",
@@ -1004,7 +1249,9 @@
       "targetId": "BIND.INNER-BORROW-BIND",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Run under the Binder envelope; actual static permission gate produces E_PERMISSION. Revalidate failure span against v6 source.",
+      "targetStage": "binder",
+      "producingStage": "permission"
     },
     {
       "historicalId": "BIND.READ-ARG",
@@ -1016,7 +1263,9 @@
         "utf8": "Panele A nın ekle.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.FIVE-SUFFIX",
@@ -1028,7 +1277,9 @@
         "utf8": "Ekrandaki Oda dan Konsol a Panelin, 20yi yazdır.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "BIND.MULTIWORD-AMBIG",
@@ -1040,7 +1291,9 @@
         "utf8": "Konsol a A B C.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "binder",
+      "producingStage": "binder"
     },
     {
       "historicalId": "EMIT.APP",
@@ -1048,7 +1301,9 @@
       "targetId": "EMIT.APP",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "emit",
+      "producingStage": "emit"
     },
     {
       "historicalId": "WIRE.APP",
@@ -1056,7 +1311,9 @@
       "targetId": "WIRE.APP",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.NBL",
@@ -1064,7 +1321,9 @@
       "targetId": "WIRE.NBL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.MAJOR",
@@ -1072,7 +1331,9 @@
       "targetId": "WIRE.MAJOR",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.MINOR",
@@ -1080,7 +1341,9 @@
       "targetId": "WIRE.MINOR",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.DIR",
@@ -1088,7 +1351,9 @@
       "targetId": "WIRE.DIR",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.UTF8",
@@ -1096,7 +1361,9 @@
       "targetId": "WIRE.UTF8",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.CONST",
@@ -1104,7 +1371,9 @@
       "targetId": "WIRE.CONST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.OPCODE",
@@ -1112,7 +1381,9 @@
       "targetId": "WIRE.OPCODE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.NBL-ENTRY",
@@ -1120,7 +1391,9 @@
       "targetId": "WIRE.NBL-ENTRY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.PARAM-MODE",
@@ -1128,7 +1401,9 @@
       "targetId": "WIRE.PARAM-MODE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.PARAM-NOMINAL",
@@ -1136,7 +1411,9 @@
       "targetId": "WIRE.PARAM-NOMINAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.SIG-DEST",
@@ -1144,7 +1421,9 @@
       "targetId": "WIRE.SIG-DEST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.TRUNCATE",
@@ -1152,7 +1431,9 @@
       "targetId": "WIRE.TRUNCATE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "format",
+      "producingStage": "format"
     },
     {
       "historicalId": "WIRE.UNDERFLOW",
@@ -1160,7 +1441,9 @@
       "targetId": "WIRE.UNDERFLOW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "verify",
+      "producingStage": "verify"
     },
     {
       "historicalId": "WIRE.CONST-INDEX",
@@ -1168,7 +1451,9 @@
       "targetId": "WIRE.CONST-INDEX",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "verify",
+      "producingStage": "verify"
     },
     {
       "historicalId": "WIRE.ROW-STACK",
@@ -1176,7 +1461,9 @@
       "targetId": "WIRE.ROW-STACK",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "verify",
+      "producingStage": "verify"
     },
     {
       "historicalId": "WIRE.ORDINAL",
@@ -1184,7 +1471,9 @@
       "targetId": "WIRE.ORDINAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "verify",
+      "producingStage": "verify"
     },
     {
       "historicalId": "WIRE.NBL-LINK",
@@ -1192,7 +1481,9 @@
       "targetId": "WIRE.NBL-LINK",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "WIRE.NPM-MAGIC",
@@ -1200,7 +1491,9 @@
       "targetId": "WIRE.NPM-MAGIC",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "WIRE.PROVIDER",
@@ -1208,7 +1501,9 @@
       "targetId": "WIRE.PROVIDER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "WIRE.UNTRUSTED",
@@ -1216,7 +1511,9 @@
       "targetId": "WIRE.UNTRUSTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "WIRE.NPM-ROW-MODE",
@@ -1224,7 +1521,9 @@
       "targetId": "WIRE.NPM-ROW-MODE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "NAT.DESCRIPTORS",
@@ -1232,7 +1531,9 @@
       "targetId": "NAT.DESCRIPTORS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "link",
+      "producingStage": "link"
     },
     {
       "historicalId": "RUN.ADD",
@@ -1240,7 +1541,9 @@
       "targetId": "RUN.ADD",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SUB",
@@ -1248,7 +1551,9 @@
       "targetId": "RUN.SUB",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.MUL",
@@ -1256,7 +1561,9 @@
       "targetId": "RUN.MUL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DIV",
@@ -1264,7 +1571,9 @@
       "targetId": "RUN.DIV",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DIV-DEC",
@@ -1272,7 +1581,9 @@
       "targetId": "RUN.DIV-DEC",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.BYTE-PROMOTION",
@@ -1280,7 +1591,9 @@
       "targetId": "RUN.BYTE-PROMOTION",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SIGNED-MIN",
@@ -1288,7 +1601,9 @@
       "targetId": "RUN.SIGNED-MIN",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.STRING",
@@ -1296,7 +1611,9 @@
       "targetId": "RUN.STRING",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EQ-STRICT",
@@ -1304,7 +1621,9 @@
       "targetId": "RUN.EQ-STRICT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EQ-SHAPE",
@@ -1312,7 +1631,9 @@
       "targetId": "RUN.EQ-SHAPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.NOT",
@@ -1320,7 +1641,9 @@
       "targetId": "RUN.NOT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-SINGLE",
@@ -1328,7 +1651,9 @@
       "targetId": "RUN.GROUP-SINGLE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-LIST",
@@ -1336,7 +1661,9 @@
       "targetId": "RUN.GROUP-LIST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-NESTED",
@@ -1344,7 +1671,9 @@
       "targetId": "RUN.GROUP-NESTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-EXPLICIT",
@@ -1352,7 +1681,9 @@
       "targetId": "RUN.GROUP-EXPLICIT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-CONCAT",
@@ -1360,7 +1691,9 @@
       "targetId": "RUN.GROUP-CONCAT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.LIST-CONCAT",
@@ -1368,7 +1701,9 @@
       "targetId": "RUN.LIST-CONCAT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EMPTY-LIST",
@@ -1376,7 +1711,9 @@
       "targetId": "RUN.EMPTY-LIST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EMPTY-RESULT",
@@ -1388,7 +1725,9 @@
         "utf8": "oluştur |F|: () {} (F mek) tut.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EXPLICIT",
@@ -1400,7 +1739,9 @@
         "utf8": "oluştur |F|: () { 1 tut. } F mek tut. Fmak tut.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DYNAMIC-INDEX",
@@ -1408,7 +1749,9 @@
       "targetId": "RUN.DYNAMIC-INDEX",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DYNAMIC-ZERO",
@@ -1416,7 +1759,9 @@
       "targetId": "RUN.DYNAMIC-ZERO",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DYNAMIC-NULL",
@@ -1424,7 +1769,9 @@
       "targetId": "RUN.DYNAMIC-NULL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.PARAM-RESULT",
@@ -1432,7 +1779,9 @@
       "targetId": "RUN.PARAM-RESULT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-SUM",
@@ -1440,7 +1789,9 @@
       "targetId": "RUN.GROUP-SUM",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.NULL-SHAPE",
@@ -1452,7 +1803,9 @@
         "utf8": "(X ın+[20,30]) tut.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROOT",
@@ -1460,7 +1813,9 @@
       "targetId": "RUN.ROOT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.BLOCK-READ",
@@ -1468,7 +1823,9 @@
       "targetId": "RUN.BLOCK-READ",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.BLOCK-READ-SAME",
@@ -1476,7 +1833,9 @@
       "targetId": "RUN.BLOCK-READ-SAME",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.BRANCH",
@@ -1484,7 +1843,9 @@
       "targetId": "RUN.BRANCH",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.REBIND",
@@ -1492,7 +1853,9 @@
       "targetId": "RUN.REBIND",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DESTROY",
@@ -1504,7 +1867,9 @@
         "utf8": "oluştur |Ali|. oluştur |Mehmet|. Mehmet: Ali. Ali yi sil.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CLEAR-ROW",
@@ -1512,7 +1877,9 @@
       "targetId": "RUN.CLEAR-ROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SHAPE-PAYLOAD",
@@ -1520,7 +1887,9 @@
       "targetId": "RUN.SHAPE-PAYLOAD",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CHILD-ALIAS-ENTER",
@@ -1528,7 +1897,9 @@
       "targetId": "RUN.CHILD-ALIAS-ENTER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CHILD-ALIAS-DENIED",
@@ -1536,7 +1907,9 @@
       "targetId": "RUN.CHILD-ALIAS-DENIED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "WIRE.APP-EXEC",
@@ -1544,7 +1917,9 @@
       "targetId": "WIRE.APP-EXEC",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "WIRE.NBL-CALL",
@@ -1552,7 +1927,9 @@
       "targetId": "WIRE.NBL-CALL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SIG3",
@@ -1560,7 +1937,9 @@
       "targetId": "RUN.SIG3",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SIG3-TYPE",
@@ -1568,7 +1947,9 @@
       "targetId": "RUN.SIG3-TYPE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ORDINARY-SELF",
@@ -1576,7 +1957,9 @@
       "targetId": "RUN.ORDINARY-SELF",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.IMPORT-CALL",
@@ -1584,7 +1967,9 @@
       "targetId": "RUN.IMPORT-CALL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW",
@@ -1592,7 +1977,9 @@
       "targetId": "RUN.ROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW-GRANT",
@@ -1600,7 +1987,9 @@
       "targetId": "RUN.ROW-GRANT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW-STALE",
@@ -1608,7 +1997,9 @@
       "targetId": "RUN.ROW-STALE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW-REBOUND",
@@ -1616,7 +2007,9 @@
       "targetId": "RUN.ROW-REBOUND",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW-RHS",
@@ -1624,7 +2017,9 @@
       "targetId": "RUN.ROW-RHS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.STATIC-DESTROY",
@@ -1632,7 +2027,9 @@
       "targetId": "RUN.STATIC-DESTROY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.STATIC-REBIND",
@@ -1640,7 +2037,9 @@
       "targetId": "RUN.STATIC-REBIND",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.STATIC-ALIAS",
@@ -1648,7 +2047,9 @@
       "targetId": "RUN.STATIC-ALIAS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.STATIC-NO-CALL",
@@ -1656,7 +2057,9 @@
       "targetId": "RUN.STATIC-NO-CALL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.LIST-DUPLICATES",
@@ -1664,7 +2067,9 @@
       "targetId": "RUN.LIST-DUPLICATES",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CHAR-EQUALITY",
@@ -1672,7 +2077,9 @@
       "targetId": "RUN.CHAR-EQUALITY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.SEQUENCE-ORDER",
@@ -1680,7 +2087,9 @@
       "targetId": "RUN.SEQUENCE-ORDER",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROOT-CONTINUES",
@@ -1688,7 +2097,9 @@
       "targetId": "RUN.ROOT-CONTINUES",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ALIAS-ROW",
@@ -1696,7 +2107,9 @@
       "targetId": "RUN.ALIAS-ROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ALIAS-ROW-DENIED",
@@ -1704,7 +2117,9 @@
       "targetId": "RUN.ALIAS-ROW-DENIED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CLOSURE-LEXICAL",
@@ -1716,7 +2131,9 @@
         "utf8": "oluştur |X|. oluştur |F|: () { X ın tut. } X: 10. { oluştur |X|. X: 20. F. }",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.INNER-SELF",
@@ -1724,7 +2141,9 @@
       "targetId": "RUN.INNER-SELF",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-CHAIN",
@@ -1732,7 +2151,9 @@
       "targetId": "RUN.GROUP-CHAIN",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.DESTROY-ALIAS",
@@ -1744,7 +2165,9 @@
         "utf8": "Mehmet: Ali. Mehmet i sil.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ALIAS-CONFIGURE",
@@ -1752,7 +2175,9 @@
       "targetId": "RUN.ALIAS-CONFIGURE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.NT-EXPLICIT-ALIAS",
@@ -1760,7 +2185,9 @@
       "targetId": "RUN.NT-EXPLICIT-ALIAS",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.EQ-NESTING-UNEQUAL",
@@ -1768,7 +2195,9 @@
       "targetId": "RUN.EQ-NESTING-UNEQUAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.GROUP-EMPTY-LIST",
@@ -1776,7 +2205,9 @@
       "targetId": "RUN.GROUP-EMPTY-LIST",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.READ-ARITHMETIC",
@@ -1788,7 +2219,9 @@
         "utf8": "(Panel in + 1) tut.",
         "sourceId": "case.ns"
       },
-      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility."
+      "oracle": "Retain typed outcome or failure stage; regenerate original role and coordinate spans and revalidate declaration visibility.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.CHILD-SCOPED-IDENTITY",
@@ -1796,7 +2229,9 @@
       "targetId": "RUN.CHILD-SCOPED-IDENTITY",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.INDEX-COMPUTED",
@@ -1804,7 +2239,9 @@
       "targetId": "RUN.INDEX-COMPUTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.INDEX-MULTI",
@@ -1812,7 +2249,9 @@
       "targetId": "RUN.INDEX-MULTI",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.INDEX-THREE",
@@ -1820,7 +2259,9 @@
       "targetId": "RUN.INDEX-THREE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.INDEX-NESTED",
@@ -1828,7 +2269,9 @@
       "targetId": "RUN.INDEX-NESTED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "RUN.ROW-CLEAR-THEN-SELECT",
@@ -1836,7 +2279,9 @@
       "targetId": "RUN.ROW-CLEAR-THEN-SELECT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate."
+      "oracle": "Keep original source and expected observation; establish v6.0 visibility, role candidates and equivalent effects in the real gate.",
+      "targetStage": "runtime",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "NAT.ROW",
@@ -1844,7 +2289,9 @@
       "targetId": "NAT.ROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "native",
+      "producingStage": "native"
     },
     {
       "historicalId": "NAT.TOKEN-EXPIRED",
@@ -1852,7 +2299,9 @@
       "targetId": "NAT.TOKEN-EXPIRED",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "native",
+      "producingStage": "native"
     },
     {
       "historicalId": "NAT.TOKEN-THREAD",
@@ -1860,7 +2309,9 @@
       "targetId": "NAT.TOKEN-THREAD",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "native",
+      "producingStage": "native"
     },
     {
       "historicalId": "LIFE.BORROW-READ-CEILING",
@@ -1868,7 +2319,9 @@
       "targetId": "LIFE.BORROW-READ-CEILING",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.BORROW-REBORROW",
@@ -1876,7 +2329,9 @@
       "targetId": "LIFE.BORROW-REBORROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.BORROW-AGGREGATE",
@@ -1884,7 +2339,9 @@
       "targetId": "LIFE.BORROW-AGGREGATE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.BORROW-CLOSURE",
@@ -1892,7 +2349,9 @@
       "targetId": "LIFE.BORROW-CLOSURE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.BORROW-TUT",
@@ -1900,7 +2359,9 @@
       "targetId": "LIFE.BORROW-TUT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.TUT-ATTENUATE",
@@ -1908,7 +2369,9 @@
       "targetId": "LIFE.TUT-ATTENUATE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.ARG",
@@ -1916,7 +2379,9 @@
       "targetId": "LIFE.ARG",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.RESULT",
@@ -1924,7 +2389,9 @@
       "targetId": "LIFE.RESULT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.ROW",
@@ -1932,7 +2399,9 @@
       "targetId": "LIFE.ROW",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.JOURNAL",
@@ -1940,7 +2409,9 @@
       "targetId": "LIFE.JOURNAL",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.OOM",
@@ -1948,7 +2419,9 @@
       "targetId": "LIFE.OOM",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.CYCLE",
@@ -1956,7 +2429,9 @@
       "targetId": "LIFE.CYCLE",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.DYNAMIC-TUT",
@@ -1964,7 +2439,9 @@
       "targetId": "LIFE.DYNAMIC-TUT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     },
     {
       "historicalId": "LIFE.REPEAT",
@@ -1972,373 +2449,681 @@
       "targetId": "LIFE.REPEAT",
       "status": "pending",
       "disposition": "retained",
-      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome."
+      "oracle": "Preserve R2 fixture or mutation bytes, gate, requested roles and physical outcome.",
+      "targetStage": "lifecycle",
+      "producingStage": "runtime"
     }
   ],
   "newObligations": [
     {
       "id": "OP.READ.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.READ.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.READ.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.READ.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.TRANSFER.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.TRANSFER.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.TRANSFER.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.TRANSFER.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.CONFIGURE.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.CONFIGURE.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.CONFIGURE.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.CONFIGURE.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.INNER.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.INNER.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.INNER.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.INNER.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.ENTER.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.ENTER.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.ENTER.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.ENTER.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.EXPLICIT.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.EXPLICIT.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.EXPLICIT.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "OP.EXPLICIT.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.POSTFIX.ORDER-A",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.POSTFIX.ORDER-B",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.PREFIX",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.POSTFIX.READ",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.NFC",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.TURKISH",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.ORDINARY",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.CHILD",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.SIBLINGS",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.SHADOW",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.IMPORT",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.ALIAS",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.SEPARATED",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "DECL.DISTINCT-OWNER",
       "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "RESOLVE.AMBIG",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "RESOLVE.DENIED",
       "stage": "permission",
+      "targetStage": "permission",
+      "producingStage": "permission",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "LEX.CHAR",
       "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "LEX.BYTE",
       "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "LEX.TEXT",
       "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "LEX.OLD-APOSTROPHE",
       "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "LEX.RIGHT-APOSTROPHE",
       "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.FIRST",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.LATER",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.MISSING-VERB",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.MISSING-COMMA",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.RAW-SUM",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.PAREN-SUM",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "SELECT.postfixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "SELECT.postfixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "SELECT.prefixJoined",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "SELECT.prefixSeparated",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "SELECT.NESTED",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "ORD.PREFIX",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "ORD.TRANSFER-NOT-VALUE",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.LITERAL-POSTFIX",
       "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.LITERAL-PREFIX",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
       "disposition": "new",
       "status": "pending"
     },
     {
       "id": "CALL.ROLE-NOT-A-VERB",
       "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ASCII.postfixJoined",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.UNICODE.postfixJoined",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ASCII.postfixSeparated",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.UNICODE.postfixSeparated",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ASCII.prefixJoined",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.UNICODE.prefixJoined",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ASCII.prefixSeparated",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.UNICODE.prefixSeparated",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.PATH-PREFIX",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.TWO-ENTER",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.PATH-CEILING-DENIED",
+      "stage": "permission",
+      "targetStage": "permission",
+      "producingStage": "permission",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.TUT.PRE",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.TUT.POST",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ARG.PRE",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.ARG.POST",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "CALL.WITH-COMMA",
+      "stage": "binder",
+      "targetStage": "binder",
+      "producingStage": "binder",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "CALL.NONNAME-SEPARATED-POSTFIX",
+      "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "LEX.EMPTY-CHAR",
+      "stage": "token",
+      "targetStage": "token",
+      "producingStage": "token",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.MISSING-BASE",
+      "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "SELECT.SCOPED.MISSING-COORDINATE",
+      "stage": "parser",
+      "targetStage": "parser",
+      "producingStage": "parser",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "DECL.NT-ILE-ALIAS",
+      "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "DECL.SAME-KEY-DUPLICATE",
+      "stage": "declaration",
+      "targetStage": "declaration",
+      "producingStage": "declaration",
+      "disposition": "new",
+      "status": "pending"
+    },
+    {
+      "id": "CALL.CALLABLE-GRANT-DENIED",
+      "stage": "permission",
+      "targetStage": "permission",
+      "producingStage": "permission",
       "disposition": "new",
       "status": "pending"
     }

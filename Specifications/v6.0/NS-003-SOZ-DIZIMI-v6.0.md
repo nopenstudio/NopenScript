@@ -30,7 +30,7 @@ statement: bind | conditional | repetition | emit | command | body | expression 
 bind: "TARGET" "COLON" expression "DOT"
 conditional: expression "IF" "COLON"? (body | statement)
 repetition: "REPEAT" "DOT"
-emit: (expression role? | role named_postfix) "KEEP" "DOT"
+emit: (expression role? | prefixed_named) "KEEP" "DOT"
 command: invoke "DOT" | "BARE" "DOT" | pipeline "DOT"
 pipeline: expression "RIGHT" "VERB" | "VERB" "LEFT" expression
 invoke: inner | external | combined | grouped | indexed
@@ -38,10 +38,11 @@ inner: "ENTER"* "INNER" destination? arguments? "VERB"
 destination: "TRANSFER"
 external: ("ENTER"* ("TRANSFER" | "CONFIGURE") | parameter_access) arguments? "VERB"
 combined: "NAME" "WITH" operand "VERB"
-grouped: (postfix role | role named_postfix) "VERB"
-indexed: ("ENTER"* "NAME" selector+ role | role "ENTER"* "NAME" selector+) "VERB"
+grouped: (postfix role | prefixed_named) "VERB"
+indexed: ("ENTER"* "NAME" selector+ role | "ENTER"* role "NAME" selector+ | role "ENTER"+ "NAME" selector+) "VERB"
 arguments: operand ("COMMA" operand)*
-operand: parameter_transfer | postfix role? | role named_postfix
+operand: parameter_transfer | postfix role? | prefixed_named
+prefixed_named: role named_postfix | "ENTER"+ role "NAME" selector*
 named_postfix: ("ENTER"* "NAME" | "SELF") selector*
 parameter_access: parameter_transfer | parameter_value
 parameter_transfer: "ORD" "PARAM_TRANSFER"
@@ -89,6 +90,12 @@ ENTER, tam bir kapsam adımıdır. `budaki`, `bu daki`, `dakibu`, `daki bu` bağ
 `PARAM_READ`, `PARAM_CONFIGURE`, `PARAM_TRANSFER` yalnız Parametre metin tabanında ilgili dört biçimi kabul eder. ORD bu terminalden önce kalır. Örneğin `1. Parametreyi` ile `1. yi Parametre` aynı ordinal ve Configure rolünü taşır. `yi 1. Parametre` yeni bir ordinal yüzeyi oluşturmaz. Salt Transfer parametresi yalnız operand veya receiver adaylığına girer.
 
 Selector, rol uygulanmadan önce base ve koordinatlarıyla tamamlanır. Postfix `Panel_6_yı` ve `Panel_6_ yı`, prefix `yıPanel_6_` ve `yı Panel_6_` aynı indeksli Configure adayına dönüşür. İç içe ve zincir selector, Unicode sabit alt indis ve nitelikli yol gerçek sınırlarını korur. Prefix rol tek bir tamamlanmış ad/selector postfixine uygulanır. Örneğin `yı Panel_6_ sil.` indeksli çağrıdır. Aynı rol koordinatın içine taşınmaz. R_TRANSFER, R_CONFIGURE ve R_READ terminali çıplak/suffixed operand etkisini taşır. Ad olmayan literal, grup veya Liste önceki bitişik postfix rolünü korur. Örneğin `"x"yı` geçerli bir yüzeydir. Ad dışı operand için yeni prefix veya ayrık postfix biçimi bu profilde tanımlanmamıştır. `yı "x"` aday dışıdır. Ham aritmetik veya unary ifade çağrı operandı sayılmaz. Kullanıcı `(1+2)` gibi bir postfix grup kurabilir. Tut üretimindeki expression role? kendi kapsamını korur.
+
+**Kapsamlı selector projeksiyonu.** Çocuk prefix biçimleri `Ekrandaki yıPanel_6_ sil.` ve `Ekrandaki yı Panel_6_ sil.`, kaynak sırasıyla `ENTER R_CONFIGURE NAME SUB INT SUB VERB DOT` üretir. Çocuk postfix biçimleri `Ekrandaki Panel_6_yı sil.` ve `Ekrandaki Panel_6_ yı sil.`, `ENTER NAME SUB INT SUB R_CONFIGURE VERB DOT` üretir. Tüm yola konan mevcut prefix `yı Ekrandaki Panel_6_ sil.` de geçerlidir. Bu üç kategori düzeni aynı exact çocuk yolu, tuple [6], ROW lokatörü ve Configure etkisine iner. Çoklu Enter zinciri her adımı ayrı korur. Unicode alt indis bir SUBDIGITS terminali, ASCII indis dengeli SUB dizisi olarak kalır.
+
+Aynı projeksiyon Tut ve çağrı operandları için geçerlidir. `Ekrandaki ın Panel_6_ tut.` terminal çocuğun seçilmiş satırını okur. `ENTER R_READ NAME SUB INT SUB KEEP DOT` içinde rol tamamlanmış selector’a bağlıdır. Aday, prefix rolü çıplak `READ` ile tabanda tüketip ardından yeni bir selector uygulayamaz. Mevcut bağımsız Read-primary üzerinde kurulan postfix işlemler kendi aralık ve anlamlarını korur. `Konsol a Ekrandaki ın Panel₆ ekle.` içinde scope/selector aralıkları tek açık operandı, Transfer yüzeyi ayrı alıcıyı korur.
+
+Aday kaydı, her Enter adımının tam/taban/rol aralıklarını kaynak sırasıyla ve terminal adın bağımsız aralığını taşır. Seçilen yolun tam aralığı rol önde ise rolün konumunu da kaplayan bir zarf olabilir. Koordinat ve tam selector span'ları ile terminal rol span'ı ayrı kalır. Çözümün sırası owner ve her Enter adımı, terminal base, soldan sağa koordinatlar, sonra seçime bağlı snapshot veya exact ROW grant/çağrı kapısıdır. İşlem öncesi canlılık ve revalidation kuralları değişmez.
 
 Explicit, görünür sıfır açık argümanlı callable için tek rol adayı üretir. Literal, liste ve satır lokatörü üzerinde Explicit, Inner veya Enter sözdizimi türetilmez. Parametre, scope ve indeks operatörleri fiziksel olarak rol tokenlarını çalıştırmaz. Bir grupta boş `()` yalnız imzadır.
 
@@ -174,9 +181,11 @@ Tek ad eşleşmesi bulunmayabilir. Rol olarak bölünen bir yazım birden fazla 
 | Yetki | E_PERMISSION tek seçili yapının eksik rol/route aralığında. Dinamik tekrar fiziksel gate’te. |
 | Paket ve yürütme | E_FORMAT, E_VERIFY, E_LINK ve yürütme hızına bakılmaksızın fiziksel ABI’nin E_NULL, E_INDEX, E_PERMISSION, E_RESOURCE, E_STOP ve diğer tanıları. |
 
-Hiçbir aday tamamlanmazsa ulaşılan en ileri gate’in tanısı, onun içinde en erken özgün span seçilir. Aynı konum ve gate’te sabit katalog/kod ve kanonik ad sırası kullanılır. Bağımsız bildirim kusurları için tanı listesi (dosya kimliği, başlangıç byte, gate içi sıra, canonical key) ile sıralanır. Aday veya kaynak bütçesi aşımı E_RESOURCE. Bütçe tükenişi E_PARSE, E_AMBIG veya başarılı tercih gibi raporlanmaz. Aralık yarı açık `(sourceId, byteStart, byteEnd, lineStart, scalarColumnStart, lineEnd, scalarColumnEnd)`. UTF-8 kusur baytları scalar sütun tüketmez. Statik/Runtime operator hatası gerçek operator span’ında, indis hatası kusurlu koordinatta, izin hatası role ait span’da. Span bulunmayan paket hatası stage, bölüm/PC veya package referansı taşıyabilir. Tanı makine kaydının kaynak kimliği gerçek dosya kimliğine bağlanır.
+Hiçbir aday tamamlanmazsa ulaşılan en ileri gate’in tanısı, onun içinde en erken özgün span seçilir. Aynı konum ve gate’te sabit katalog/kod ve kanonik ad sırası kullanılır. Bağımsız bildirim kusurları için tanı listesi (dosya kimliği, başlangıç byte, gate içi sıra, canonical key) ile sıralanır. Aday veya kaynak bütçesi aşımı E_RESOURCE. Bütçe tükenişi E_PARSE, E_AMBIG veya başarılı tercih gibi raporlanmaz. Aralık yarı açık `(sourceId, byteStart, byteEnd, lineStart, scalarColumnStart, lineEnd, scalarColumnEnd)`. UTF-8 kusur baytları scalar sütun tüketmez. Statik/Runtime operator hatası gerçek operator span’ında, indis hatası kusurlu koordinatta, izin hatası role ait span’da. Kaynak aralığı olmayan paket tanısında primarySpan null ve package locator zorunludur. Locator packageRef ve üretim aşamasını, biliniyorsa bölüm/PC/byte ofseti veya provider referansını taşır. Kaynak tanısı source locator ile gerçek sourceId ve primarySpan taşır. Bir Null span yerine kurgusal dosya/kolon üretilemez. Kaynak tanıları, kaynak kimliği ve özgün byte başlangıcıyla, sonra gate ve kanonik tanı anahtarıyla sıralanır. Kaynaksız kayıtlar kendi packageRef, üretici aşama, bölüm, PC ve tanı anahtarıyla sıralanır. Lifecycle bir test zarfıdır. Runtime veya Native hangi aşamada tanıyı ürettiyse diagnostic.stage onu belirtir. Binder zarfındaki statik izin reddi permission üreticisine aittir. Runtime içinde üretilen E_PERMISSION runtime aşamasında kalır.
 
 9223372036854775808 yalnız doğrudan unary minus ve çıplak INT ile signed minimuma dönüşür. Postfix önceliği korunur. Sabit sınır, sıfıra bölme, overflow ve NULL ispatlanabilirse önden reddedilir. Dinamik durumda tanı ve güvenli duruş ABI ile aynı olur. Native hata veya OOM’da yayımlanmamış VM journal bırakılır. Dış I/O atomik geri alınmış sayılmaz. Tut ve shell çıkış kodu ayrıdır.
+
+Başarı iddia eden ROW fixture’ı `requested & path & entity & host & inherited & tuple` ile istenen role ulaşır. Access ve her Enter adımı ayrı gate. Silme için requiredMask 776 (Configure 8, Destroy 256, Row 512), çağrılabilir kimliğin Call 64 grant’ı ayrıca ispatlanır. Tuple policy eksik Configure veremez. Bu oracle sayıları fiziksel ABI 1.1 R2 ile aynı sözleşmedir. ROLE veya scope yazım biçimi yeni grant oluşturmaz.
 
 ### 6.3 Proje modu ve geçiş
 

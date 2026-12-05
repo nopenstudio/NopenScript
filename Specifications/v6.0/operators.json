@@ -268,5 +268,31 @@
     "mode": "explicit-project",
     "target": "registered core terminals in their existing contexts",
     "roleAliases": false
+  },
+  "scopedSelectorProjection": {
+    "post": [
+      "ENTER*",
+      "NAME",
+      "selector+",
+      "role"
+    ],
+    "terminalChildPre": [
+      "ENTER+",
+      "role",
+      "NAME",
+      "selector+"
+    ],
+    "wholePathPre": [
+      "role",
+      "ENTER+",
+      "NAME",
+      "selector+"
+    ],
+    "contexts": [
+      "indexed-call",
+      "operand",
+      "Tut"
+    ],
+    "notes": "Prefix role covers complete selected child. Keep each Enter, terminal name, selector/coordinate and role source span separately. Never classify a selected Read role as READ on the bare base."
   }
 }
