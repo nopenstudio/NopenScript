@@ -1,0 +1,32 @@
+10.0.100
+PASS literal types and distinct payloads
+PASS raw UTF-8, NFC, Turkish case and Unicode 15 repertoire
+PASS canonicalization is culture-independent
+PASS Macro Name lexeme and malformed boundaries
+PASS dot, decimal, ordinal and qualified-name boundaries
+PASS apostrophe and explicit-call spellings remain lexical
+PASS Unicode versus ASCII subscripts and unsigned magnitude
+PASS list, block and grouping delimiters; legacy semicolon rejected
+PASS strict UTF-8 and original byte failure
+PASS BOM, CRLF, supplementary scalars and lazy source map
+PASS distinct operator spans and EOF replay
+PASS NUL is length-aware in literals and diagnosed outside
+PASS EOF and malformed quotes, escapes and Byte syntax
+PASS deterministic seeded malformed and lexical corpus
+PASS long names, literals and ambiguous surface are scanned without enumeration
+Lexer: 15 PASS, 0 FAIL
+Lexer scan-only median of 9: 780000 bytes, 170000 tokens, 54.70 ms, 14.26 MB/s, 3107577 tokens/s, 61.65 B/token
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Nopen.Compiler -> /workspace/ns006-a/Compiler/bin/Release/net10.0/Nopen.Compiler.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.09
+Compiler smoke: PASS
+Existing CMake/CTest wrapper BLOCKED: cmake unavailable on host.
+Runtime equivalent direct C11 smoke PASS: cc -std=c11 -Wall -Wextra -Wpedantic Runtime/src/main.c, --version exact match, unsupported option exit nonzero.
+Host: Debian 13 x86_64, Intel Xeon Platinum 8573C, .NET SDK 10.0.100 / Microsoft.NETCore.App 10.0.0.
+Benchmark is scan-only on the shared host; no comparison against incompatible legacy.

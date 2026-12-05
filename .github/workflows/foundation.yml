@@ -23,6 +23,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build and smoke Compiler
         run: bash Tests/smoke-compiler.sh
+      - name: Run production lexer conformance
+        run: dotnet run --project Tests/Lexer --configuration Release
 
   runtime:
     name: Runtime (C11)
