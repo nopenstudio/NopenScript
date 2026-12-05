@@ -187,7 +187,7 @@ Verifier 1 dosya/header/section/typed record doğrular; 2 import structural link
 
 CALL_STATIC yalnız module-level capture-free Fiil ve canlı bağ denetimiyle (§8.4). Lexical closure owner/env gerekiyorsa CALL_REF veya CALL_INNER. CALL_IMPORT statik linked export kendi modül env'ini kullanır. Bind slotları kaynak dilde untyped erişim yollarıdır; tip kayıtları varlığa veya imza slotuna uygulanır. NEW/NEW_CHILD boş payload oluşturur, BIND değerinde yeni entity nominal kind listesinin karşılığı olan built-in tür veya seçilmiş Ref kimliğidir. NESNE initializer, NEW ile yaratılan NESNE'nin çocuklarını aynı frame'de ellere ayırır; compiler owner Ref'i local'e koyup NEW_CHILD ve ENV ile scope kurar. Selector zincirleri SEL sırası, kaynak sil/ekle Fiil gereksinimleri gate'te korunur.
 
-Her operand hücresinin ayrı u32 originPc shadow dizisi vardır. Sonuç instruction PC'yi, DUP ve MAKE_ARG kaynak origin'i taşır. 1F MARK_SPAN V→V veya Lrow→Lrow, değeri değiştirmeden mevcut PC'yi origin yapar. Writer, her selector koordinatının ve role operandının tam span'ını aktarmak için sonunda MARK_SPAN kullanır. SELECT/ROW_TARGET koordinat kusurunda onun originPc'si, CALL arg tanısında ilgili Arg originPc'si, normal işlem hatasında işlem PC'si kullanılır. Stack shadow verifier CFG tiplerini değiştirmez. Receiver veya callable yetkisi eksikse span hedef PC'si, bağlanan Ref callable değilse E_NOT_CALLABLE. Receiver istenmiş ve closure owner yoksa E_CONTEXT. OriginPc, Value bitlerine yazılmaz. Lrow ilgili PC’leri §8.2 uyarınca kopyalar.
+Her operand hücresinin ayrı u32 originPc shadow dizisi vardır. Sonuç instruction PC'yi, DUP ve MAKE_ARG kaynak origin'i taşır. 1F MARK_SPAN V→V veya Lrow→Lrow, değeri değiştirmeden mevcut PC'yi origin yapar. Writer, her selector koordinatının ve role operandının tam span'ını aktarmak için sonunda MARK_SPAN kullanır. SELECT/ROW_TARGET koordinat kusurunda onun originPc'si, CALL arg tanısında ilgili Arg originPc'si, normal işlem hatasında işlem PC'si kullanılır. Stack shadow verifier CFG tiplerini değiştirmez. Receiver veya callable yetkisi eksikse span hedef PC'si, bağlanan Ref callable değilse E_NOT_CALLABLE. External çağrıda receiver doğrulanmış ayrı receiver slotundan gelir. Bu çağrıda closure.owner=0 tek başına hata üretmez. Inner çağrı doğrulanmış owner kimliğini receiver olarak kullanır. Ordinary çağrıda receiver yoktur. E_CONTEXT, convention veya işlem için zorunlu receiver/owner bağlamı eksikse kullanılır. Verifier stack ve arity denetimleri ile E_TYPE ve E_PERMISSION sınırları §8.3–8.4 uyarınca uygulanır. OriginPc, Value bitlerine yazılmaz. Lrow ilgili PC’leri §8.2 uyarınca kopyalar.
 
 Runtime role-aware Configure/Transfer primitive gerektiren trusted .nbl fonksiyonları için aynı CODE tablosunda 1D APPEND (Ref V, operand V→–), 1E SET_PAYLOAD (Ref V, operand V→–) vardır. APPEND yalnız Transfer, SET_PAYLOAD yalnız Configure. Payload dönüşümleri §8.1’e uyar. Empty ve çok elemanlı Result normal öğe tüketimiyle taşınır. Bu primitive'ler doğrudan kaynak keyword değildir. Ref'te call-borrow grants kısıtlanmıştır.
 
@@ -303,7 +303,7 @@ Bu bölüm wire, VM ve Native için normatiftir. v1.0 dosyaları tarihsel kanıt
 
 ### 8.1 TYPE, PARAM ve payload
 
-Aşağıda her satır için üç modun tamamı listelenir. “—” E_FORMAT (PARAM/NPM tanımında) veya E_TYPE (çağrı operandında). Nominal eşlik ownerModule ve name ile, diğerleri tam kind ile. Çağrı sırasında otomatik sayı terfisi ve singleton açılması yok.
+Aşağıda her satır için üç modun tamamı listelenir. “—” geçersiz bir tip ve mod birleşimini gösterir. Wire PARAM kaydında E_FORMAT, Native NPM2 descriptor kaydında E_LINK döner. Geçerli bir imzaya uymayan gerçek çağrı operandının tipi, modu veya şekli E_TYPE üretir. Nominal eşlik ownerModule ve name ile, diğerleri tam kind ile. Çağrı sırasında otomatik sayı terfisi ve singleton açılması yok.
 
 | TYPE kind | VALUE (0) | REF (1) | ROW (2), okunan öğenin şekli |
 | --- | --- | --- | --- |
@@ -519,6 +519,8 @@ Aşağıdaki section parçaları §4 formatındadır. TYPE index→kind: 0 INT (
 | 2 writelocal | 1 destination, 2 ve 3 explicit | receiver=Ekran Access, destination=Konsol Transfer, explicit 10,20 |
 | 3 yazdır(Konsol,Yazı) | 1 Konsol Transfer, 2 Yazı Configure | receiver=Konsol, destination=0, explicit[0]=Yazı |
 
+
+**Başarı oracle’ı (SIG[3]).** Canlı bağ ve Call yetkisi doğrulanmış module-level capture-free yazdır callable’ı closure.owner=0 ile çağrılır. Ayrı receiver slotu Transfer yetkili canlı Konsol Ref’ini, tek explicit slot Configure koşulunu sağlayan TEXT değerini taşır. Çağrı kabul edilir. SELF ve ordinal 1 aynı doğrulanmış borrowed receiver’a bağlanır. Ordinal 2 TEXT değerine bağlanır. closure.owner=0 bu external çağrıda E_CONTEXT üretmez.
 
 PARAM (9 × 16 B)
 
