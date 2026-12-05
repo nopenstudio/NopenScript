@@ -61,3 +61,7 @@ public sealed record EmitSyntax(SyntaxNode Value, SyntaxToken Keep, SourceSpan E
 public sealed record ConditionalSyntax(
     SyntaxNode Condition, SyntaxToken If, SyntaxNode Body, SourceSpan Extent) : SyntaxNode(Extent);
 public sealed record RepeatSyntax(SyntaxToken Keyword, SourceSpan Extent) : SyntaxNode(Extent);
+
+/// <summary>Distinct complete syntax derivations over the same statement span.</summary>
+public sealed record SyntaxAlternatives(
+    ImmutableArray<SyntaxNode> Options, SourceSpan Extent) : SyntaxNode(Extent);

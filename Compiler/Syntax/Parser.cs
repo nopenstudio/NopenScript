@@ -11,11 +11,61 @@ public sealed class Parser
     private int position;
     private int depth;
     private int selectorDepth;
+    private readonly int[] underscoresAfter;
+    private readonly int[] wordRunEnd;
+    private long remainingWork;
+    private SyntaxSearch? search;
+
+    // Budgets for speculative syntax work, independent of grammar nesting.
+    private const int MaxCandidateStates = 64;
+    private const int WorkPerToken = 32;
+
+    private sealed class SyntaxSearch
+    {
+        private ImmutableArray<bool> prefix;
+        private Queue<ImmutableArray<bool>>? pending;
+        private ImmutableArray<bool>.Builder? decisions;
+
+        public void Begin(ImmutableArray<bool> choices)
+        {
+            prefix = choices;
+            decisions?.Clear();
+        }
+
+        public bool TryNext(out ImmutableArray<bool> choices)
+        {
+            if (pending is not null && pending.TryDequeue(out choices))
+                return true;
+            choices = default;
+            return false;
+        }
+
+        public bool Choose(bool preferred, Func<SourceException> exhausted)
+        {
+            decisions ??= ImmutableArray.CreateBuilder<bool>();
+            var index = decisions.Count;
+            if (index < prefix.Length)
+            {
+                decisions.Add(prefix[index]);
+                return prefix[index];
+            }
+
+            pending ??= new Queue<ImmutableArray<bool>>();
+            if (pending.Count == MaxCandidateStates)
+                throw exhausted();
+            decisions.Add(!preferred);
+            pending.Enqueue(decisions.ToImmutable());
+            decisions[index] = preferred;
+            return preferred;
+        }
+    }
 
     private Parser(LexedSource input, int maxDepth)
     {
         this.input = input;
         this.maxDepth = maxDepth;
+        remainingWork = (long)input.Tokens.Length * WorkPerToken;
+        (underscoresAfter, wordRunEnd) = IndexTokens(input.Tokens);
     }
 
     public const int DefaultMaxDepth = 256;
@@ -40,7 +90,37 @@ public sealed class Parser
 
     private SyntaxToken Current => input.Tokens[position];
     private SyntaxToken Peek(int offset) => input.Tokens[Math.Min(position + offset, input.Tokens.Length - 1)];
-    private SyntaxToken Take() => input.Tokens[position++];
+    private SyntaxToken Take()
+    {
+        if (--remainingWork < 0)
+            throw BudgetError();
+        return input.Tokens[position++];
+    }
+
+    private static (int[] UnderscoresAfter, int[] WordRunEnd) IndexTokens(ImmutableArray<SyntaxToken> tokens)
+    {
+        var counts = new int[tokens.Length];
+        var wordEnds = new int[tokens.Length];
+        wordEnds[^1] = tokens.Length - 1;
+        var count = 0;
+        for (var i = tokens.Length - 2; i >= 0; i--)
+        {
+            var token = tokens[i];
+            var next = tokens[i + 1];
+            wordEnds[i] = token.Kind == TokenKind.Identifier ? wordEnds[i + 1] : i;
+            // A dot followed by Parametre can be an ordinal. A glued name can be qualified.
+            if (token.Kind == TokenKind.Dot &&
+                !(next.Kind == TokenKind.Identifier && (Adjacent(token, next) || IsParameterWord(next))))
+                count = 0;
+            counts[i] = count;
+            if (token.Kind == TokenKind.Underscore)
+                count++;
+        }
+        return (counts, wordEnds);
+    }
+
+    private SourceException BudgetError() =>
+        Error("Parser candidate work budget exceeded.", code: "E_RESOURCE");
     private bool At(TokenKind kind) => Current.Kind == kind;
     private bool At(string keyword) => Keyword(Current, keyword);
     private static bool Keyword(SyntaxToken token, string keyword) =>
@@ -78,7 +158,7 @@ public sealed class Parser
         {
             if (At("oluştur"))
                 throw Error("Declarations must precede statements in their scope.");
-            statements.Add(ParseStatement());
+            statements.Add(ParseStatementCandidates());
         }
         return (declarations.ToImmutable(), statements.ToImmutable());
     }
@@ -130,6 +210,59 @@ public sealed class Parser
         return new(types.ToImmutable(), Through(start, types[^1].Span));
     }
 
+    private SyntaxNode ParseStatementCandidates()
+    {
+        var enclosing = search;
+        var start = position;
+        var localSearch = new SyntaxSearch();
+        search = localSearch;
+        var prefix = ImmutableArray<bool>.Empty;
+        SourceException? failure = null;
+        SyntaxNode? first = null;
+        ImmutableArray<SyntaxNode>.Builder? alternatives = null;
+        var bestEnd = start;
+        var attempts = 0;
+        try
+        {
+            do
+            {
+                position = start;
+                if (++attempts > MaxCandidateStates)
+                    throw BudgetError();
+                localSearch.Begin(prefix);
+                try
+                {
+                    var result = ParseStatement();
+                    if (first is null)
+                    {
+                        first = result;
+                        bestEnd = position;
+                    }
+                    else if (position == bestEnd)
+                    {
+                        alternatives ??= ImmutableArray.CreateBuilder<SyntaxNode>();
+                        alternatives.Add(result);
+                    }
+                    else
+                        throw BudgetError();
+                }
+                catch (SourceException error) when (error.Diagnostic.Code == "E_PARSE")
+                {
+                    if (failure is null || error.Diagnostic.Span.Start.ByteOffset > failure.Diagnostic.Span.Start.ByteOffset)
+                        failure = error;
+                }
+            } while (localSearch.TryNext(out prefix));
+
+            if (first is null)
+                throw failure!;
+            position = bestEnd;
+            return alternatives is null ? first : new SyntaxAlternatives([first, .. alternatives], first.Span);
+        }
+        finally { search = enclosing; }
+    }
+
+    private bool Choose(bool preferred) => search?.Choose(preferred, BudgetError) ?? preferred;
+
     private SyntaxNode ParseStatement()
     {
         if (At(TokenKind.LeftBrace))
@@ -146,11 +279,12 @@ public sealed class Parser
             var colon = Take();
             var target = value as NameSyntax ?? new NameSyntax(
                 [((SelfSyntax)value).Token], [], value.Span);
-            var right = ParseExpression();
+            var right = RequireValue(ParseExpression());
             return new BindSyntax(target, colon, right, Through(value.Span, Terminator().Span));
         }
         if (At("ise"))
         {
+            RequireValue(value);
             var keyword = Take();
             if (At(TokenKind.Colon))
                 Take();
@@ -160,6 +294,7 @@ public sealed class Parser
         if (At("tut"))
         {
             var keep = Take();
+            RequireValue(value is RoleSyntax role ? role.Value : value);
             return new EmitSyntax(value, keep, Through(value.Span, Terminator().Span));
         }
 
@@ -167,8 +302,7 @@ public sealed class Parser
             value = ParseQualifiedTail(targetName);
         value = At(TokenKind.ShiftRight) || At(TokenKind.ShiftLeft)
             ? ParsePipeline(value) : ParseInvocationTail(value);
-        if (value is RoleSyntax)
-            throw Error("A postfix role needs a call or Tut.");
+        RequireValue(value);
         return new ExpressionStatementSyntax(value, Through(value.Span, Terminator().Span));
     }
 
@@ -186,12 +320,13 @@ public sealed class Parser
         var op = Take();
         if (op.Kind == TokenKind.ShiftRight)
         {
+            RequireValue(left);
             var target = ParseQualifiedName();
             return new PipelineSyntax(left, op, target, Through(left.Span, target.Span));
         }
         if (left is not (NameSyntax or QualifiedNameSyntax))
             throw Error("A left pipeline needs a callable name.", left.Span);
-        var argument = ParseExpression();
+        var argument = RequireValue(ParseExpression());
         return new PipelineSyntax(argument, op, left, Through(left.Span, argument.Span));
     }
 
@@ -202,12 +337,12 @@ public sealed class Parser
         {
             var op = Take();
             var right = ParseWith();
-            left = new BinarySyntax(left, op, right, Through(left.Span, right.Span));
+            left = new BinarySyntax(RequireValue(left), op, RequireValue(right), Through(left.Span, right.Span));
         }
         if (At("değil"))
         {
             var op = Take();
-            left = new UnarySyntax(op, left, Through(left.Span, op.Span));
+            left = new UnarySyntax(op, RequireValue(left), Through(left.Span, op.Span));
         }
         return left;
     }
@@ -219,11 +354,11 @@ public sealed class Parser
             return first;
         var values = ImmutableArray.CreateBuilder<SyntaxNode>();
         var operators = ImmutableArray.CreateBuilder<SyntaxToken>();
-        values.Add(first);
+        values.Add(RequireValue(first));
         while (At("ile"))
         {
             operators.Add(Take());
-            values.Add(ParseSum());
+            values.Add(RequireValue(ParseSum()));
         }
         return new WithSyntax(values.ToImmutable(), operators.ToImmutable(), Through(first.Span, values[^1].Span));
     }
@@ -235,7 +370,7 @@ public sealed class Parser
         {
             var op = Take();
             var right = ParseProduct();
-            left = new BinarySyntax(left, op, right, Through(left.Span, right.Span));
+            left = new BinarySyntax(RequireValue(left), op, RequireValue(right), Through(left.Span, right.Span));
         }
         return left;
     }
@@ -247,7 +382,7 @@ public sealed class Parser
         {
             var op = Take();
             var right = ParseUnary();
-            left = new BinarySyntax(left, op, right, Through(left.Span, right.Span));
+            left = new BinarySyntax(RequireValue(left), op, RequireValue(right), Through(left.Span, right.Span));
         }
         return left;
     }
@@ -257,7 +392,7 @@ public sealed class Parser
         if (!At(TokenKind.Minus))
             return ParsePostfix();
         var op = Take();
-        var operand = Nested(ParseUnary);
+        var operand = RequireValue(Nested(ParseUnary));
         return new UnarySyntax(op, operand, Through(op.Span, operand.Span));
     }
 
@@ -266,6 +401,7 @@ public sealed class Parser
         var value = ParsePrimary();
         while (At(TokenKind.SubscriptDigits) || OpensSelector())
         {
+            RequireValue(value);
             if (At(TokenKind.SubscriptDigits))
             {
                 var digits = Take();
@@ -293,10 +429,15 @@ public sealed class Parser
         if (selectorDepth == 0)
             return true;
         var next = Peek(1);
-        if (next.Kind == TokenKind.Identifier && Adjacent(Current, next) &&
-            IsPostfixRole(FindSuffix(next.CanonicalName)) && Peek(2).Kind != TokenKind.Underscore)
+        if (underscoresAfter[position] <= selectorDepth ||
+            (!StartsPrimary(next) && next.Kind != TokenKind.Minus))
             return false;
-        return StartsPrimary(next);
+        var roleOrOperator = next.Kind == TokenKind.Minus ||
+            (next.Kind == TokenKind.Identifier && IsPostfixRole(FindSuffix(next.CanonicalName)));
+        if (!roleOrOperator && next.Kind == TokenKind.Identifier &&
+            input.Tokens[wordRunEnd[position + 1]].Kind is TokenKind.Underscore or TokenKind.SubscriptDigits)
+            return true;
+        return Choose(!roleOrOperator);
     }
 
     private static bool StartsPrimary(SyntaxToken token) =>
@@ -317,7 +458,7 @@ public sealed class Parser
         if (Current.Literal is not null)
             return new LiteralSyntax(input.Source, Take());
         if (At(TokenKind.Identifier) || (At("bu") && Peek(1).Kind == TokenKind.Apostrophe))
-            return ParseName();
+            return ParseName(splitPostfix: true);
         if (At("bu"))
             return new SelfSyntax(Take());
         if (At(TokenKind.LeftBracket))
@@ -332,6 +473,9 @@ public sealed class Parser
         throw Error("Expected an expression.");
     }
 
+    private static bool IsParameterWord(SyntaxToken token) => token.CanonicalName is
+        "parametrenin" or "parametreyi" or "parametreye" or "parametre";
+
     private bool IsParameterAccess() =>
         Peek(2).CanonicalName is "parametrenin" or "parametreyi" or "parametreye" ||
         (Peek(2).CanonicalName == "parametre" && Peek(3).Kind == TokenKind.Apostrophe &&
@@ -344,7 +488,7 @@ public sealed class Parser
             return [];
         do
         {
-            items.Add(ParseExpression());
+            items.Add(RequireValue(ParseExpression()));
             if (!At(TokenKind.Comma))
                 return items.ToImmutable();
             Take();
@@ -355,8 +499,7 @@ public sealed class Parser
     {
         var open = Expect(TokenKind.LeftParen);
         var value = At(TokenKind.LeftBrace) ? ParseBlock() : ParseInvocationTail(ParseRole(ParseExpression()));
-        if (value is RoleSyntax)
-            throw Error("A postfix role in a group needs a callable.", value.Span);
+        RequireValue(value);
         return new GroupSyntax(value, Through(open.Span, Expect(TokenKind.RightParen).Span));
     });
 
@@ -386,7 +529,7 @@ public sealed class Parser
     private static bool IsPostfixRole(SuffixRole? role) =>
         role is SuffixRole.Read or SuffixRole.Transfer or SuffixRole.Configure;
 
-    private NameSyntax ParseName(bool singleWord = false)
+    private NameSyntax ParseName(bool singleWord = false, bool splitPostfix = false)
     {
         var tokens = ImmutableArray.CreateBuilder<SyntaxToken>();
         var candidates = ImmutableArray.CreateBuilder<SuffixCandidate>();
@@ -394,6 +537,7 @@ public sealed class Parser
         do
         {
             var token = Take();
+            var firstCandidate = candidates.Count;
             tokens.Add(token);
             if (At(TokenKind.Apostrophe))
             {
@@ -407,9 +551,21 @@ public sealed class Parser
             }
             else
                 AddWordCandidates(token, candidates);
+            if (splitPostfix && At(TokenKind.Identifier) &&
+                input.Tokens[wordRunEnd[position]].Kind is TokenKind.Underscore or TokenKind.SubscriptDigits &&
+                HasLeadingSplit(candidates, firstCandidate))
+                break;
         } while (!singleWord && At(TokenKind.Identifier));
 
         return new(tokens.ToImmutable(), candidates.ToImmutable(), Through(start, tokens[^1].Span));
+    }
+
+    private bool HasLeadingSplit(ImmutableArray<SuffixCandidate>.Builder candidates, int start)
+    {
+        for (var i = start; i < candidates.Count; i++)
+            if (IsLeadingRole(candidates[i].Role))
+                return candidates[i].Apostrophe is not null || Choose(true);
+        return false;
     }
 
     private void AddWordCandidates(SyntaxToken token,
@@ -481,6 +637,27 @@ public sealed class Parser
             Through(first.Span, segments[^1].Span));
     }
 
+    private static bool IsTransferParameter(SyntaxNode syntax) =>
+        syntax is ParameterSyntax parameter && parameter.Parameter.Candidates.Any(candidate =>
+            candidate.Role == SuffixRole.Transfer &&
+            (candidate.Apostrophe is not null ||
+             candidate.Base.ByteLength == "parametre".Length));
+
+    private static bool IsExplicitNonValueName(SyntaxNode value) =>
+        value is NameSyntax name && name.Candidates.Any(candidate =>
+            candidate.Apostrophe is not null && candidate.Suffix.End == name.Span.End &&
+            (IsLeadingRole(candidate.Role) || candidate.Role == SuffixRole.Enter));
+
+    private SyntaxNode RequireValue(SyntaxNode value)
+    {
+        if (IsTransferParameter(value) || value is RoleSyntax || IsExplicitNonValueName(value))
+            throw Error("This role is not valid in a value expression.", value.Span);
+        return value;
+    }
+
+    private static bool IsPostfix(SyntaxNode syntax) => syntax is
+        LiteralSyntax or NameSyntax or SelfSyntax or GroupSyntax or ListSyntax or SelectorSyntax or ParameterSyntax;
+
     private SyntaxNode ParseRole(SyntaxNode value)
     {
         if (value is NameSyntax || !At(TokenKind.Identifier) || !Adjacent(value.Span, Current.Span) ||
@@ -493,12 +670,18 @@ public sealed class Parser
     private static bool EndsWithRole(NameSyntax name, Func<SuffixRole, bool> test) =>
         name.Candidates.Any(candidate => candidate.Suffix.End == name.Span.End && test(candidate.Role));
 
+    private static bool IsLeadingRole(SuffixRole role) =>
+        role is SuffixRole.Inner or SuffixRole.Transfer or SuffixRole.Configure;
+
     private static bool CanPrecedeFirstArgument(SyntaxNode value) => value switch
     {
-        NameSyntax name => EndsWithRole(name, role => role is SuffixRole.Inner or SuffixRole.Transfer or SuffixRole.Configure),
+        NameSyntax name => EndsWithRole(name, IsLeadingRole),
         ParameterSyntax => true,
         _ => false
     };
+
+    private static bool IsCombined(WithSyntax group) =>
+        group.Operands is [NameSyntax, var argument] && IsPostfix(argument);
 
     private SyntaxNode ParseInvocationTail(SyntaxNode first)
     {
@@ -512,13 +695,28 @@ public sealed class Parser
             return first;
         }
 
+        bool HasCallPrefix(SyntaxNode syntax) => CanPrecedeFirstArgument(syntax) ||
+            syntax is RoleSyntax decorated && IsPostfix(decorated.Value) ||
+            syntax is RoleSyntax { Value: WithSyntax with } && IsCombined(with) ||
+            syntax is WithSyntax combined && IsCombined(combined);
+        var commaAfterInlineOperand = At(TokenKind.Comma) && first is NameSyntax inline &&
+            inline.Candidates.Any(c => IsLeadingRole(c.Role) && c.Suffix.End.ByteOffset < inline.Span.End.ByteOffset);
+        if (!HasCallPrefix(first) && !commaAfterInlineOperand)
+            throw first is NameSyntax ? Error("Expected a comma or a callable name.") :
+                Error("A call needs a syntactically valid receiver or suffixed operand.", first.Span);
+        if (At(TokenKind.Comma) && !commaAfterInlineOperand)
+            throw Error("A comma must separate explicit call arguments.", Current.Span);
+
         var parts = ImmutableArray.CreateBuilder<SyntaxNode>();
         var commas = ImmutableArray.CreateBuilder<SyntaxToken>();
         parts.Add(first);
-        var previous = first;
+        var singleOperandCall = first is RoleSyntax or WithSyntax;
+        var afterInlineOperand = commaAfterInlineOperand;
+        var lastSeparated = false;
         while (At(TokenKind.Comma) || StartsPrimary(Current))
         {
-            if (At(TokenKind.Comma))
+            var separated = At(TokenKind.Comma);
+            if (separated)
             {
                 commas.Add(Take());
                 if (!StartsPrimary(Current))
@@ -526,17 +724,23 @@ public sealed class Parser
             }
             else if (!At(TokenKind.Identifier) && (parts.Count != 1 || !CanPrecedeFirstArgument(first)))
                 throw Error("Expected a comma or callable name.");
-            else if (At(TokenKind.Identifier) && previous is not (NameSyntax or QualifiedNameSyntax or RoleSyntax or ParameterSyntax or WithSyntax) &&
-                     parts.Count == 1)
-                throw Error("A callable requires a receiver or a suffixed operand.");
 
             var part = ParseRole(ParsePostfix());
             if (part is NameSyntax name)
                 part = ParseQualifiedTail(name);
+            if (singleOperandCall && (parts.Count > 1 || separated ||
+                part is not (NameSyntax or QualifiedNameSyntax)))
+                throw Error("This call form requires one operand followed by a callable.", part.Span);
+            if (!separated && (afterInlineOperand || parts.Count > 1) &&
+                part is not (NameSyntax or QualifiedNameSyntax))
+                throw Error("Expected comma before the next operand.", part.Span);
             parts.Add(part);
-            previous = part;
+            lastSeparated = separated;
         }
 
+        if (lastSeparated && parts[^1] is NameSyntax finalName &&
+            finalName.Tokens.Count(token => token.Kind == TokenKind.Identifier) < 2)
+            throw Error("Expected a callable after the argument.", finalName.Span);
         if (parts[^1] is not (NameSyntax or QualifiedNameSyntax))
             throw Error("Expected a callable name.");
         return new InvocationSyntax(parts.ToImmutable(), commas.ToImmutable(), Through(first.Span, parts[^1].Span));

@@ -22,32 +22,52 @@ still obey terminator rules. Contextual invocation parts and comma tokens
 represent syntax only. The binder must later resolve names, suffix choices,
 call signatures, destination, and role and arity requirements. A bare name
 can denote data or a callable. Parser output alone does not certify that
-candidate paths can be bound. Structural underscore parsing handles nested
-selectors, adjacent selector chains and Unicode subscript tokens. In a
-nested selector, an underscore before a minus terminates the current
-coordinate. A nested selector with a negative coordinate can use
-parentheses; ambiguous raw underscore boundaries before unary minus are not
-enumerated in this slice.
+candidate paths can be bound. ### R1 structural decisions
 
-Nested recursion is capped at 256 by default as a host resource budget. The
-API can lower it. Exhaustion reports E_RESOURCE with the current original
-span. Neither numeric range checks nor execution occur here. The flat
-20,000-statement check is a correctness probe, not a throughput benchmark.
+The parser indexes identifier runs and remaining underscore tokens in one
+reverse pass. At an ambiguous delimiter it explores only feasible open/close
+choices. Complete alternatives over the same statement span are represented
+by `SyntaxAlternatives`. A decision-prefix queue explores each distinct
+choice path once. An underscore decision changes which syntax node owns the
+delimiter. An implicit receiver split changes the name and operand ranges,
+so the distinct surviving paths are distinct syntax derivations. The
+unambiguous statement path does not allocate the pending-choice queue.
+
+Speculative work has hard ceilings of 64 candidate attempts per statement
+and 32 consumed tokens of work per input token for the parse. Exhaustion
+reports E_RESOURCE with the original span. Nested recursion retains its
+256-depth host budget. The parser can handle a long flat chain without
+deep recursive projection. Parentheses remain optional for supported nested
+negative indices.
+
+Explicit receiver/owner/destination surfaces retain their exact tokens and
+role candidates. An indexed argument has its own base and extent, including
+multiword names and Unicode selector tokens. Unsuffixed or implicitly
+suffixed names remain available for contextual binding where both derivations
+are valid. A call role attaches to a legal postfix surface. A parameter
+transfer remains an operand/receiver candidate and cannot become a plain
+value expression.
+
+The test adapter checks projection depth before recursive AST projection and
+returns unsupported for over-budget projection or an alternatives node. That
+status does not change the parser's syntax outcome. The depth, long-chain and
+20,000-statement checks are correctness probes. NS-PERF-001 remains a
+standing requirement. No throughput or memory benchmarks were run.
 
 ## Reproduce
 
 ```sh
 dotnet build Tests/Golden/ParserAdapter -c Release
+dotnet build Tests/Golden/LexerAdapter -c Release
 dotnet Tests/Golden/ParserAdapter/bin/Release/net10.0/Nopen.Golden.ParserAdapter.dll --self-test
 bash Tests/smoke-compiler.sh
 node Tests/Golden/run.mjs check
-node Tests/Golden/run.mjs run Tests/Golden/parser.config.json
+node Tests/Golden/run.mjs run Tests/Golden/parser-r1.config.json
 ```
 
-The test adapter projects actual AST fields and determines the diagnostic
-stage from the component being executed. The Golden run is expected to
-return nonzero for the frozen-corpus discrepancy below. The other 215
-cases remain pending because this run configures only the parser adapter.
+The adapter projects actual AST fields and identifies which component
+produced a diagnostic. The R1 config selects 15 parser records and one
+Lexer record. The other 215 records are not selected.
 
 | Golden record | Observed result |
 | --- | --- |
@@ -62,14 +82,17 @@ cases remain pending because this run configures only the parser adapter.
 | PAR.PAREN | PASS parser E_PARSE |
 | PAR.BRACKET | PASS parser E_PARSE |
 | PAR.UNTERMINATED | PASS parser E_PARSE |
-| PAR.OLD-BLOCK | FAIL, token E_LITERAL at bytes [34,47), line 1 scalar columns [33,46) |
+| PAR.OLD-BLOCK | PASS token E_LITERAL at bytes [34,47), line 1 scalar columns [33,46) |
+| PAR.OLD-BLOCK-BALANCED | PASS parser E_PARSE |
 | BIND.PARSE-BEFORE-TYPE | PASS parser E_PARSE |
 | PAR.FIVE-SUFFIX-NO-COMMA | PASS parser E_PARSE |
 | PAR.QUALIFIED-BOUNDARY | PASS parser E_PARSE |
 
-The parser cannot receive tokens for PAR.OLD-BLOCK because the historical
-source contains an unmatched quote after the block. The accepted Lexer
-diagnoses it before parsing, in agreement with the historical v0.4
-legacy-tut expectation of E_LITERAL. The frozen Golden record expects
-parser E_PARSE. Resolving the mismatch requires a management decision
-on that record. The corpus, Lexer and frozen specifications remain unchanged.
+### Historical record and authorized erratum
+
+At the initial PR checkpoint the Golden run had 14 PASS, 1 FAIL and
+215 PENDING. PAR.OLD-BLOCK could not reach the parser because the accepted
+Lexer reports the unterminated literal. R1 corrects that record's stage
+and span while preserving its ID, original bytes, pending status and legacy
+migration link. PAR.OLD-BLOCK-BALANCED supplies an independent parser
+negative. The corpus has 231 records and retains every prior ID.

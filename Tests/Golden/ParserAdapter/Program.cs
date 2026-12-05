@@ -36,6 +36,13 @@ try
         version, id, stage, status = "ok", observation = Projection.Program(parsed)
     }));
 }
+catch (ProjectionLimitException)
+{
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        version, id, stage, status = "unsupported", reason = "ast-projection-budget"
+    }));
+}
 catch (SourceException error)
 {
     var diagnostic = error.Diagnostic;
@@ -50,10 +57,13 @@ catch (SourceException error)
     }));
 }
 
+internal sealed class ProjectionLimitException : Exception;
+
 internal static class Projection
 {
     public static object Program(ProgramSyntax program)
     {
+        CheckProjection(program);
         var values = program.Statements.OfType<ExpressionStatementSyntax>().Select(s => s.Value).ToArray();
         var selectors = values.OfType<SelectorSyntax>().ToArray();
         var pipelines = values.OfType<PipelineSyntax>().ToArray();
@@ -86,6 +96,62 @@ internal static class Projection
         if (values.Length == 1)
             result["shape"] = Shape(program.Source, values[0]);
         return result;
+    }
+
+    // A selector adds at most two nested JSON arrays per syntax level. The guard runs
+    // before projecting any recursive Shape or Selector value and keeps JSON depth < 64.
+    private static void CheckProjection(ProgramSyntax program)
+    {
+        var pending = new Stack<(SyntaxNode Node, int Depth)>();
+        pending.Push((program, 0));
+        while (pending.TryPop(out var item))
+        {
+            if (item.Depth > 20 || item.Node is SyntaxAlternatives)
+                throw new ProjectionLimitException();
+            void Add(SyntaxNode? child)
+            {
+                if (child is not null)
+                    pending.Push((child, item.Depth + 1));
+            }
+
+            switch (item.Node)
+            {
+                case ProgramSyntax root:
+                    foreach (var declaration in root.Declarations) Add(declaration);
+                    foreach (var statement in root.Statements) Add(statement);
+                    break;
+                case BlockSyntax block:
+                    foreach (var declaration in block.Declarations) Add(declaration);
+                    foreach (var statement in block.Statements) Add(statement);
+                    break;
+                case DeclarationSyntax declaration: Add(declaration.Signature); Add(declaration.Body); break;
+                case SignatureSyntax signature:
+                    foreach (var type in signature.Types) Add(type);
+                    break;
+                case ExpressionStatementSyntax expression: Add(expression.Value); break;
+                case BinarySyntax binary: Add(binary.Left); Add(binary.Right); break;
+                case UnarySyntax unary: Add(unary.Operand); break;
+                case SelectorSyntax selector:
+                    Add(selector.Base);
+                    foreach (var coordinate in selector.Coordinates) Add(coordinate);
+                    break;
+                case GroupSyntax group: Add(group.Value); break;
+                case WithSyntax with:
+                    foreach (var value in with.Operands) Add(value);
+                    break;
+                case ListSyntax list:
+                    foreach (var value in list.Items) Add(value);
+                    break;
+                case RoleSyntax role: Add(role.Value); break;
+                case InvocationSyntax invocation:
+                    foreach (var part in invocation.Parts) Add(part);
+                    break;
+                case PipelineSyntax pipeline: Add(pipeline.Target); Add(pipeline.Argument); break;
+                case EmitSyntax emit: Add(emit.Value); break;
+                case BindSyntax bind: Add(bind.Value); break;
+                case ConditionalSyntax condition: Add(condition.Condition); Add(condition.Body); break;
+            }
+        }
     }
 
     public static object Span(string sourceId, SourceSpan span) => new

@@ -68,6 +68,90 @@ internal static class ParserChecks
             Error("1 = 2 = 3.", "E_PARSE", 6, 1);
             Error("Ekrandaki Oda'dan Konsol'a Panelin 20yi yazdır.", "E_PARSE", 35, 2);
         });
+        Check("balanced selector alternatives", () =>
+        {
+            foreach (var input in new[] { "A_B_-1__.", "A_B_(-1)__.", "A_B_1__.", "A_B_i+1__." })
+            {
+                var tree = Parse(input);
+                Require(Value(tree) is SelectorSyntax { Coordinates: [SelectorSyntax inner] } &&
+                    tree.Source.GetText(inner.Base.Span) == "B" && inner.Span.Start.ByteOffset == 2);
+            }
+            Require(Value(Parse("A_B_-1__.")) is SelectorSyntax
+                { Coordinates: [SelectorSyntax { Coordinates: [UnarySyntax { Operator.Kind: TokenKind.Minus }] }] });
+            Require(Value(Parse("A_B_i+1__.")) is SelectorSyntax
+                { Coordinates: [SelectorSyntax { Coordinates: [BinarySyntax { Operator.Kind: TokenKind.Plus }] }] });
+            Require(Value(Parse("A_B_-1.")) is BinarySyntax { Left: SelectorSyntax, Operator.Kind: TokenKind.Minus });
+            Require(Value(Parse("A_2__3_.")) is SelectorSyntax { Base: SelectorSyntax });
+            Require(Parse("X_-1_ tut.").Statements[0] is EmitSyntax
+                { Value: SelectorSyntax { Coordinates: [UnarySyntax] } });
+            var indexed = Parse("A_B_-1__yı sil.");
+            Require(Value(indexed) is InvocationSyntax
+                { Parts: [RoleSyntax { Value: SelectorSyntax { Coordinates: [SelectorSyntax] } } role, NameSyntax] }
+                && indexed.Source.GetText(role.Suffix.Span) == "yı" && role.Suffix.Span.Start.ByteOffset == 8);
+            var ambiguous = Parse("A_B_-1_-2_.");
+            Require(ambiguous.Statements[0] is SyntaxAlternatives { Options.Length: 2 } options &&
+                options.Options.All(option => option.Span == options.Span));
+        });
+        Check("receiver and independent indexed argument boundaries", () =>
+        {
+            foreach (var (input, prefix, operand) in new[]
+            {
+                ("Konsol'a X_1_ ekle.", "Konsol'a", "X_1_"),
+                ("Konsol'a X₁ ekle.", "Konsol'a", "X₁"),
+                ("Ekran'dan Konsol'a X_1_ yazdır.", "Ekran'dan Konsol'a", "X_1_"),
+                ("Ekran'dan Konsol'a X₁yi yazdır.", "Ekran'dan Konsol'a", "X₁"),
+                ("Konsol'a Uzun Ad_1_yı ekle.", "Konsol'a", "Uzun Ad_1_")
+            })
+            {
+                var tree = Parse(input);
+                Require(Value(tree) is InvocationSyntax { Parts: [NameSyntax receiver, var argument, NameSyntax] } &&
+                    tree.Source.GetText(receiver.Span) == prefix &&
+                    (argument is RoleSyntax withRole ? withRole.Value : argument) is SelectorSyntax selector &&
+                    tree.Source.GetText(selector.Span) == operand &&
+                    selector.Base.Span.Start.ByteOffset == Encoding.UTF8.GetByteCount(prefix) + 1);
+            }
+            Require(Value(Parse("Konsol'a X_1_yı Sys.ekle.")) is InvocationSyntax
+                { Parts: [NameSyntax, RoleSyntax { Value: SelectorSyntax }, QualifiedNameSyntax] });
+            Require(Value(Parse("Konsola X_1_ ekle.")) is InvocationSyntax
+                { Parts: [NameSyntax, SelectorSyntax, NameSyntax] });
+        });
+        Check("role placement and complete call structure", () =>
+        {
+            Error("1, F.", "E_PARSE", 0, 1);
+            Error("1yi ise {}", "E_PARSE", 0, 3);
+            Error("1+2yi F.", "E_PARSE", 0, 5);
+            Error("1yi >> F.", "E_PARSE", 0, 3);
+            Error("1. Parametreye.", "E_PARSE", 0, 14);
+            Error("Konsol'a 1+2 F.", "E_PARSE", 10, 1);
+            Require(Value(Parse("(1+2)yi F.")) is InvocationSyntax
+                { Parts: [RoleSyntax { Value: GroupSyntax { Value: BinarySyntax } }, NameSyntax] });
+            Require(Value(Parse("Konsol'a (1+2) F.")) is InvocationSyntax
+                { Parts: [NameSyntax, GroupSyntax { Value: BinarySyntax }, NameSyntax] });
+            Require(Value(Parse("1. Parametreye 2. Parametreyi ekle.")) is InvocationSyntax
+                { Parts: [ParameterSyntax, ParameterSyntax, NameSyntax] });
+        });
+        Check("projection and candidate work budgets", () =>
+        {
+            foreach (var source in new[]
+            {
+                string.Join("+", Enumerable.Repeat("1", 2_000)) + ".",
+                "A" + string.Concat(Enumerable.Repeat("_1_", 2_000)) + "."
+            })
+            {
+                var tree = Parse(source);
+                Require(tree.Statements.Length == 1);
+                try { Projection.Program(tree); }
+                catch (ProjectionLimitException) { continue; }
+                throw new InvalidOperationException("Deep semantic projection must report unavailable.");
+            }
+            var deeplyNested = "A" + string.Concat(Enumerable.Repeat("_B", 150)) +
+                "_-1" + new string('_', 151) + ".";
+            Require(Value(Parse(deeplyNested)) is SelectorSyntax);
+            var adversarial = string.Join("+", Enumerable.Repeat("(A_B_-1_-2_)", 10)) + ".";
+            try { Parse(adversarial); }
+            catch (SourceException error) when (error.Diagnostic.Code == "E_RESOURCE") { return; }
+            throw new InvalidOperationException("Expected bounded candidate work on adversarial input.");
+        });
         Check("nesting limit and flat input", () =>
         {
             Error(new string('(', 50) + "1" + new string(')', 50) + ".", "E_RESOURCE", 16, 1, 16);

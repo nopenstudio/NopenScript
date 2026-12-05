@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "caseIds": [
+    "PAR.EMPTY", "PAR.PRECEDENCE", "PAR.ORDINAL", "PAR.INDEX-NESTED",
+    "PAR.INDEX-UNICODE", "PAR.ZERO-VS-OBJECT", "PAR.PIPELINES", "PAR.EMPTY-GROUP",
+    "PAR.PAREN", "PAR.BRACKET", "PAR.UNTERMINATED", "PAR.OLD-BLOCK",
+    "PAR.OLD-BLOCK-BALANCED", "BIND.PARSE-BEFORE-TYPE",
+    "PAR.FIVE-SUFFIX-NO-COMMA", "PAR.QUALIFIED-BOUNDARY"
+  ],
+  "commands": {
+    "parser": ["dotnet", "Tests/Golden/ParserAdapter/bin/Release/net10.0/Nopen.Golden.ParserAdapter.dll"],
+    "token": ["dotnet", "Tests/Golden/LexerAdapter/bin/Release/net10.0/Nopen.Golden.LexerAdapter.dll"]
+  }
+}
