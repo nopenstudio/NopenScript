@@ -5,7 +5,9 @@ namespace Nopen.Compiler.Syntax;
 internal static partial class Unicode15
 {
     internal const string Version = "15.0.0";
-    private static readonly bool SupportsNfc = "I\u0307".Normalize(NormalizationForm.FormC) == "İ";
+    private static readonly bool SupportsNfc =
+        "I\u0307".Normalize(NormalizationForm.FormC) == "İ" &&
+        "x\u0301\U00010EFD".Normalize(NormalizationForm.FormC) == "x\U00010EFD\u0301";
 
     internal static bool IsLetter(Rune rune) =>
         rune.IsAscii ? (rune.Value | 32) is >= 'a' and <= 'z' : Find(Letters, 2, rune.Value) >= 0;
@@ -35,7 +37,7 @@ internal static partial class Unicode15
         }
 
         if (!SupportsNfc)
-            throw new PlatformNotSupportedException("Nopen requires Unicode NFC normalization.");
+            throw new PlatformNotSupportedException("Nopen requires platform NFC support for the Unicode 15.0 name repertoire.");
 
         var normalized = text.Normalize(NormalizationForm.FormC);
         var canonical = new StringBuilder(normalized.Length);

@@ -1,0 +1,80 @@
+NS-006-A-R1 local verification
+10.0.100
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Nopen.Compiler -> /workspace/ns006-a/Compiler/bin/Release/net10.0/Nopen.Compiler.dll
+  Nopen.Lexer.Tests -> /workspace/ns006-a/Tests/Lexer/bin/Release/net10.0/Nopen.Lexer.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.88
+PASS literal types and distinct payloads
+PASS raw UTF-8, NFC, Turkish case and Unicode 15 repertoire
+PASS canonicalization is culture-independent
+PASS Macro Name lexeme and malformed boundaries
+PASS dot, decimal, ordinal and qualified-name boundaries
+PASS apostrophe and explicit-call spellings remain lexical
+PASS Unicode versus ASCII subscripts and unsigned magnitude
+PASS list, block and grouping delimiters; legacy semicolon rejected
+PASS strict UTF-8 and original byte failure
+PASS BOM, CRLF, supplementary scalars and lazy source map
+PASS distinct operator spans and EOF replay
+PASS NUL is length-aware in literals and diagnosed outside
+PASS EOF and malformed quotes, escapes and Byte syntax
+PASS deterministic seeded malformed and lexical corpus
+PASS long names, literals and ambiguous surface are scanned without enumeration
+PASS R1 Byte and adjacent standalone suffix boundaries
+PASS R1 BOM restrictions and literal preservation
+PASS R1 Unicode 15 NFC conformance and Macro Name separators
+PASS R1 strict UTF-8 malformed sequence widths and positions
+PASS R1 exact BOM and supplementary source map boundaries
+PASS R1 quoted escapers and nested subscript/explicit-call surfaces
+Lexer: 21 PASS, 0 FAIL
+Lexer scan-only median of 9: 780000 bytes, 170000 tokens, 62.63 ms, 12.45 MB/s, 2714454 tokens/s, 61.65 B/token
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Nopen.Compiler -> /workspace/ns006-a/Compiler/bin/Release/net10.0/Nopen.Compiler.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.33
+Compiler smoke: PASS
+C11 equivalent Runtime smoke PASS. CMake/CTest wrapper BLOCKED (cmake unavailable).
+scan ascii      1048576 B   222048 tokens median    76.94 ms     9375472 managed B peak-RSS 51769344 B
+scan ascii      2097152 B   444096 tokens median    54.37 ms    18750832 managed B peak-RSS 65748992 B
+scan ascii      4194304 B   888192 tokens median    75.59 ms    37501552 managed B peak-RSS 93102080 B
+scan ascii      8388608 B  1776402 tokens median   140.18 ms    75003752 managed B peak-RSS 147636224 B
+scan unicode    1048576 B   168728 tokens median   111.78 ms    19765392 managed B peak-RSS 63135744 B
+scan unicode    2097152 B   337470 tokens median    64.52 ms    25647832 managed B peak-RSS 78876672 B
+scan unicode    4194304 B   674940 tokens median    99.31 ms    51295552 managed B peak-RSS 112934912 B
+scan unicode    8388608 B  1349880 tokens median   194.81 ms   102590992 managed B peak-RSS 176885760 B
+scan malformed  1048576 B   168728 tokens median    91.86 ms    19765928 managed B peak-RSS 62611456 B
+scan malformed  2097152 B   337470 tokens median    73.69 ms    25648368 managed B peak-RSS 79077376 B
+scan malformed  4194304 B   674940 tokens median    99.47 ms    51296088 managed B peak-RSS 111935488 B
+scan malformed  8388608 B  1349880 tokens median   222.70 ms   102591528 managed B peak-RSS 177397760 B
+full ascii      1048576 B   222048 tokens median    99.74 ms    60286960 managed B peak-RSS 100151296 B
+full ascii      2097152 B   444096 tokens median   113.52 ms   120573576 managed B peak-RSS 161755136 B
+full ascii      4194304 B   888192 tokens median   161.54 ms   241146784 managed B peak-RSS 308166656 B
+full ascii      8388608 B  1776402 tokens median   424.15 ms   482295088 managed B peak-RSS 530956288 B
+full unicode    1048576 B   168728 tokens median   145.07 ms    65429216 managed B peak-RSS 105918464 B
+full unicode    2097152 B   337470 tokens median   186.50 ms   120067992 managed B peak-RSS 165163008 B
+full unicode    4194304 B   674940 tokens median   245.91 ms   240135616 managed B peak-RSS 295219200 B
+full unicode    8388608 B  1349880 tokens median   510.59 ms   480270840 managed B peak-RSS 549158912 B
+full malformed  1048576 B       -1 tokens median   191.49 ms    49240856 managed B peak-RSS 92495872 B
+full malformed  2097152 B       -1 tokens median   234.72 ms    98476072 managed B peak-RSS 133521408 B
+full malformed  4194304 B       -1 tokens median   258.72 ms   196939872 managed B peak-RSS 218263552 B
+full malformed  8388608 B       -1 tokens median   554.21 ms   393878936 managed B peak-RSS 388673536 B
+map  line       1048576 B 128 seeded queries   147.67 ms (line table ready)
+map  line       2097152 B 128 seeded queries   288.23 ms (line table ready)
+map  line       4194304 B 128 seeded queries   547.80 ms (line table ready)
+map  line       8388608 B 128 seeded queries  1016.91 ms (line table ready)
+All commands above exited 0. Peak RSS is per isolated benchmark process and includes process overhead.
+
+Environment: Debian GNU/Linux 13 (trixie), x86_64
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+libicu76:amd64	76.1-4
+Benchmark commands: dotnet Tests/Lexer/bin/Release/net10.0/Nopen.Lexer.Tests.dll --scale <scan|full|map> <ascii|unicode|malformed|line> <1|2|4|8>

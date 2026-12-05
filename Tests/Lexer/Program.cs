@@ -27,6 +27,9 @@ static void Diagnostic(string error, int offset, Action read, int? width = null)
     throw new InvalidOperationException($"Missing {error}.");
 }
 
+if (args.Length > 0 && args[0] == "--scale")
+    return ScaleBenchmark.Run(args);
+
 var tests = new (string Name, Action Run)[]
 {
     ("literal types and distinct payloads", () =>
@@ -229,6 +232,118 @@ var tests = new (string Name, Action Run)[]
         Eq(131072, r.Tokens[2].Span.ByteLength);
         var repeated = Lex(string.Concat(Enumerable.Repeat("Ekrandaki Panelin Fmek. ", 20000)));
         Eq(80001, repeated.Tokens.Length);
+    }),
+    ("R1 Byte and adjacent standalone suffix boundaries", () =>
+    {
+        foreach (var suffix in new[] { "a", "A", "e", "E" })
+        foreach (var number in new[] { "0x14", "0xFF", "0xAa" })
+        {
+            var r = Lex(number + suffix);
+            Kinds(r, TokenKind.ByteLiteral, TokenKind.Identifier);
+            Eq(number, Raw(r, 0));
+            Eq(suffix, Raw(r, 1));
+            Eq(suffix.ToLowerInvariant(), r.Tokens[1].CanonicalName);
+            Eq(new SourcePosition(4, 1, 5), r.Tokens[1].Span.Start);
+            Eq(new SourcePosition(5, 1, 6), r.Tokens[1].Span.End);
+        }
+        Kinds(Lex("0x14a. 0x14e, 0x14 a 0xAAg 0x14a tut."),
+            TokenKind.ByteLiteral, TokenKind.Identifier, TokenKind.Dot,
+            TokenKind.ByteLiteral, TokenKind.Identifier, TokenKind.Comma,
+            TokenKind.ByteLiteral, TokenKind.Identifier,
+            TokenKind.ByteLiteral, TokenKind.Identifier,
+            TokenKind.ByteLiteral, TokenKind.Identifier, TokenKind.Keyword, TokenKind.Dot);
+        var separated = Lex("0x14\t a");
+        Eq(new SourcePosition(6, 1, 7), separated.Tokens[1].Span.Start);
+        foreach (var invalid in new[] { "0xAA3", "0x14abc", "0x14ex", "0x14á", "0x14A9", "0x14e𐐀", "0x0", "0x" })
+            Diagnostic("E_LITERAL", 0, () => Lex(invalid));
+    }),
+    ("R1 BOM restrictions and literal preservation", () =>
+    {
+        Diagnostic("E_TAG", 2, () => Lex("//\uFEFF\n"), 3);
+        Diagnostic("E_TAG", 1, () => Lex("A\uFEFF."), 3);
+        Diagnostic("E_TAG", 3, () => Lex("\uFEFF\uFEFF"), 3);
+        var quoted = Lex("\"\uFEFF\" '\uFEFF'");
+        Eq("\uFEFF", quoted.Tokens[0].Literal!.Value.DecodedText);
+        Eq("\uFEFF", quoted.Tokens[1].Literal!.Value.DecodedText);
+        Eq(new SourceSpan(new(0, 1, 1), new(5, 1, 4)), quoted.Tokens[0].Span);
+    }),
+    ("R1 Unicode 15 NFC conformance and Macro Name separators", () =>
+    {
+        var r = Lex("x́\U00010EFD x\U00010EFD́ |x́\U00010EFD\t B|");
+        Kinds(r, TokenKind.Identifier, TokenKind.Identifier, TokenKind.MacroName);
+        Eq("x\U00010EFD́", r.Tokens[0].CanonicalName);
+        Eq(r.Tokens[0].CanonicalName, r.Tokens[1].CanonicalName);
+        Eq("x\U00010EFD́ b", r.Tokens[2].CanonicalName);
+        Eq("x́\U00010EFD", Raw(r, 0));
+        Eq(new SourceSpan(new(0, 1, 1), new(7, 1, 4)), r.Tokens[0].Span);
+        var macro = Lex("|A\t B|");
+        Eq("a b", macro.Tokens[0].CanonicalName);
+        foreach (var invalid in new[] { "|A  |", "|A₁|", "|A\u00A0B|" })
+            Diagnostic("E_TAG", 0, () => Lex(invalid));
+    }),
+    ("R1 strict UTF-8 malformed sequence widths and positions", () =>
+    {
+        static void Invalid(byte[] raw, SourcePosition start, int width)
+        {
+            try { SourceText.FromUtf8(raw); }
+            catch (SourceException e)
+            {
+                Eq("E_UTF8", e.Diagnostic.Code);
+                Eq(start, e.Diagnostic.Span.Start);
+                Eq(width, e.Diagnostic.Span.ByteLength);
+                return;
+            }
+            throw new InvalidOperationException("Expected invalid UTF-8.");
+        }
+        Invalid([0xef, 0xbb, 0xbf, 0xf0, 0x90, 0x90, 0x80, 0x0d, 0x0a, 0xe2, 0x82], new(9, 2, 1), 2);
+        Invalid([0x41, 0x0d, 0x0a, 0xf4, 0x90, 0x80, 0x80], new(3, 2, 1), 1);
+        Invalid([0xf0, 0x90, 0x41, 0x80], new(0, 1, 1), 2);
+        Invalid([0x80], new(0, 1, 1), 1);
+        Invalid([0xed, 0xa0, 0x80], new(0, 1, 1), 1);
+    }),
+    ("R1 exact BOM and supplementary source map boundaries", () =>
+    {
+        var r = Lex("\uFEFF𐐀\r\n'🌱' A₁₉.");
+        Kinds(r, TokenKind.Identifier, TokenKind.CharacterLiteral, TokenKind.Identifier,
+            TokenKind.SubscriptDigits, TokenKind.Dot);
+        SourceSpan[] expected =
+        [
+            new(new(3, 1, 1), new(7, 1, 2)),
+            new(new(9, 2, 1), new(15, 2, 4)),
+            new(new(16, 2, 5), new(17, 2, 6)),
+            new(new(17, 2, 6), new(23, 2, 8)),
+            new(new(23, 2, 8), new(24, 2, 9)),
+            new(new(24, 2, 9), new(24, 2, 9)),
+        ];
+        Eq(true, r.Tokens.Select(t => t.Span).SequenceEqual(expected));
+        Eq(new SourcePosition(0, 1, 1), r.Source.GetPosition(0));
+        Eq(new SourcePosition(3, 1, 1), r.Source.GetPosition(3));
+        Eq(new SourcePosition(8, 1, 2), r.Source.GetPosition(8));
+        Eq(new SourcePosition(9, 2, 1), r.Source.GetPosition(9));
+        foreach (var invalid in new[] { 1, 2, 4, 5, 6 })
+        {
+            try { r.Source.GetPosition(invalid); }
+            catch (ArgumentException) { continue; }
+            throw new InvalidOperationException($"Interior byte {invalid} accepted.");
+        }
+    }),
+    ("R1 quoted escapers and nested subscript/explicit-call surfaces", () =>
+    {
+        var quoted = Lex("'\\n' '\\'' '🌱' \"\0\" '\0'");
+        Eq("\n", quoted.Tokens[0].Literal!.Value.DecodedText);
+        Eq("'", quoted.Tokens[1].Literal!.Value.DecodedText);
+        Eq("🌱", quoted.Tokens[2].Literal!.Value.DecodedText);
+        Eq("\0", quoted.Tokens[3].Literal!.Value.DecodedText);
+        Eq("\0", quoted.Tokens[4].Literal!.Value.DecodedText);
+        Diagnostic("E_LITERAL", 0, () => Lex("'é'"), 5);
+        Diagnostic("E_LITERAL", 2, () => Lex("\"a\\"), 1);
+        var indices = Lex("A_i+1_ A_B_1__ A_2__3_ A₂₀");
+        Eq("A _ i + 1 _ A _ B _ 1 _ _ A _ 2 _ _ 3 _ A ₂₀",
+            string.Join(' ', indices.Tokens.Take(indices.Tokens.Length - 1).Select(t => indices.Source.GetText(t.Span))));
+        var explicitCalls = Lex("F'mek F’mak Fmek 'A'");
+        Kinds(explicitCalls, TokenKind.Identifier, TokenKind.Apostrophe, TokenKind.Identifier,
+            TokenKind.Identifier, TokenKind.Apostrophe, TokenKind.Identifier, TokenKind.Identifier,
+            TokenKind.CharacterLiteral);
     }),
 };
 

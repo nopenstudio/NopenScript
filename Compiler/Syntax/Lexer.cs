@@ -151,12 +151,12 @@ public sealed class Lexer
                     throw Error("E_LITERAL", "A Byte literal requires two ASCII hexadecimal digits.", start);
                 Advance();
             }
-            if (HexDigit(Peek()))
+            if (HexDigit(Peek()) && !IsStandaloneByteSuffixCandidate())
             {
                 do Advance(); while (HexDigit(Peek()));
                 throw Error("E_LITERAL", "A Byte literal has exactly two hexadecimal digits.", start);
             }
-            // Leave a following name segment to the parser, as for a decimal/integer literal.
+            // A standalone a/e remains an adjacent name token. Roles are for the parser.
             return Literal(TokenKind.ByteLiteral, LiteralKind.Byte, start);
         }
 
@@ -169,6 +169,15 @@ public sealed class Lexer
         }
 
         return Literal(TokenKind.IntegerLiteral, LiteralKind.Integer, start);
+    }
+
+    private bool IsStandaloneByteSuffixCandidate()
+    {
+        if ((Peek() | 32) is not ('a' or 'e'))
+            return false;
+        var afterSuffix = cursor + 1;
+        return afterSuffix == text.Length ||
+            !Unicode15.IsContinuation(Rune.GetRuneAt(text, afterSuffix));
     }
 
     private SyntaxToken ReadQuoted(SourcePosition start, char quote)
@@ -238,11 +247,14 @@ public sealed class Lexer
             {
                 do
                 {
-                    if (Peek() == '\0')
+                    if (Peek() is '\0' or '\uFEFF')
                     {
                         var start = Position;
+                        var message = Peek() == '\0'
+                            ? "NUL is only permitted inside a literal."
+                            : "BOM is only permitted at the start of the source or inside a literal.";
                         Advance();
-                        throw Error("E_TAG", "NUL is only permitted inside a literal.", start);
+                        throw Error("E_TAG", message, start);
                     }
                     Advance();
                 }
