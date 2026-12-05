@@ -38,7 +38,7 @@ command: invoke "DOT" | "BARE" "DOT" | pipeline "DOT"
 pipeline: expression "RIGHT" "VERB" | "VERB" "LEFT" expression
 invoke: inner | external | combined | grouped | indexed
 inner: "ENTER"* "INNER" ("TRANSFER" | operand)? "VERB"
-external: "ENTER"* ("TRANSFER" | "CONFIGURE") arguments? "VERB"
+external: ("ENTER"* ("TRANSFER" | "CONFIGURE") | param_access) arguments? "VERB"
 combined: "NAME" "WITH" operand "VERB"
 grouped: postfix role "VERB"
 indexed: "ENTER"* "NAME" selector+ role "VERB"
