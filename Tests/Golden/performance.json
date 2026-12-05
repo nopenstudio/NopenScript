@@ -1,0 +1,191 @@
+{
+  "mandate": 28,
+  "status": "pending",
+  "release": {
+    "seed": 1701,
+    "warmupRuns": 5,
+    "measuredRuns": 20,
+    "record": [
+      "commit",
+      "toolchain",
+      "os",
+      "cpu",
+      "ram",
+      "clock policy",
+      "raw samples",
+      "correctness digest"
+    ],
+    "separate": [
+      "cold process",
+      "warm execution",
+      "instrumented profiling"
+    ]
+  },
+  "workloads": [
+    {
+      "id": "load",
+      "gate": "NS-010",
+      "parameters": {
+        "instructions": [
+          100,
+          100000
+        ],
+        "modules": [
+          1,
+          16
+        ]
+      },
+      "metrics": [
+        "startup_ns",
+        "load_ns",
+        "verify_ns",
+        "bytes",
+        "peak_rss"
+      ]
+    },
+    {
+      "id": "dispatch",
+      "gate": "NS-010",
+      "parameters": {
+        "iterations": [
+          1000,
+          1000000
+        ],
+        "mix": [
+          "arithmetic",
+          "branch",
+          "call",
+          "nested scope",
+          "grant",
+          "handle lookup"
+        ]
+      },
+      "metrics": [
+        "instructions_per_s",
+        "allocations_per_op",
+        "bytes_per_op",
+        "peak_rss"
+      ]
+    },
+    {
+      "id": "vectors",
+      "gate": "NS-008",
+      "parameters": {
+        "length": [
+          8,
+          1024,
+          100000
+        ],
+        "operations": [
+          "read",
+          "snapshot",
+          "append",
+          "replace",
+          "concat"
+        ]
+      },
+      "metrics": [
+        "ns_per_op",
+        "allocations_per_op",
+        "bytes_per_op",
+        "peak_rss"
+      ]
+    },
+    {
+      "id": "bridge",
+      "gate": "NS-011",
+      "parameters": {
+        "callbacks": [
+          1000,
+          1000000
+        ],
+        "modes": [
+          "empty",
+          "text",
+          "row"
+        ]
+      },
+      "metrics": [
+        "ns_per_callback",
+        "allocations_per_op",
+        "peak_rss"
+      ]
+    },
+    {
+      "id": "gc",
+      "gate": "NS-008/NS-010",
+      "parameters": {
+        "live": [
+          1000,
+          100000
+        ],
+        "rounds": [
+          20,
+          10000
+        ],
+        "topology": [
+          "list",
+          "alias",
+          "cycle"
+        ]
+      },
+      "metrics": [
+        "objects_traced_per_s",
+        "pause_p50",
+        "pause_p95",
+        "pause_p99",
+        "max_pause",
+        "peak_rss",
+        "retained_bytes"
+      ]
+    },
+    {
+      "id": "emit",
+      "gate": "NS-009",
+      "parameters": {
+        "canonicalInstructions": [
+          100,
+          100000
+        ],
+        "mapRecords": "one per instruction"
+      },
+      "metrics": [
+        "lower_ns",
+        "emit_ns",
+        "wire_bytes",
+        "peak_rss",
+        "allocations"
+      ]
+    }
+  ],
+  "comparison": {
+    "gate": "NS-015",
+    "baselines": [
+      "historical Nopen when equivalent",
+      "pinned Lua",
+      "pinned Python"
+    ],
+    "rule": "Equivalent input, results and algorithm. Separate compile/startup and native/interpreted execution."
+  },
+  "futureEngine": {
+    "buildAuthorized": false,
+    "workloads": [
+      "crowd battle",
+      "terrain streaming",
+      "asset load",
+      "draw submission",
+      "UI",
+      "script/native"
+    ],
+    "metrics": [
+      "CPU/GPU frame percentiles",
+      "worst frame",
+      "FPS and 1% low",
+      "RAM/VRAM",
+      "draw calls",
+      "stalls",
+      "load time",
+      "stability"
+    ]
+  }
+}
