@@ -24,13 +24,13 @@ internal static class ParserChecks
         Check("inner surface retains five roles and comma", () =>
         {
             var source = Parse("Ekrandaki Oda'dan Konsol'a Panelin, 20yi yazdır.");
-            Require(Value(source) is InvocationSyntax { Parts.Length: 3, Commas.Length: 1 } call &&
-                call.Parts[0] is NameSyntax names &&
-                names.Candidates.Any(c => c.Role == SuffixRole.Enter) &&
-                names.Candidates.Any(c => c.Role == SuffixRole.Inner && c.Apostrophe is not null) &&
-                names.Candidates.Any(c => c.Role == SuffixRole.Transfer) &&
-                names.Candidates.Any(c => c.Role == SuffixRole.Read) &&
-                call.Parts[1] is RoleSyntax { Role: SuffixRole.Configure });
+            Require(Calls(source).Any(call => call is { Parts.Length: 5, Commas.Length: 1 } &&
+                call.Parts[0] is NameSyntax owner &&
+                owner.Candidates.Any(c => c.Role == SuffixRole.Enter) &&
+                owner.Candidates.Any(c => c.Role == SuffixRole.Inner && c.Apostrophe is not null) &&
+                call.Destination?.Candidates.Any(c => c.Role == SuffixRole.Transfer) == true &&
+                call.Parts[2] is NameSyntax operand && operand.Candidates.Any(c => c.Role == SuffixRole.Read) &&
+                call.Parts[3] is RoleSyntax { Role: SuffixRole.Configure }));
         });
         Check("raw suffix coordinates and unresolved name", () =>
         {
@@ -98,8 +98,6 @@ internal static class ParserChecks
             {
                 ("Konsol'a X_1_ ekle.", "Konsol'a", "X_1_"),
                 ("Konsol'a X₁ ekle.", "Konsol'a", "X₁"),
-                ("Ekran'dan Konsol'a X_1_ yazdır.", "Ekran'dan Konsol'a", "X_1_"),
-                ("Ekran'dan Konsol'a X₁yi yazdır.", "Ekran'dan Konsol'a", "X₁"),
                 ("Konsol'a Uzun Ad_1_yı ekle.", "Konsol'a", "Uzun Ad_1_")
             })
             {
@@ -114,6 +112,71 @@ internal static class ParserChecks
                 { Parts: [NameSyntax, RoleSyntax { Value: SelectorSyntax }, QualifiedNameSyntax] });
             Require(Value(Parse("Konsola X_1_ ekle.")) is InvocationSyntax
                 { Parts: [NameSyntax, SelectorSyntax, NameSyntax] });
+        });
+        Check("balanced nested block dots and exact selector boundaries", () =>
+        {
+            var tree = Parse("A_B_({1 tut.})__.");
+            Require(Value(tree) is SelectorSyntax
+                { Coordinates: [SelectorSyntax { Coordinates: [GroupSyntax { Value: BlockSyntax block } group] } inner] } &&
+                tree.Source.GetText(inner.Span) == "B_({1 tut.})_" &&
+                group.Span.Start.ByteOffset == 4 && group.Span.End.ByteOffset == 14 &&
+                block.Statements is [EmitSyntax] && tree.Source.GetText(block.Span) == "{1 tut.}");
+            Error("A_B_({1 tut.})_.", "E_PARSE", 0, 4);
+            var other = Parse("A_B_({1 tut. {2 tut.}})__.");
+            Require(Value(other) is SelectorSyntax { Coordinates: [SelectorSyntax] });
+        });
+        Check("inner owner and destination do not consume explicit argument slots", () =>
+        {
+            foreach (var (owner, destination, operand, extra) in new[]
+            {
+                ("Ekran'dan", "Konsola", "X_1_", ""),
+                ("Ekran'dan", "Konsola", "X₁", ""),
+                ("Ekrandan", "Konsol'a", "X_1_yı", ""),
+                ("Ekrandan", "Konsol'a", "X₁", ", 20"),
+                ("Ekran'dan", "Konsol'a", "X₁yi", ", 20"),
+                ("Ekran'dan", "Konsol'a", "X_1_", ""),
+                ("Ekran'dan", "Konsola", "X₁", ", 20"),
+            })
+            {
+                var tree = Parse($"{owner} {destination} {operand}{extra} yazdır.");
+                var call = Calls(tree).Single(candidate =>
+                    candidate.Destination is { } target && tree.Source.GetText(target.Span) == destination &&
+                    tree.Source.GetText(candidate.Parts[0].Span) == owner && candidate.Parts[2] is SelectorSyntax or RoleSyntax);
+                var argument = call.Parts[2] is RoleSyntax decorated ? decorated.Value : call.Parts[2];
+                Require(argument is SelectorSyntax selected && tree.Source.GetText(selected.Base.Span) == "X" &&
+                    selected.Base.Span.Start.ByteOffset == Encoding.UTF8.GetByteCount($"{owner} {destination} ") &&
+                    tree.Source.GetText(call.Parts[2].Span) == operand &&
+                    call.Parts[0].Span.Start.ByteOffset == 0 &&
+                    call.Parts[0].Span.End.ByteOffset == Encoding.UTF8.GetByteCount(owner) &&
+                    call.Destination!.Span.Start.ByteOffset == Encoding.UTF8.GetByteCount(owner) + 1 &&
+                    call.Destination.Span.End.ByteOffset == Encoding.UTF8.GetByteCount($"{owner} {destination}") &&
+                    tree.Source.GetText(call.Parts[^1].Span) == "yazdır" &&
+                    call.Parts[^1].Span.Start.ByteOffset == Encoding.UTF8.GetByteCount($"{owner} {destination} {operand}{extra} ") &&
+                    call.Parts.Length == (extra.Length == 0 ? 4 : 5) &&
+                    call.Commas.Length == (extra.Length == 0 ? 0 : 1));
+                if (owner == "Ekrandan")
+                    Require(Calls(tree).Any(candidate => candidate.Destination is null));
+            }
+            Require(Calls(Parse("Ekran'dan Konsol'a yazdır.")).Any(c => c.Destination is not null && c.Parts.Length == 3));
+        });
+        Check("terminal callable needs a real word boundary", () =>
+        {
+            foreach (var operand in new[] { "X'a", "X'ı", "X'ın", "X'dan", "X'daki", "X'mek" })
+                Error($"Konsol'a 1, {operand}.", "E_PARSE", 12, Encoding.UTF8.GetByteCount(operand));
+            Error("Konsol'a 1 X'a.", "E_PARSE", 11, 3);
+            Error("Konsol'a X'ın.", "E_PARSE", 0, 14);
+            foreach (var operand in new[] { "X", "X'a", "X'ı", "X'ın", "X'mek" })
+            {
+                var tree = Parse($"Konsol'a 1, {operand} Sys.ekle.");
+                var call = Calls(tree).Single();
+                var split = call.TerminalSplits.Single();
+                Require(tree.Source.GetText(split.Operand) == operand && split.Operand.Start.ByteOffset == 12 &&
+                    tree.Source.GetText(split.Callable) == "Sys.ekle");
+            }
+            var multiword = Parse("Konsol'a 1, Uzun Ad Veri Oku.");
+            Require(Calls(multiword).Single().TerminalSplits.Any(split =>
+                multiword.Source.GetText(split.Operand) == "Uzun Ad" &&
+                multiword.Source.GetText(split.Callable) == "Veri Oku"));
         });
         Check("role placement and complete call structure", () =>
         {
@@ -165,6 +228,14 @@ internal static class ParserChecks
     private static ProgramSyntax Parse(string value) => Parser.Parse(Text(value));
     private static SyntaxNode Value(ProgramSyntax program, int i = 0) =>
         ((ExpressionStatementSyntax)program.Statements[i]).Value;
+
+    private static IEnumerable<InvocationSyntax> Calls(ProgramSyntax program)
+    {
+        var statements = program.Statements[0] is SyntaxAlternatives alternatives
+            ? alternatives.Options : [program.Statements[0]];
+        return statements.OfType<ExpressionStatementSyntax>()
+            .Select(statement => statement.Value).OfType<InvocationSyntax>();
+    }
 
     private static void Error(string value, string code, int offset, int width, int depth = Parser.DefaultMaxDepth)
     {

@@ -51,7 +51,13 @@ public sealed record RoleSyntax(SyntaxNode Value, SyntaxToken Suffix, SuffixRole
 /// operand boundaries. Selection of names, callable, imposition of roles, and arity belong to binding.
 /// </summary>
 public sealed record InvocationSyntax(
-    ImmutableArray<SyntaxNode> Parts, ImmutableArray<SyntaxToken> Commas, SourceSpan Extent) : SyntaxNode(Extent);
+    ImmutableArray<SyntaxNode> Parts, ImmutableArray<SyntaxToken> Commas, SourceSpan Extent) : SyntaxNode(Extent)
+{
+    public NameSyntax? Destination { get; init; }
+    public ImmutableArray<OperandCallableSplit> TerminalSplits { get; init; } = [];
+}
+
+public readonly record struct OperandCallableSplit(SourceSpan Operand, SourceSpan Callable);
 
 public sealed record PipelineSyntax(
     SyntaxNode Argument, SyntaxToken Direction, SyntaxNode Target, SourceSpan Extent) : SyntaxNode(Extent);

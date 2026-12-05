@@ -103,15 +103,30 @@ public sealed class Parser
         var wordEnds = new int[tokens.Length];
         wordEnds[^1] = tokens.Length - 1;
         var count = 0;
+        var delimiters = new Stack<(TokenKind Open, int Outside)>();
         for (var i = tokens.Length - 2; i >= 0; i--)
         {
             var token = tokens[i];
             var next = tokens[i + 1];
             wordEnds[i] = token.Kind == TokenKind.Identifier ? wordEnds[i + 1] : i;
-            // A dot followed by Parametre can be an ordinal. A glued name can be qualified.
-            if (token.Kind == TokenKind.Dot &&
-                !(next.Kind == TokenKind.Identifier && (Adjacent(token, next) || IsParameterWord(next))))
-                count = 0;
+            // A statement terminator can only cut off suffix viability in its own
+            // balanced region. Retain the suffix outside the group/block.
+            switch (token.Kind)
+            {
+                case TokenKind.RightParen: delimiters.Push((TokenKind.LeftParen, count)); break;
+                case TokenKind.RightBracket: delimiters.Push((TokenKind.LeftBracket, count)); break;
+                case TokenKind.RightBrace: delimiters.Push((TokenKind.LeftBrace, count)); break;
+                case TokenKind.LeftParen:
+                case TokenKind.LeftBracket:
+                case TokenKind.LeftBrace:
+                    if (delimiters.TryPeek(out var frame) && frame.Open == token.Kind)
+                        delimiters.Pop();
+                    break;
+                case TokenKind.Dot when !(next.Kind == TokenKind.Identifier &&
+                    (Adjacent(token, next) || IsParameterWord(next))):
+                    count = delimiters.TryPeek(out var region) ? region.Outside : 0;
+                    break;
+            }
             counts[i] = count;
             if (token.Kind == TokenKind.Underscore)
                 count++;
@@ -396,9 +411,9 @@ public sealed class Parser
         return new UnarySyntax(op, operand, Through(op.Span, operand.Span));
     }
 
-    private SyntaxNode ParsePostfix()
+    private SyntaxNode ParsePostfix(bool splitDestination = false)
     {
-        var value = ParsePrimary();
+        var value = ParsePrimary(splitDestination);
         while (At(TokenKind.SubscriptDigits) || OpensSelector())
         {
             RequireValue(value);
@@ -444,7 +459,7 @@ public sealed class Parser
         token.Literal is not null || token.Kind is TokenKind.Identifier or TokenKind.LeftParen or TokenKind.LeftBracket ||
         Keyword(token, "bu");
 
-    private SyntaxNode ParsePrimary()
+    private SyntaxNode ParsePrimary(bool splitDestination)
     {
         if (At(TokenKind.IntegerLiteral) && Peek(1).Kind == TokenKind.Dot &&
             Adjacent(Current, Peek(1)) && Peek(2).Kind == TokenKind.Identifier &&
@@ -458,7 +473,7 @@ public sealed class Parser
         if (Current.Literal is not null)
             return new LiteralSyntax(input.Source, Take());
         if (At(TokenKind.Identifier) || (At("bu") && Peek(1).Kind == TokenKind.Apostrophe))
-            return ParseName(splitPostfix: true);
+            return ParseName(splitPostfix: true, splitDestination: splitDestination);
         if (At("bu"))
             return new SelfSyntax(Take());
         if (At(TokenKind.LeftBracket))
@@ -529,7 +544,7 @@ public sealed class Parser
     private static bool IsPostfixRole(SuffixRole? role) =>
         role is SuffixRole.Read or SuffixRole.Transfer or SuffixRole.Configure;
 
-    private NameSyntax ParseName(bool singleWord = false, bool splitPostfix = false)
+    private NameSyntax ParseName(bool singleWord = false, bool splitPostfix = false, bool splitDestination = false)
     {
         var tokens = ImmutableArray.CreateBuilder<SyntaxToken>();
         var candidates = ImmutableArray.CreateBuilder<SuffixCandidate>();
@@ -551,20 +566,34 @@ public sealed class Parser
             }
             else
                 AddWordCandidates(token, candidates);
-            if (splitPostfix && At(TokenKind.Identifier) &&
-                input.Tokens[wordRunEnd[position]].Kind is TokenKind.Underscore or TokenKind.SubscriptDigits &&
-                HasLeadingSplit(candidates, firstCandidate))
+            if (splitPostfix && !singleWord && At(TokenKind.Identifier) &&
+                HasLeadingSplit(candidates, firstCandidate, splitDestination))
                 break;
         } while (!singleWord && At(TokenKind.Identifier));
 
         return new(tokens.ToImmutable(), candidates.ToImmutable(), Through(start, tokens[^1].Span));
     }
 
-    private bool HasLeadingSplit(ImmutableArray<SuffixCandidate>.Builder candidates, int start)
+    private bool HasLeadingSplit(ImmutableArray<SuffixCandidate>.Builder candidates, int start, bool splitDestination)
     {
+        var end = wordRunEnd[position];
+        var following = input.Tokens[end];
+        var indexed = following.Kind is TokenKind.Underscore or TokenKind.SubscriptDigits;
+        var explicitDestination = following.Kind == TokenKind.Apostrophe &&
+            end + 1 < input.Tokens.Length && FindSuffix(input.Tokens[end + 1].CanonicalName) == SuffixRole.Transfer;
+        var implicitDestination = !explicitDestination && Current.CanonicalName is { Length: > 1 } word &&
+            Suffixes.Any(suffix => suffix.Role == SuffixRole.Transfer &&
+                word.Length > suffix.Text.Length && word.EndsWith(suffix.Text, StringComparison.Ordinal));
         for (var i = start; i < candidates.Count; i++)
-            if (IsLeadingRole(candidates[i].Role))
-                return candidates[i].Apostrophe is not null || Choose(true);
+        {
+            var candidate = candidates[i];
+            if (candidate.Role == SuffixRole.Inner && implicitDestination && !indexed)
+                return Choose(true);
+            if (IsLeadingRole(candidate.Role) && (indexed ||
+                (candidate.Role == SuffixRole.Inner && explicitDestination) ||
+                (candidate.Role == SuffixRole.Transfer && splitDestination)))
+                return candidate.Apostrophe is not null || Choose(true);
+        }
         return false;
     }
 
@@ -683,15 +712,74 @@ public sealed class Parser
     private static bool IsCombined(WithSyntax group) =>
         group.Operands is [NameSyntax, var argument] && IsPostfix(argument);
 
+    private static bool IsCallableName(SyntaxNode syntax) => syntax switch
+    {
+        NameSyntax name => name.Tokens.All(token => token.Kind == TokenKind.Identifier),
+        QualifiedNameSyntax qualified => qualified.Segments.All(IsCallableName),
+        _ => false
+    };
+
+    private static ImmutableArray<OperandCallableSplit> TerminalSplits(SyntaxNode terminal)
+    {
+        var name = terminal switch
+        {
+            NameSyntax bare => bare,
+            QualifiedNameSyntax qualified when qualified.Segments.Skip(1).All(IsCallableName) =>
+                qualified.Segments[0],
+            _ => null
+        };
+        if (name is null)
+            return [];
+
+        // A glued apostrophe and its suffix form one word unit. Only a complete
+        // postfix operand before a plain callable word boundary is a split.
+        var lastNonCallable = -1;
+        for (var i = 0; i < name.Tokens.Length; i++)
+            if (name.Tokens[i].Kind != TokenKind.Identifier)
+                lastNonCallable = i;
+        var splits = ImmutableArray.CreateBuilder<OperandCallableSplit>();
+        for (var i = 0; i < name.Tokens.Length;)
+        {
+            var end = name.Tokens[i++].Span.End;
+            SuffixRole? role = null;
+            if (i < name.Tokens.Length && name.Tokens[i].Kind == TokenKind.Apostrophe)
+            {
+                role = FindSuffix(name.Tokens[i + 1].CanonicalName);
+                end = name.Tokens[i + 1].Span.End;
+                i += 2;
+            }
+
+            if (i < name.Tokens.Length && i > lastNonCallable &&
+                (role is null || IsPostfixRole(role) || role == SuffixRole.Explicit))
+                splits.Add(new(new(name.Span.Start, end), new(name.Tokens[i].Span.Start, terminal.Span.End)));
+
+            // An explicit terminal role completes this operand. Enter can
+            // continue the operand through another child path segment.
+            if (role is not (null or SuffixRole.Enter))
+                break;
+        }
+        return splits.ToImmutable();
+    }
+
     private SyntaxNode ParseInvocationTail(SyntaxNode first)
     {
         if (!At(TokenKind.Comma) && !StartsPrimary(Current))
         {
-            if (first is NameSyntax words && words.Candidates.Any(candidate =>
-                candidate.Suffix.End.ByteOffset < words.Span.End.ByteOffset &&
-                candidate.Role is SuffixRole.Inner or SuffixRole.Transfer or SuffixRole.Configure) &&
+            if (first is not NameSyntax words)
+                return first;
+            var explicitTerminal = words.Candidates.Any(candidate =>
+                candidate.Apostrophe is not null && candidate.Suffix.End == words.Span.End);
+            if (explicitTerminal && words.Candidates.Any(candidate => candidate.Apostrophe is not null &&
+                candidate.Suffix.End.ByteOffset < words.Span.End.ByteOffset && IsLeadingRole(candidate.Role)))
+                throw Error("Expected a callable after the operand.", words.Span);
+            if (!explicitTerminal && words.Candidates.Any(candidate =>
+                candidate.Suffix.End.ByteOffset < words.Span.End.ByteOffset && IsLeadingRole(candidate.Role)) &&
                 ParseQualifiedTail(words) is QualifiedNameSyntax qualified)
+            {
+                if (!qualified.Segments.Skip(1).All(IsCallableName))
+                    throw Error("Expected a qualified callable name.", qualified.Span);
                 return new InvocationSyntax([qualified], [], qualified.Span);
+            }
             return first;
         }
 
@@ -711,38 +799,55 @@ public sealed class Parser
         var commas = ImmutableArray.CreateBuilder<SyntaxToken>();
         parts.Add(first);
         var singleOperandCall = first is RoleSyntax or WithSyntax;
-        var afterInlineOperand = commaAfterInlineOperand;
+        var innerOwner = first is NameSyntax owner && EndsWithRole(owner, role => role == SuffixRole.Inner);
+        var hasExplicitOperand = commaAfterInlineOperand;
+        NameSyntax? destination = null;
         var lastSeparated = false;
         while (At(TokenKind.Comma) || StartsPrimary(Current))
         {
             var separated = At(TokenKind.Comma);
             if (separated)
             {
+                if (!hasExplicitOperand)
+                    throw Error("A comma must separate explicit call arguments.");
                 commas.Add(Take());
                 if (!StartsPrimary(Current))
                     throw Error("Expected an argument after comma.");
             }
-            else if (!At(TokenKind.Identifier) && (parts.Count != 1 || !CanPrecedeFirstArgument(first)))
+            else if (!At(TokenKind.Identifier) && (hasExplicitOperand || !CanPrecedeFirstArgument(first)))
                 throw Error("Expected a comma or callable name.");
 
-            var part = ParseRole(ParsePostfix());
+            var part = ParseRole(ParsePostfix(splitDestination: !separated && innerOwner && parts.Count == 1));
             if (part is NameSyntax name)
                 part = ParseQualifiedTail(name);
             if (singleOperandCall && (parts.Count > 1 || separated ||
                 part is not (NameSyntax or QualifiedNameSyntax)))
                 throw Error("This call form requires one operand followed by a callable.", part.Span);
-            if (!separated && (afterInlineOperand || parts.Count > 1) &&
-                part is not (NameSyntax or QualifiedNameSyntax))
+            if (!separated && hasExplicitOperand && part is not (NameSyntax or QualifiedNameSyntax))
                 throw Error("Expected comma before the next operand.", part.Span);
+            if (!separated && innerOwner && parts.Count == 1 &&
+                part is NameSyntax possibleDestination &&
+                EndsWithRole(possibleDestination, role => role == SuffixRole.Transfer) &&
+                (At(TokenKind.Comma) || StartsPrimary(Current)) && Choose(true))
+            {
+                destination = possibleDestination;
+            }
+            else
+                hasExplicitOperand = true;
             parts.Add(part);
             lastSeparated = separated;
         }
 
-        if (lastSeparated && parts[^1] is NameSyntax finalName &&
-            finalName.Tokens.Count(token => token.Kind == TokenKind.Identifier) < 2)
-            throw Error("Expected a callable after the argument.", finalName.Span);
-        if (parts[^1] is not (NameSyntax or QualifiedNameSyntax))
+        var terminal = parts[^1];
+        if (terminal is not (NameSyntax or QualifiedNameSyntax))
             throw Error("Expected a callable name.");
-        return new InvocationSyntax(parts.ToImmutable(), commas.ToImmutable(), Through(first.Span, parts[^1].Span));
+        var splits = lastSeparated ? TerminalSplits(terminal) : [];
+        if ((lastSeparated && splits.IsEmpty) || (!lastSeparated && !IsCallableName(terminal)))
+            throw Error("Expected a callable name after the operand.", terminal.Span);
+        return new InvocationSyntax(parts.ToImmutable(), commas.ToImmutable(), Through(first.Span, terminal.Span))
+        {
+            Destination = destination,
+            TerminalSplits = splits
+        };
     }
 }

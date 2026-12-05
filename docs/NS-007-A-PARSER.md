@@ -96,3 +96,33 @@ Lexer reports the unterminated literal. R1 corrects that record's stage
 and span while preserving its ID, original bytes, pending status and legacy
 migration link. PAR.OLD-BLOCK-BALANCED supplies an independent parser
 negative. The corpus has 231 records and retains every prior ID.
+
+### R2 targeted follow-up
+
+The reverse token index tracks balanced parentheses, brackets and braces.
+A dot inside a region may end a local statement. Its viability cutoff retains
+the suffix outside that region, so it cannot hide the selector delimiters
+following a grouped block. Token indexing remains one reverse pass with the
+same candidate, token-work and parser depth budgets.
+
+An inner-call candidate can carry a destination before explicit operands.
+A destination keeps its own name node and source span. It does not consume
+the first explicit operand slot. The candidate search retains alternatives
+where a suffix can also be part of a multiword name or a transfer operand.
+When the final name surface contains both an operand and a callable,
+`TerminalSplits` records every legal word boundary. Apostrophe and attached
+suffix tokens stay in the same word unit. Qualified callable tails preserve
+their original spans.
+
+| R1 counterexample reproduced against the production parser | R2 check |
+| --- | --- |
+| `A_B_({1 tut.})__.` rejected by selector viability pruning | Nested selector retains the complete group/block and original spans |
+| `Ekran'dan Konsola X_1_ yazdır.` only retained selector base `Konsola X` | Inner candidate preserves separate owner, destination, selector base and callable. Unicode and mixed spelling controls also pass. |
+| `Konsol'a 1, X'a.` accepted without a callable | Parser E_PARSE on the role-bearing operand. Valid comma, role and multiword/qualified tail controls pass. |
+
+For the R2 run, use the Release build, compiler smoke and `--self-test`
+commands above, then run `node Tests/Golden/run.mjs run Tests/Golden/parser.config.json`.
+That config executes all 15 production parser cases and reports 216 pending
+unconfigured cases. The corrected Lexer case retains its R1 1/1 evidence.
+The R2 flow does not require rebuilding or running the Lexer adapter. The
+P1 projection contract remains unchanged.
