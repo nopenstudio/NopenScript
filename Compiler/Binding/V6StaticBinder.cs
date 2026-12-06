@@ -468,13 +468,13 @@ internal static partial class V6StaticBinder
                 {
                     var test = BindConstrained(children[0],scope,frame,depth,
                         value => RequireBoolean(value,children[1].Span));
-                    return Wrap(V6BoundKind.Conditional, test, BindAt(children.Length - 1));
+                    return Wrap(V6BoundKind.Conditional, test, Following(test, () => BindAt(children.Length - 1)));
                 }
                 case "repetition":
                     return Wrap(V6BoundKind.Repeat);
                 case "list_value":
                 {
-                    var elements=children.Where(c=>c.Category=="expression").Select(BindChild).ToArray();
+                    var elements = BindOrdered(children.Where(static child => child.Category == "expression"), BindChild);
                     return new V6BoundNode(V6BoundKind.List,node.Span,new(V6ValueKind.List),elements,ListCount:elements.Length)
                     { Provenance = V6CarrierProof.Aggregate(elements, node.Span, work) };
                 }

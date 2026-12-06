@@ -101,10 +101,15 @@ internal static partial class V6StaticBinder
             for (var i=1;i<parts.Length;i+=2)
             {
                 var op = parts[i];
-                var right = OperandAlternatives(parts[i+1],scope,frame,depth).ToArray();
+                var rightSyntax = parts[i+1];
+                V6BoundNode[]? pure = null;
                 var next = new List<V6BoundNode>();
                 V6BindFailure? error = null;
                 foreach (var left in preceding)
+                {
+                    var right = MayWrite(left)
+                        ? Following(left, () => OperandAlternatives(rightSyntax,scope,frame,depth).Select(Consume).ToArray())
+                        : pure ??= OperandAlternatives(rightSyntax,scope,frame,depth).ToArray();
                     foreach (var operand in right)
                     {
                         work.Charge(op.Span);
@@ -115,6 +120,7 @@ internal static partial class V6StaticBinder
                                 error=failure;
                         }
                     }
+                }
                 if (next.Count==0)
                     throw error ?? work.Error("binder","E_TYPE","No typed operand pair.",op.Span);
                 preceding=next;
@@ -427,28 +433,26 @@ internal static partial class V6StaticBinder
         private V6BoundNode SelectFamily(V6BoundNode basis, V6SyntaxCandidate selector,
             V6SyntaxCandidate[] family, Scope scope, Frame? frame, int depth)
         {
-            var coordinates = new List<V6BoundNode> { basis };
-            foreach (var child in family)
+            var axes = Following(basis, () => BindOrdered(
+                family.Where(static child => child.Category is "SUBDIGITS" or "expression"), Coordinate));
+            var coordinates = new List<V6BoundNode>(axes.Length + 1) { basis };
+            coordinates.AddRange(axes);
+
+            V6BoundNode Coordinate(V6SyntaxCandidate child)
             {
-                V6BoundNode coordinate;
-                if (child.Category == "SUBDIGITS")
+                if (child.Category != "SUBDIGITS")
+                    return BindConstrained(child,scope,frame,depth,CheckCoordinate);
+                var raw = Raw(child.Span);
+                long index = 0;
+                foreach (var digit in raw)
                 {
-                    var raw = Raw(child.Span);
-                    long index = 0;
-                    foreach (var digit in raw)
-                    {
-                        if (index > (long.MaxValue - (digit - '₀')) / 10)
-                            throw work.Error("binder", "E_INDEX", "Coordinate is outside the integer range.", child.Span);
-                        index = index * 10 + (digit - '₀');
-                    }
-                    coordinate = new(V6BoundKind.Literal, child.Span, new(V6ValueKind.Int, index), []);
+                    if (index > (long.MaxValue - (digit - '₀')) / 10)
+                        throw work.Error("binder", "E_INDEX", "Coordinate is outside the integer range.", child.Span);
+                    index = index * 10 + (digit - '₀');
                 }
-                else if (child.Category == "expression")
-                    coordinate = BindConstrained(child,scope,frame,depth,CheckCoordinate);
-                else
-                    continue;
+                var coordinate = new V6BoundNode(V6BoundKind.Literal, child.Span, new(V6ValueKind.Int, index), []);
                 CheckCoordinate(coordinate);
-                coordinates.Add(coordinate);
+                return coordinate;
             }
             work.Charge(selector.Span, coordinates.Count);
             var value = basis.Value;
@@ -458,6 +462,8 @@ internal static partial class V6StaticBinder
             {
                 work.ChargeLength(selector.Span, route.SymbolId.Length);
                 value = ReadValue(route, value.Kind, selector.Span);
+                if (axes.Any(static axis => axis.HasFlowEffects))
+                    value = new(value.Kind);
             }
             var carrier = basis.SelectedCarrier ?? basis;
             var unknownCarrier = basis.RequiresEscapeValidation;

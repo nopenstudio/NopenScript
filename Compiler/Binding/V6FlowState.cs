@@ -124,6 +124,25 @@ internal static partial class V6StaticBinder
             finally { flowState = saved; flow = version; }
         }
 
+        private V6BoundNode[] BindOrdered(IEnumerable<V6SyntaxCandidate> nodes,
+            Func<V6SyntaxCandidate,V6BoundNode> bind)
+        {
+            var saved = flowState;
+            var version = flow;
+            try
+            {
+                var result = new List<V6BoundNode>();
+                foreach (var node in nodes)
+                {
+                    var value = bind(node);
+                    result.Add(value);
+                    ApplyEffects(value, true);
+                }
+                return result.ToArray();
+            }
+            finally { flowState = saved; flow = version; }
+        }
+
         private V6CaptureEnvironment CapturesAfter(IReadOnlyList<V6BoundNode> operands)
         {
             var saved = flowState;
