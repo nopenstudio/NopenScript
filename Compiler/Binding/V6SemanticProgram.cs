@@ -11,8 +11,9 @@ public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, 
             V6ValueKind.Character or V6ValueKind.Text or V6ValueKind.Null
             ? V6CarrierSafety.KnownSafe : V6CarrierSafety.Unknown, span, route, null);
 
-    internal static V6CarrierProof ForReference(SourceSpan span, V6Route route, bool borrowed, string? frame) =>
-        new(borrowed ? V6CarrierSafety.KnownBorrowed : V6CarrierSafety.Unknown, span, route, frame);
+    internal static V6CarrierProof ForReference(SourceSpan span, V6Route route, bool borrowed, string? frame, bool exactNonBorrowed = false) =>
+        new(borrowed ? V6CarrierSafety.KnownBorrowed :
+            exactNonBorrowed ? V6CarrierSafety.KnownSafe : V6CarrierSafety.Unknown, span, route, frame);
 
     internal static V6CarrierProof ForSnapshot(V6BoundValue value, SourceSpan span, V6Route? route,
         V6BindingWork work)
@@ -39,6 +40,25 @@ public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, 
         return new(V6CarrierSafety.KnownSafe, span, route, null);
     }
 
+    internal static V6CarrierProof ForChoice(IReadOnlyList<V6BoundNode> alternatives, SourceSpan selector,
+        V6Route? locator, V6BindingWork work)
+    {
+        var unknown = new V6CarrierProof(V6CarrierSafety.Unknown, selector, locator, null);
+        if (alternatives.Count == 0)
+            return unknown;
+        work.Charge(selector, alternatives.Count);
+        var witness = alternatives[0].CarrierProof;
+        foreach (var option in alternatives)
+        {
+            var proof = option.CarrierProof;
+            if (witness.Safety != proof.Safety || proof.Safety == V6CarrierSafety.Unknown)
+                return unknown;
+            if (proof.Witness.Start.ByteOffset < witness.Witness.Start.ByteOffset)
+                witness = proof;
+        }
+        return witness;
+    }
+
     internal static V6CarrierProof Aggregate(IReadOnlyList<V6BoundNode> children, SourceSpan span, V6BindingWork work)
     {
         var result = new V6CarrierProof(V6CarrierSafety.KnownSafe, span, null, null);
@@ -57,9 +77,18 @@ public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, 
     }
 }
 
+public enum V6ExecutionShape { Value, Sequence, Frame, Branch, RepeatMarker, CallableBody, Invocation, Write, Contribution }
+
+public sealed record V6SemanticPlace(V6Route Route, V6Route? TupleOwner, string? BorrowFrame,
+    IReadOnlyList<long>? StaticTuple, bool RequiresLiveGeneration);
+
 public sealed record V6SemanticOperation(int Id, V6BoundNode Value, V6PermissionRequest? Permission,
     IReadOnlyList<int> Inputs, V6Rights Required, V6Rights Requested,
-    int? PersistentOperandId, V6CarrierProof? Escape);
+    int? PersistentOperandId, V6CarrierProof? Escape, V6ExecutionShape Execution, V6SemanticPlace? Place)
+{
+    public V6Rights? CarrierExportCeiling => Execution == V6ExecutionShape.Contribution
+        ? V6Rights.Access | V6Rights.Read : null;
+}
 
 internal static class V6SemanticProgram
 {
@@ -95,8 +124,23 @@ internal static class V6SemanticProgram
             work.Charge(node.Span, 2 + node.Children.Count);
             var id = operations.Count;
             ids.Add(node, id);
+            var place = node.Route is { } route
+                ? new V6SemanticPlace(route, node.LocatorRoute, node.BorrowFrameId, node.Request?.Tuple, true)
+                : null;
+            var execution = node.Kind switch
+            {
+                V6BoundKind.Program => V6ExecutionShape.Sequence,
+                V6BoundKind.Body => V6ExecutionShape.Frame,
+                V6BoundKind.Conditional => V6ExecutionShape.Branch,
+                V6BoundKind.Repeat => V6ExecutionShape.RepeatMarker,
+                V6BoundKind.Declaration when node.DeclaredSignatures is not null => V6ExecutionShape.CallableBody,
+                V6BoundKind.Call => V6ExecutionShape.Invocation,
+                V6BoundKind.Bind or V6BoundKind.SelfBind => V6ExecutionShape.Write,
+                V6BoundKind.Emit => V6ExecutionShape.Contribution,
+                _ => V6ExecutionShape.Value,
+            };
             operations.Add(new(id, node, node.Request, node.Children.Select(child => ids[child]).ToArray(),
-                node.Required, node.Requested, operandId, escape));
+                node.Required, node.Requested, operandId, escape, execution, place));
         }
         return operations;
     }

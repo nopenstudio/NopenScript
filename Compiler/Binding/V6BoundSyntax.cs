@@ -21,8 +21,22 @@ public enum V6ValueKind { Unknown, Int, Decimal, Byte, Character, Text, List, Re
 
 public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null, IReadOnlyList<V6BoundValue>? Items = null);
 public sealed record V6Route(int ScopeId, string SymbolId, string EntityId, IReadOnlyList<string> Path);
+public sealed class V6RouteCeiling
+{
+    internal V6RouteCeiling(V6Route route, V6RouteCeiling? previous)
+    {
+        Route = route;
+        Previous = previous;
+    }
+
+    public V6Route Route { get; }
+    internal V6RouteCeiling? Previous { get; }
+}
 public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Rights Required, SourceSpan Span,
-    IReadOnlyList<long>? Tuple = null, bool Borrowed = false, bool ReceiverRebind = false);
+    IReadOnlyList<long>? Tuple = null, bool Borrowed = false, bool ReceiverRebind = false)
+{
+    public V6RouteCeiling? SourceCeilings { get; init; }
+}
 public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
     IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,
     V6Route? Route = null, V6PermissionRequest? Request = null, V6BoundCall? Call = null, V6Rights Requested = V6Rights.None, V6Rights Required = V6Rights.None,
@@ -36,6 +50,7 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     internal V6CarrierProof? Provenance { get; init; }
     internal int? PersistenceOperand { get; init; }
     public V6Route? LocatorRoute { get; init; }
+    internal V6RouteCeiling? AliasCeilings { get; init; }
     public IReadOnlyList<V6BoundNode>? ResultContributions { get; init; }
 }
 public sealed record V6BindOperation(V6Route Target, V6Route? Source, bool IsAlias);
@@ -83,11 +98,15 @@ public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
     int WorkUnits, int WorkLimit)
 {
     public IReadOnlyList<V6SemanticOperation> Operations { get; init; } = [];
+    public IReadOnlyList<V6CallableSummary> Callables { get; init; } = [];
     public IReadOnlyList<V6EscapeObligation> EscapeObligations { get; init; } = [];
 }
+
+public enum V6CheckPoint { BeforePersistence }
 
 public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan CarrierSpan,V6Route? Route)
 {
     public int OperandId { get; init; }
     public int SinkId { get; init; }
+    public V6CheckPoint CheckPoint => V6CheckPoint.BeforePersistence;
 }

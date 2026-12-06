@@ -245,6 +245,46 @@ const coreCases = [
       }
     }
   }],
+  ['safe and mixed dynamic choices carry different escape proofs',()=>{
+    const index=host(['I'],'index',kind('Int'));
+    const safe=bind('X: [1,2]_I_.',[index]);
+    assert.equal(safe.status,'ok',JSON.stringify(safe.diagnostics));
+    assert.deepEqual(safe.escapeObligations,[]);
+    const mixed=bind('X: [1,F]_I_.',[index,borrowedCmd]);
+    assert.equal(mixed.status,'ok',JSON.stringify(mixed.diagnostics));
+    const [guard]=mixed.escapeObligations;
+    const operand=mixed.root.find(node=>node.semanticId===guard.operandId);
+    const sink=mixed.root.find(node=>node.semanticId===guard.sinkId);
+    assert.equal(operand.kind,'Selection');
+    assert.equal(sink.kind,'Bind');
+  }],
+  ['all in-range dynamic choices borrowing rejects before publication',()=>{
+    const text='X: [F,F]_I_.';
+    const out=bind(text,[borrowedCmd,host(['I'],'index',kind('Int'))]);
+    denial(out,'permission','E_PERMISSION',text,'F');
+    assert.deepEqual(out.escapeObligations,[]);
+  }],
+  ['alias source ceilings reject known denial with a missing target policy',()=>{
+    const text='X: Panel. Y: (X). Y in tut.';
+    const out=bind(text,[host(['Panel'],'panel',kind('Int',4))],(r,p)=>({capabilities:[p(r('panel'),1)]}));
+    denial(out,'permission','E_PERMISSION',text,'in');
+  }],
+  ['source summary links contributions to the callable body',()=>{
+    const text='oluştur |F|: Tam Sayı { 7 tut. } (1)u F.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const [summary]=out.callables;
+    assert.equal(summary.resultOperations.length,1);
+    const contribution=out.root.find(node=>node.semanticId===summary.resultOperations[0]);
+    assert.equal(contribution.kind,'Emit');
+    assert(summary.effects.includes('Contribution'));
+  }],
+  ['block result selector preserves its emitted contribution',()=>{
+    const out=bind('({ 7 tut. })_1_ tut.');
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(node=>node.kind==='Selection' && node.value.constant===7));
+    assert.deepEqual(out.escapeObligations,[]);
+  }],
   ['4, 8 and 16 independent slot demands prune incompatible alternatives',()=>{
     for(const count of [4,8,16]) {
       const text='Konsol a '+Array(count).fill('inEkranın').join(', ')+' F.';

@@ -34,6 +34,11 @@ if (args is ["--binder-probes"])
     return;
 }
 
+if (args is ["--binder-core-measurements"])
+{
+    BinderR2Measurements.Run(result => result.Root is null ? null : JsonSerializer.Serialize(BoundGraph(result.Root, result.Operations)));
+    return;
+}
 if (args is ["--binder-r2-measurements"])
 {
     BinderR2Measurements.Run();
@@ -95,7 +100,7 @@ try
             {
                 version, language = "6.0", id, stage,
                 status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
-                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.WorkUnits, result.WorkLimit,
+                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.Callables, result.WorkUnits, result.WorkLimit,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
                     d.Stage, d.Code, d.Message, d.Permission, d.Alternatives,

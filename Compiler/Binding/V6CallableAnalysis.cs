@@ -1,0 +1,132 @@
+using Nopen.Compiler.Declarations;
+
+namespace Nopen.Compiler.Binding;
+
+[Flags]
+public enum V6CallableEffects
+{
+    None = 0, Binding = 1, Mutation = 2, Destruction = 4, Contribution = 8,
+    External = 16, Repetition = 32, Capture = 64,
+}
+
+public sealed record V6CallableSummary(string SymbolId, string SignatureId, int DeclarationId,
+    V6CallableEffects Effects, IReadOnlyList<V6ManifestSignature> Signatures,
+    IReadOnlyList<int> ResultOperations, IReadOnlyList<int> CaptureOperations);
+
+internal static class V6CallableAnalysis
+{
+    private sealed class Entry(V6SemanticOperation declaration)
+    {
+        internal V6SemanticOperation Declaration { get; } = declaration;
+        internal V6CallableEffects Effects { get; set; }
+        internal List<int> Contributions { get; } = [];
+        internal List<int> Captures { get; } = [];
+        internal HashSet<Entry> Callers { get; } = [];
+    }
+
+    internal static IReadOnlyList<V6CallableSummary> Build(IReadOnlyList<V6SemanticOperation> plan,
+        V6DeclarationResult declarations, V6BindingWork work)
+    {
+        var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        foreach (var operation in plan)
+        {
+            work.Charge(operation.Value.Span);
+            if (operation.Execution == V6ExecutionShape.CallableBody && operation.Place is { } place)
+            {
+                work.ChargeLength(operation.Value.Span, place.Route.SymbolId.Length);
+                entries.Add(place.Route.SymbolId, new(operation));
+            }
+        }
+        if (entries.Count == 0)
+            return [];
+
+        var scopes = declarations.Scopes.ToDictionary(scope => scope.ScopeId);
+        var owners = declarations.Scopes.Where(scope => scope.OwnerSymbolId is not null)
+            .ToLookup(scope => scope.OwnerSymbolId!, StringComparer.Ordinal);
+        foreach (var (symbol, entry) in entries)
+        {
+            var declaration = entry.Declaration;
+            var bodyScope = owners[symbol].FirstOrDefault()?.ScopeId;
+            var pending = new Stack<(int Id, bool OwnFrame)>();
+            var seen = new HashSet<(int, bool)>();
+            foreach (var id in declaration.Inputs)
+                pending.Push((id, true));
+            while (pending.TryPop(out var item))
+            {
+                var operation = plan[item.Id];
+                var span = operation.Value.Span;
+                work.Charge(span);
+                if (!seen.Add(item) || operation.Execution == V6ExecutionShape.CallableBody)
+                    continue;
+
+                if (operation.Execution == V6ExecutionShape.Write)
+                    entry.Effects |= V6CallableEffects.Binding;
+                if (operation.Execution == V6ExecutionShape.RepeatMarker)
+                    entry.Effects |= V6CallableEffects.Repetition;
+                if (operation.Execution == V6ExecutionShape.Contribution)
+                {
+                    entry.Effects |= V6CallableEffects.Contribution;
+                    if (item.OwnFrame)
+                        entry.Contributions.Add(operation.Id);
+                }
+                if (operation.Permission is { } request)
+                {
+                    if ((request.Required & V6Rights.Configure) != 0)
+                        entry.Effects |= V6CallableEffects.Mutation;
+                    if ((request.Required & V6Rights.Destroy) != 0)
+                        entry.Effects |= V6CallableEffects.Destruction;
+                }
+                if (operation.Value.Call is { } call)
+                {
+                    work.ChargeLength(span, call.Callable.SymbolId.Length);
+                    if (entries.TryGetValue(call.Callable.SymbolId, out var callee))
+                        callee.Callers.Add(entry);
+                    else
+                        entry.Effects |= V6CallableEffects.External;
+                }
+                if (operation.Place is { } place && bodyScope is int root && !IsInside(place.Route.ScopeId, root))
+                {
+                    entry.Effects |= V6CallableEffects.Capture;
+                    entry.Captures.Add(operation.Id);
+                }
+                work.Charge(span, operation.Inputs.Count);
+                var ownFrame = item.OwnFrame && operation.Execution != V6ExecutionShape.Branch &&
+                    (operation.Execution != V6ExecutionShape.Frame || declaration.Inputs.Contains(operation.Id));
+                for (var i = operation.Inputs.Count - 1; i >= 0; i--)
+                    pending.Push((operation.Inputs[i], ownFrame));
+
+                bool IsInside(int scope, int owner)
+                {
+                    int? current = scope;
+                    while (current is int id)
+                    {
+                        work.Charge(span);
+                        if (id == owner)
+                            return true;
+                        current = scopes[id].ParentScopeId;
+                    }
+                    return false;
+                }
+            }
+        }
+
+        var queue = new Queue<Entry>(entries.Values);
+        while (queue.TryDequeue(out var callee))
+            foreach (var caller in callee.Callers)
+            {
+                work.Charge(caller.Declaration.Value.Span);
+                var joined = caller.Effects | callee.Effects;
+                if (joined == caller.Effects)
+                    continue;
+                caller.Effects = joined;
+                queue.Enqueue(caller);
+            }
+        return entries.Select(pair =>
+        {
+            var entry = pair.Value;
+            var signatures = entry.Declaration.Value.DeclaredSignatures!;
+            return new V6CallableSummary(pair.Key, signatures[0].Id, entry.Declaration.Id, entry.Effects,
+                signatures, entry.Contributions, entry.Captures);
+        }).ToArray();
+    }
+}

@@ -208,18 +208,23 @@ internal static partial class V6StaticBinder
             var read = rights == V6Rights.Read;
             work.ChargeLength(span, route.SymbolId.Length);
             hostBySymbol.TryGetValue(route.SymbolId, out var host);
-            var value = read && host is not null ? host.Value :
-                new(read ? V6ValueKind.Unknown : symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
+            var value = read ? ReadValue(route, V6ValueKind.Unknown, span) :
+                new(symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
+            var alias = flowState.Slots.GetValueOrDefault(route.SymbolId)?.Alias;
+            var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
+                node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
+                    new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: host?.Borrowed == true) : null;
+            if (request is not null)
+                request = request with { SourceCeilings = alias };
             return new V6BoundNode(read ? V6BoundKind.Read : V6BoundKind.Reference, node.Span, value, traversed,
                 OperatorSpan: surface.RoleSpan, Route: route,
-                Request: rights != V6Rights.None ? new(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
-                    node.Category == "NAME" && symbol.EntityId is not null ?
-                        new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: host?.Borrowed == true) : null,
+                Request: request,
                 Requested: rights, Borrowed: !read && host?.Borrowed == true, OperandSpan: span, Placement: surface.Placement, TerminalNameSpan: span)
             {
+                AliasCeilings = alias,
                 Provenance = read ? V6CarrierProof.ForSnapshot(value, roleSpan, route, work) :
-                    V6CarrierProof.ForReference(roleSpan, route, host?.Borrowed == true, null)
+                    V6CarrierProof.ForReference(roleSpan, route, host?.Borrowed == true, null, exactNonBorrowed: host is not null)
             };
         }
 
@@ -257,7 +262,8 @@ internal static partial class V6StaticBinder
                     operand.Children.Count > 0 && operand.Children[0].Request?.Requested == V6Rights.Enter &&
                     span.End.ByteOffset <= operand.Children[0].Span.Start.ByteOffset,
                 Request = (role == V6Rights.Configure ? operand.LocatorRoute ?? operand.Route : operand.Route) is { } route
-                    ? new(route, role, role, span, Borrowed: operand.Borrowed) : null,
+                    ? new V6PermissionRequest(route, role, role, span, Borrowed: operand.Borrowed)
+                    { SourceCeilings = operand.AliasCeilings } : null,
             };
         }
 
@@ -622,7 +628,8 @@ internal static partial class V6StaticBinder
                 var at = operand.OperatorSpan ?? operand.Span;
                 var combined = requested | V6Rights.Read;
                 return operand with { Requested = combined, Request = new(route, combined,
-                    parameter.Required | V6Rights.Read, at, Borrowed: operand.Borrowed) };
+                    parameter.Required | V6Rights.Read, at, Borrowed: operand.Borrowed)
+                    { SourceCeilings = operand.AliasCeilings } };
             }
             return operand with { Requested = requested, Required = parameter.Required };
         }

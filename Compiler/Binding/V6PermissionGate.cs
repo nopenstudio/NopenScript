@@ -115,12 +115,13 @@ internal static class V6PermissionGate
 
             ChargeRoute(req.Route, req.Span);
             V6Capability? basis = null, exactTuple = null;
+            var tupleKey = req.Tuple is { } tuple ? TupleKey(tuple, req.Span) : null;
             if (policies.TryGetValue((req.Route.ScopeId, req.Route.SymbolId), out var bucket) &&
                 EqualRoute(bucket.Route, req.Route, req.Span))
             {
                 basis = bucket.Base;
-                if (req.Tuple is { } tuple)
-                    bucket.Tuples.TryGetValue(TupleKey(tuple, req.Span), out exactTuple);
+                if (tupleKey is not null)
+                    bucket.Tuples.TryGetValue(tupleKey, out exactTuple);
             }
             var effective = req.Requested;
             if (basis is not null)
@@ -129,6 +130,35 @@ internal static class V6PermissionGate
                 effective &= exactTuple.Path & exactTuple.Entity & exactTuple.Host & exactTuple.Inherited & exactTuple.TupleMask!.Value;
             var expired = basis?.BorrowActive == false || exactTuple?.BorrowActive == false;
             var unresolved = basis is null || req.Tuple is not null && exactTuple is null;
+            for (var ceiling = req.SourceCeilings; ceiling is not null; ceiling = ceiling.Previous)
+            {
+                work.Charge(req.Span);
+                ChargeRoute(ceiling.Route, req.Span);
+                if (!policies.TryGetValue((ceiling.Route.ScopeId, ceiling.Route.SymbolId), out var inherited) ||
+                    !EqualRoute(inherited.Route, ceiling.Route, req.Span))
+                {
+                    unresolved = true;
+                    continue;
+                }
+                if (inherited.Base is { } parent)
+                {
+                    effective &= parent.Path & parent.Entity & parent.Host & parent.Inherited;
+                    expired |= parent.BorrowActive == false;
+                }
+                else
+                    unresolved = true;
+                if (tupleKey is null)
+                    continue;
+                if (inherited.Tuples.TryGetValue(tupleKey, out var parentTuple))
+                {
+                    effective &= parentTuple.Path & parentTuple.Entity & parentTuple.Host &
+                        parentTuple.Inherited & parentTuple.TupleMask!.Value;
+                    expired |= parentTuple.BorrowActive == false;
+                }
+                else
+                    unresolved = true;
+            }
+
             if (unresolved && !expired && (effective & req.Required) == req.Required)
             {
                 if (denyUnlisted)

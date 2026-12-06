@@ -46,20 +46,16 @@ internal static partial class V6StaticBinder
                     for (var i=0;i<supplied.Count;i++)
                     {
                         work.Charge(node.Span);
-                        var operand = supplied[i];
-                        while (operand.Kind == V6BoundKind.Group)
+                        foreach (var ordinal in FormalCarriers(supplied[i]))
                         {
-                            work.Charge(operand.Span);
-                            operand = operand.Children[0];
+                            if (ordinal <= 0 || ordinal > caller.Length)
+                                continue;
+                            var destination = caller[ordinal - 1];
+                            if (callee is null)
+                                destination.Value |= hostSlots![i].Required;
+                            else
+                                callee[i].Receivers.Add(destination);
                         }
-                        if (operand is not { Kind:V6BoundKind.Parameter,Ordinal:int ordinal } ||
-                            ordinal <= 0 || ordinal > caller.Length)
-                            continue;
-                        var destination = caller[ordinal-1];
-                        if (callee is null)
-                            destination.Value |= hostSlots![i].Required;
-                        else
-                            callee[i].Receivers.Add(destination);
                     }
                 }
                 work.Charge(node.Span,node.Children.Count);
@@ -159,6 +155,30 @@ internal static partial class V6StaticBinder
                     var roles=effects[index++].Value;
                     return slot.Required==roles ? slot : slot with {Required=roles};
                 }
+            }
+        }
+
+        private IEnumerable<int> FormalCarriers(V6BoundNode operand)
+        {
+            var pending = new Stack<V6BoundNode>();
+            var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            var ordinals = new HashSet<int>();
+            pending.Push(operand);
+            while (pending.TryPop(out var item))
+            {
+                work.Charge(item.Span);
+                if (!visited.Add(item))
+                    continue;
+                if (item.Ordinal is int ordinal && ordinals.Add(ordinal))
+                    yield return ordinal;
+                IReadOnlyList<V6BoundNode> components = item.ResultContributions ??
+                    (item.Kind is V6BoundKind.Group or V6BoundKind.List or V6BoundKind.GroupedResult ||
+                     item.Kind == V6BoundKind.Binary && item.Value.Kind == V6ValueKind.List ? item.Children : []);
+                work.Charge(item.Span, components.Count);
+                foreach (var child in components)
+                    pending.Push(child);
+                if (item.SelectedCarrier is { } selected)
+                    pending.Push(selected);
             }
         }
 

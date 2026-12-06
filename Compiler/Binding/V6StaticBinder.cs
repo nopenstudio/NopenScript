@@ -35,7 +35,6 @@ internal static partial class V6StaticBinder
         }
 
         private readonly Dictionary<(V6SyntaxCandidate Node, int Scope, Frame? Frame, int Flow), V6BoundNode> bound = [];
-        private Dictionary<string,V6BoundValue> localFacts = new(StringComparer.Ordinal);
         private int flow;
         private int nextFlow;
 
@@ -168,67 +167,90 @@ internal static partial class V6StaticBinder
 
         private SourceSpan? Divergence(V6BoundNode a, V6BoundNode b)
         {
-            var pending = new Stack<(V6BoundNode, V6BoundNode)>();
+            var pending = new Stack<(V6BoundNode Left,V6BoundNode Right)>();
+            var compared = new HashSet<(V6BoundNode,V6BoundNode)>(new SemanticPairIdentity());
             pending.Push((a, b));
-            SourceSpan? distinctSignature = null;
+            SourceSpan? earliest = null;
             while (pending.TryPop(out var pair))
             {
                 var (x, y) = pair;
                 work.Charge(x.Span);
-                if (ReferenceEquals(x, y))
+                if (ReferenceEquals(x, y) || !compared.Add(pair))
                     continue;
-                if (x.Value.Constant is string text)
-                    work.ChargeLength(x.Span, text.Length);
-                var routesEqual = RoutesEqual(x.Route,y.Route,x.Span);
-                work.ChargeLength(x.Span,x.BorrowFrameId?.Length ?? 0);
+                var routesEqual = RoutesEqual(x.Route, y.Route, x.Span);
+                work.ChargeLength(x.Span, (x.BorrowFrameId?.Length ?? 0) + (x.NominalType?.Length ?? 0));
                 if (x.Call is { } call)
                     work.ChargeLength(x.Span, call.SignatureId.Length);
-                // A call's receiver and operands may diverge before its callable
-                // spelling. Inspect them in source order before its call identity.
-                if (x.Call is { } xc && y.Call is { } yc && x.Children.Count == y.Children.Count)
-                {
-                    var count = x.Children.Count;
-                    work.Charge(x.Span, count * (1 + System.Numerics.BitOperations.Log2((uint)Math.Max(1,count))));
-                    var xs = x.Children.OrderBy(c=>c.Span.Start.ByteOffset).ToArray();
-                    var ys = y.Children.OrderBy(c=>c.Span.Start.ByteOffset).ToArray();
-                    for (var i = xs.Length - 1; i >= 0; i--)
-                        pending.Push((xs[i],ys[i]));
-                    if (xc.SignatureId != yc.SignatureId || xc.Convention != yc.Convention ||
-                        xc.Bare != yc.Bare || !routesEqual || (xc.Receiver is null) != (yc.Receiver is null) ||
-                        (xc.Destination is null) != (yc.Destination is null) || xc.Explicit.Count != yc.Explicit.Count)
-                        distinctSignature ??= x.OperatorSpan ?? x.Span;
-                    continue;
-                }
-                if (x.Kind == y.Kind && x.Operator == y.Operator &&
-                    x.Kind is V6BoundKind.Binary or V6BoundKind.Unary &&
-                    x.Children.Count == y.Children.Count && x.Children.Count != 0)
-                {
-                    work.Charge(x.Span,x.Children.Count);
-                    for (var i=x.Children.Count-1;i>=0;i--)
-                        pending.Push((x.Children[i],y.Children[i]));
-                    if (x.Value.Kind != y.Value.Kind || !Equals(x.Value.Constant,y.Value.Constant))
-                        distinctSignature ??= x.OperatorSpan ?? x.Span;
-                    continue;
-                }
-                if (x.Kind != y.Kind || x.Value.Kind != y.Value.Kind || !Equals(x.Value.Constant, y.Value.Constant) ||
-                    x.Operator != y.Operator ||
-                    x.Call?.SignatureId != y.Call?.SignatureId || x.Requested != y.Requested || x.Required != y.Required ||
-                    !routesEqual || x.Borrowed != y.Borrowed || x.BorrowFrameId != y.BorrowFrameId ||
-                    x.RequiresEscapeValidation != y.RequiresEscapeValidation || x.Ordinal != y.Ordinal ||
+                var proof = x.CarrierProof;
+                var otherProof = y.CarrierProof;
+                if (x.Kind != y.Kind || !ValuesEqual(x.Value, y.Value, x.Span) || x.Operator != y.Operator ||
+                    x.Requested != y.Requested || x.Required != y.Required || !routesEqual ||
+                    x.Borrowed != y.Borrowed || x.BorrowFrameId != y.BorrowFrameId ||
+                    x.Ordinal != y.Ordinal || x.NominalType != y.NominalType || x.ListCount != y.ListCount ||
+                    x.PersistenceOperand != y.PersistenceOperand ||
+                    !RoutesEqual(x.LocatorRoute, y.LocatorRoute, x.Span) ||
+                    proof.Safety != otherProof.Safety || proof.Frame != otherProof.Frame ||
+                    !RoutesEqual(proof.Route, otherProof.Route, x.Span) ||
                     !RequestsEqual(x.Request, y.Request) ||
-                    x.Children.Count != y.Children.Count)
+                    !Equals(x.Bind?.IsAlias,y.Bind?.IsAlias) ||
+                    !RoutesEqual(x.Bind?.Source,y.Bind?.Source,x.Span) ||
+                    !CallsEqual(x.Call, y.Call) || x.Children.Count != y.Children.Count)
                 {
                     var left = x.OperandSpan ?? x.Span;
                     var right = y.OperandSpan ?? y.Span;
-                    return !routesEqual
+                    var location = !routesEqual
                         ? FirstWord(left.Start.ByteOffset <= right.Start.ByteOffset ? left : right)
                         : x.OperatorSpan ?? x.Span;
+                    if (earliest is null || location.Start.ByteOffset < earliest.Value.Start.ByteOffset)
+                        earliest = location;
                 }
+                if (x.Kind != y.Kind || x.Children.Count != y.Children.Count)
+                    continue;
                 work.Charge(x.Span, x.Children.Count);
                 for (var i = x.Children.Count - 1; i >= 0; i--)
                     pending.Push((x.Children[i], y.Children[i]));
             }
-            return distinctSignature;
+            return earliest;
+        }
+
+        private static bool CallsEqual(V6BoundCall? left, V6BoundCall? right) =>
+            left is null || right is null ? left is null && right is null :
+            left.SignatureId == right.SignatureId && left.Convention == right.Convention &&
+            left.Bare == right.Bare && (left.Receiver is null) == (right.Receiver is null) &&
+            (left.Destination is null) == (right.Destination is null) && left.Explicit.Count == right.Explicit.Count;
+
+        private bool ValuesEqual(V6BoundValue left,V6BoundValue right,SourceSpan span)
+        {
+            if (ReferenceEquals(left,right))
+                return true;
+            var pending = new Stack<(V6BoundValue Left,V6BoundValue Right)>();
+            pending.Push((left,right));
+            while (pending.TryPop(out var item))
+            {
+                work.Charge(span);
+                if (ReferenceEquals(item.Left,item.Right))
+                    continue;
+                if (item.Left.Constant is string text)
+                    work.ChargeLength(span,text.Length);
+                if (item.Left.Kind != item.Right.Kind || !Equals(item.Left.Constant,item.Right.Constant) ||
+                    item.Left.Items?.Count != item.Right.Items?.Count)
+                    return false;
+                if (item.Left.Items is not { } elements)
+                    continue;
+                work.Charge(span,elements.Count);
+                for (var i=0;i<elements.Count;i++)
+                    pending.Push((elements[i],item.Right.Items![i]));
+            }
+            return true;
+        }
+
+        private sealed class SemanticPairIdentity : IEqualityComparer<(V6BoundNode,V6BoundNode)>
+        {
+            public bool Equals((V6BoundNode,V6BoundNode) x,(V6BoundNode,V6BoundNode) y) =>
+                ReferenceEquals(x.Item1,y.Item1) && ReferenceEquals(x.Item2,y.Item2);
+            public int GetHashCode((V6BoundNode,V6BoundNode) item) => HashCode.Combine(
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item.Item1),
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item.Item2));
         }
 
         private SourceSpan FirstWord(SourceSpan span)
@@ -273,6 +295,16 @@ internal static partial class V6StaticBinder
                 left.Required != right.Required || left.Borrowed != right.Borrowed ||
                 left.ReceiverRebind != right.ReceiverRebind || left.Tuple?.Count != right.Tuple?.Count)
                 return false;
+            var x = left.SourceCeilings;
+            var y = right.SourceCeilings;
+            while (!ReferenceEquals(x,y))
+            {
+                work.Charge(left.Span);
+                if (x is null || y is null || !RoutesEqual(x.Route,y.Route,left.Span))
+                    return false;
+                x = x.Previous;
+                y = y.Previous;
+            }
             if (left.Tuple is null)
                 return true;
             work.Charge(left.Span, left.Tuple.Count);
@@ -289,9 +321,9 @@ internal static partial class V6StaticBinder
             {
                 case "program":
                 {
-                    var saved = localFacts;
+                    var saved = flowState;
                     var savedFlow = flow;
-                    localFacts = new(StringComparer.Ordinal);
+                    flowState = new() { UnknownEntityEffects = saved.UnknownEntityEffects };
                     flow = ++nextFlow;
                     try
                     {
@@ -300,28 +332,31 @@ internal static partial class V6StaticBinder
                         {
                             var statement = BindChild(children[index]);
                             statements[index] = statement;
-                            var effects = HasUnmodelledEffects(statement, statement.Bind is null);
-                            if (effects)
-                            {
-                                localFacts.Clear();
-                                flow = ++nextFlow;
-                            }
+                            ApplyEffects(statement, statement.Bind is null);
                             if (statement.Bind is { } bind)
                             {
                                 work.ChargeLength(statement.Span,bind.Target.SymbolId.Length);
                                 var value = statement.Children[1].Value;
-                                if (!bind.IsAlias && value.Constant is not null)
-                                    localFacts[bind.Target.SymbolId] = value;
-                                else
-                                    localFacts.Remove(bind.Target.SymbolId);
                                 flow = ++nextFlow;
+                                if (symbolById[bind.Target.SymbolId].EntityId is not null)
+                                    flowState.UnknownEntityEffects = true;
+                                else if (bind.Source is { } alias)
+                                {
+                                    var producer = ReferenceCarrier(statement.Children[1])!;
+                                    flowState.Slots[bind.Target.SymbolId] = new(bind.Target, new(V6ValueKind.Unknown), flow,
+                                        new(alias, producer.AliasCeilings));
+                                }
+                                else if (value.Constant is not null)
+                                    flowState.Slots[bind.Target.SymbolId] = new(bind.Target, value, flow);
+                                else
+                                    flowState.Slots.Remove(bind.Target.SymbolId);
                             }
                         }
                         return Wrap(V6BoundKind.Program,statements);
                     }
                     finally
                     {
-                        localFacts = saved;
+                        flowState = saved;
                         flow = savedFlow;
                     }
                 }
@@ -380,7 +415,7 @@ internal static partial class V6StaticBinder
                     var alias = carrier?.Route is not null;
                     if (alias && carrier!.Request is null)
                         rhs = rhs with { Request = new(carrier.Route!, V6Rights.Access, V6Rights.Access,
-                            carrier.OperandSpan ?? carrier.Span, Borrowed:carrier.Borrowed) };
+                            carrier.OperandSpan ?? carrier.Span, Borrowed:carrier.Borrowed) { SourceCeilings = carrier.AliasCeilings } };
                     return Wrap(V6BoundKind.Bind, target, rhs) with
                     {
                         OperatorSpan = children[1].Span,
@@ -516,30 +551,6 @@ internal static partial class V6StaticBinder
             work.ChargeLength(signature.Span, signature.Id.Length);
             var slot = signature.Id + ":receiver";
             return new(scope.Id, slot, slot, ["bu"]);
-        }
-
-        private bool HasUnmodelledEffects(V6BoundNode root, bool includeRoot)
-        {
-            var pending = new Stack<V6BoundNode>();
-            if (includeRoot)
-                pending.Push(root);
-            else
-                pending.Push(root.Children[^1]);
-            var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
-            while (pending.TryPop(out var node))
-            {
-                work.Charge(node.Span);
-                if (!visited.Add(node))
-                    continue;
-                if (node.Bind is not null || node.Call is not null || node.Kind == V6BoundKind.Repeat)
-                    return true;
-                if (node.DeclaredSignatures is not null)
-                    continue;
-                work.Charge(node.Span, node.Children.Count);
-                foreach (var child in node.Children)
-                    pending.Push(child);
-            }
-            return false;
         }
 
         private V6BoundNode Surface(V6SyntaxCandidate node, V6Surface surface, Scope scope, Frame? frame)
