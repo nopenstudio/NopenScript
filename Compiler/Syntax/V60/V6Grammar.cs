@@ -87,23 +87,28 @@ operand named_postfix spaced_role
 operand prefixed_named
 @21 ENTER
 @21 @21 ENTER
-@22
-@22 @22 selector
+@23
+@23 @23 selector
+@22 NAME @23
+@22 qualified_selection
 prefixed_named prefix_role named_postfix
-prefixed_named @21 prefix_role NAME @22
-@24
-@24 @24 ENTER
-@23 @24 NAME
-@23 SELF
+prefixed_named @21 prefix_role @22
 @25
-@25 @25 selector
-named_postfix @23 @25
+@25 @25 ENTER
+@24 @25 NAME
+@24 SELF
+@26
+@26 @26 selector
+@27
+@27 @27 ENTER
+named_postfix @24 @26
+named_postfix @27 qualified_selection
 parameter_access parameter_transfer
 parameter_access parameter_value
 parameter_transfer ORD PARAM_TRANSFER
-@26 PARAM_READ
-@26 PARAM_CONFIGURE
-parameter_value ORD @26
+@28 PARAM_READ
+@28 PARAM_CONFIGURE
+parameter_value ORD @28
 joined_role JOINED_TRANSFER
 joined_role JOINED_CONFIGURE
 joined_role JOINED_READ
@@ -113,38 +118,44 @@ spaced_role SPACED_READ
 prefix_role PREFIX_TRANSFER
 prefix_role PREFIX_CONFIGURE
 prefix_role PREFIX_READ
-@27
-@27 NOT
-expression equality @27
-@28 EQ grouping
 @29
-@29 @28
-equality grouping @29
-@30 WITH sum
+@29 NOT
+expression equality @29
+@30 EQ grouping
 @31
-@31 @31 @30
-grouping sum @31
-@33 PLUS
-@33 MINUS
-@32 @33 product
-@34
-@34 @34 @32
-sum product @34
-@36 STAR
-@36 SLASH
-@35 @36 unary
-@37
-@37 @37 @35
-product unary @37
+@31 @30
+equality grouping @31
+@32 WITH sum
+@33
+@33 @33 @32
+grouping sum @33
+@35 PLUS
+@35 MINUS
+@34 @35 product
+@36
+@36 @36 @34
+sum product @36
+@38 STAR
+@38 SLASH
+@37 @38 unary
+@39
+@39 @39 @37
+product unary @39
 unary MINUS unary
 unary postfix
-@38
-@38 @38 selector
-postfix primary @38
-@39 COMMA expression
 @40
-@40 @40 @39
-selector SUB expression @40 SUB
+@40 @40 selector
+@41
+@41 @41 ENTER
+postfix primary @40
+postfix @41 qualified_selection
+@42 selector
+@42 @42 selector
+qualified_selection QUALIFIED_NAME @42
+@43 COMMA expression
+@44
+@44 @44 @43
+selector SUB expression @44 SUB
 selector SUBDIGITS
 primary literal
 primary list_value
@@ -155,27 +166,27 @@ primary read
 primary parameter_value
 primary EXPLICIT
 primary group
-@41 expression
-@41 invoke
-@41 body
-group LP @41 RP
+@45 expression
+@45 invoke
+@45 body
+group LP @45 RP
 literal INT
 literal DEC
 literal BYTE
 literal CHAR
 literal TEXT
-@43 COMMA expression
-@44
-@44 @44 @43
-@42 expression @44
-@45
-@45 @42
-list_value LS @45 RS
-@46 ENTER
-@46 @46 ENTER
-reference @46 NAME
-@47
-@47 @47 ENTER
-read @47 READ
+@47 COMMA expression
+@48
+@48 @48 @47
+@46 expression @48
+@49
+@49 @46
+list_value LS @49 RS
+@50 ENTER
+@50 @50 ENTER
+reference @50 NAME
+@51
+@51 @51 ENTER
+read @51 READ
 """;
 }

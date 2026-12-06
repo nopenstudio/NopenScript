@@ -61,9 +61,9 @@ public static class V6Parser
             surfaces = new SourceCategories(input, context, Charge);
         }
 
-        private void Charge(Cursor cursor)
+        private void Charge(Cursor cursor, int units = 1)
         {
-            if (--work < 0)
+            if ((work -= units) < 0)
                 throw Diagnostic("E_RESOURCE", "v6.0 syntax candidate work budget exceeded.", cursor);
         }
 
@@ -75,11 +75,12 @@ public static class V6Parser
             var nesting = 0;
             for (var i = 0; i < input.Tokens.Length; i++)
             {
+                Charge(new(i));
                 switch (input.Tokens[i].Kind)
                 {
                     case TokenKind.LeftParen or TokenKind.LeftBrace or TokenKind.LeftBracket:
                         if (++nesting > Parser.DefaultMaxDepth)
-                            throw Diagnostic("E_RESOURCE", "v6.0 nesting budget exceeded.", new(i));
+                            throw Diagnostic("E_RESOURCE", "v6.0 bracket/brace/parenthesis enclosure budget exceeded.", new(i));
                         break;
                     case TokenKind.RightParen or TokenKind.RightBrace or TokenKind.RightBracket:
                         if (nesting > 0) nesting--;

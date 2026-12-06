@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Collections.Immutable;
+using System.Text;
 
 namespace Nopen.Compiler.Syntax;
 
@@ -10,8 +12,51 @@ public sealed class V6SyntaxContext
 
     public V6SyntaxContext(IEnumerable<string> names, IEnumerable<string> callableNames)
     {
-        Names = names.Select(Unicode15.Canonicalize).ToHashSet(StringComparer.Ordinal);
-        Verbs = callableNames.Select(Unicode15.Canonicalize).ToHashSet(StringComparer.Ordinal);
+        Names = names.Select(CanonicalSpelling).ToHashSet(StringComparer.Ordinal);
+        Verbs = callableNames.Select(CanonicalSpelling).ToHashSet(StringComparer.Ordinal);
+    }
+
+    internal static string CanonicalWord(ReadOnlySpan<char> word) => Unicode15.Canonicalize(word.ToString());
+
+    private static string CanonicalSpelling(string spelling)
+    {
+        ArgumentNullException.ThrowIfNull(spelling);
+        var text = spelling.AsSpan();
+        var key = new StringBuilder(text.Length);
+        var offset = 0;
+        while (offset < text.Length)
+        {
+            var start = offset;
+            if (Rune.DecodeFromUtf16(text[offset..], out var first, out var size) != OperationStatus.Done ||
+                !Unicode15.IsLetter(first))
+                throw InvalidSpelling();
+            offset += size;
+            while (offset < text.Length && Rune.DecodeFromUtf16(text[offset..], out var next, out size) == OperationStatus.Done &&
+                Unicode15.IsContinuation(next))
+                offset += size;
+            key.Append(CanonicalWord(text[start..offset]));
+            if (offset == text.Length)
+                return key.ToString();
+
+            if (text[offset] == '.')
+            {
+                key.Append('.');
+                offset++;
+            }
+            else
+            {
+                var separator = offset;
+                while (offset < text.Length && text[offset] is ' ' or '\t')
+                    offset++;
+                if (offset == separator)
+                    throw InvalidSpelling();
+                key.Append(' ');
+            }
+        }
+        throw InvalidSpelling();
+
+        static ArgumentException InvalidSpelling() =>
+            new("A catalogue spelling must contain name words separated by ASCII horizontal trivia or adjacent dots.", nameof(spelling));
     }
 }
 

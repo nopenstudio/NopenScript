@@ -1,15 +1,20 @@
-using System.Collections.Immutable;
 using System.Text;
 using static Nopen.Compiler.Syntax.V6Parser;
 
 namespace Nopen.Compiler.Syntax;
 
-internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? context, Action<Cursor> charge)
+internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? context, Action<Cursor, int> charge)
 {
     internal sealed record Edge(Cursor Next, V6SyntaxCandidate Node);
-    private readonly record struct Name(Cursor Next, SourceSpan Span, string Key);
+    private readonly record struct Name(Cursor Next, SourceSpan Span, string Key, bool Qualified);
     private readonly record struct Operator(Cursor Next, SourceSpan Span, SuffixRole Role);
     private readonly string?[] spelling = new string?[input.Tokens.Length];
+
+    private readonly Dictionary<(int, int), bool> trivia = [];
+
+    // Bulk projection work is billed in blocks of 32 bytes or UTF-16 code units.
+    private void Charge(Cursor cursor, int length = 1) =>
+        charge(cursor, 1 + (length - 1) / 32);
 
     private static readonly (SuffixRole Role, string[] Words)[] Operators =
     [
@@ -21,7 +26,14 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
         (SuffixRole.Explicit, ["mek", "mak"])
     ];
 
-    private string Raw(int index) => spelling[index] ??= input.Source.GetText(input.Tokens[index].Span);
+    private string Raw(int index)
+    {
+        if (spelling[index] is { } cached)
+            return cached;
+        var span = input.Tokens[index].Span;
+        Charge(new(index), span.ByteLength);
+        return spelling[index] = input.Source.GetText(span);
+    }
     private SyntaxToken Token(Cursor cursor) => input.Tokens[cursor.Token];
 
     private SourcePosition Position(Cursor cursor) =>
@@ -29,15 +41,30 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
 
     private SourcePosition Inside(int token, int length)
     {
-        var start = input.Tokens[token].Span.Start;
-        var text = Raw(token).AsSpan(0, length);
-        var scalars = 0;
-        foreach (var _ in text.EnumerateRunes())
-            scalars++;
-        return start with { ByteOffset = start.ByteOffset + Encoding.UTF8.GetByteCount(text), Column = start.Column + scalars };
+        var raw = Raw(token);
+        if (length == raw.Length)
+            return input.Tokens[token].Span.End;
+        Charge(new(token, length), length);
+        return InteriorPosition(token, raw.AsSpan(0, length));
     }
 
-    internal SourceSpan DiagnosticSpan(Cursor cursor) => new(Position(cursor), Token(cursor).Span.End);
+    private SourcePosition InteriorPosition(int token, ReadOnlySpan<char> prefix)
+    {
+        var start = input.Tokens[token].Span.Start;
+        var bytes = 0;
+        var scalars = 0;
+        foreach (var rune in prefix.EnumerateRunes())
+        {
+            bytes += rune.Utf8SequenceLength;
+            scalars++;
+        }
+        return start with { ByteOffset = start.ByteOffset + bytes, Column = start.Column + scalars };
+    }
+
+    // A partial cursor can only originate in a decoded token. On failure, resolve
+    // that single prefix without charging again or traversing the rest of the input.
+    internal SourceSpan DiagnosticSpan(Cursor cursor) => new(cursor.Offset == 0 ? Token(cursor).Span.Start :
+        InteriorPosition(cursor.Token, spelling[cursor.Token].AsSpan(0, cursor.Offset)), Token(cursor).Span.End);
 
     internal SourceSpan Span(Cursor first, Cursor next)
     {
@@ -50,11 +77,17 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
     private Cursor After(int index, int offset) =>
         offset == Raw(index).Length ? new(index + 1) : new(index, offset);
 
-    private bool Horizontal(SourcePosition left, SourcePosition right)
+    private bool Horizontal(Cursor cursor, SourcePosition left, SourcePosition right)
     {
         if (left.Line != right.Line || left.ByteOffset >= right.ByteOffset)
             return false;
-        return input.Source.IsHorizontalTrivia(left.ByteOffset, right.ByteOffset);
+        var gap = (left.ByteOffset, right.ByteOffset);
+        if (!trivia.TryGetValue(gap, out var horizontal))
+        {
+            Charge(cursor, gap.Item2 - gap.Item1);
+            trivia.Add(gap, horizontal = input.Source.IsHorizontalTrivia(gap.Item1, gap.Item2));
+        }
+        return horizontal;
     }
 
     private bool IsKnown(Name name, string category, bool allowSelf = false) =>
@@ -79,9 +112,10 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
         var key = context is not null ? new StringBuilder() : null;
         var first = Position(cursor);
         var current = cursor;
+        var dotted = false;
         while (Word(current, allowSelf))
         {
-            charge(current);
+            Charge(current);
             var raw = Raw(current.Token);
             if (!ValidNameStart(raw, current.Offset))
                 yield break;
@@ -95,15 +129,21 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
                     // Keep just real role boundaries, without splitting arbitrary raw words.
                     if (!RolesAt(new(current.Token, cut), prefix: false).Any())
                         continue;
-                    var partial = key is null ? "" : CopyKey(key, current) + Canonical(raw[current.Offset..cut], current);
-                    yield return new(new(current.Token, cut), new(first, Inside(current.Token, cut)), partial);
+                    var partial = key is null ? "" : CopyKey(key, current) + Canonical(raw.AsSpan(current.Offset, cut - current.Offset), current);
+                    yield return new(new(current.Token, cut), new(first, Inside(current.Token, cut)), partial, dotted);
                 }
             }
             if (key is not null)
-                key.Append(Canonical(raw[current.Offset..], current));
+            {
+                // Whole lexical words already carry the same pinned canonical form.
+                var word = current.Offset == 0 ? Token(current).CanonicalName! :
+                    Canonical(raw.AsSpan(current.Offset), current);
+                Charge(current, word.Length);
+                key.Append(word);
+            }
             var end = Token(current).Span.End;
             var next = new Cursor(current.Token + 1);
-            yield return new(next, new(first, end), key is null ? Token(current).CanonicalName == "bu" ? "bu" : "" : CopyKey(key, current));
+            yield return new(next, new(first, end), key is null ? Token(current).CanonicalName == "bu" ? "bu" : "" : CopyKey(key, current), dotted);
             if (Token(current).CanonicalName == "bu")
                 yield break;
             if (qualified && Token(next).Kind == TokenKind.Dot && Position(next).ByteOffset == end.ByteOffset)
@@ -112,11 +152,12 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
                 if (Word(afterDot, false) && Position(afterDot).ByteOffset == Token(next).Span.End.ByteOffset)
                 {
                     key?.Append('.');
+                    dotted = true;
                     current = afterDot;
                     continue;
                 }
             }
-            if (!Word(next, false) || !Horizontal(end, Position(next)))
+            if (!Word(next, false) || !Horizontal(current, end, Position(next)))
                 yield break;
             key?.Append(' ');
             current = next;
@@ -125,15 +166,14 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
 
     private string CopyKey(StringBuilder key, Cursor cursor)
     {
-        for (var i = 0; i < key.Length; i += 32) charge(cursor);
+        Charge(cursor, key.Length);
         return key.ToString();
     }
 
-    private string Canonical(string text, Cursor cursor)
+    private string Canonical(ReadOnlySpan<char> text, Cursor cursor)
     {
-        for (var i = 0; i < text.Length; i += 32)
-            charge(cursor);
-        return Unicode15.Canonicalize(text);
+        Charge(cursor, text.Length);
+        return V6SyntaxContext.CanonicalWord(text);
     }
 
     private IEnumerable<Operator> RolesAt(Cursor start, bool prefix)
@@ -146,7 +186,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
             var end = start.Offset + length;
             if (end < raw.Length && (char.IsLowSurrogate(raw[end]) || !prefix))
                 continue;
-            var part = Canonical(raw.Substring(start.Offset, length), start);
+            var part = Canonical(raw.AsSpan(start.Offset, length), start);
             foreach (var (role, words) in Operators)
                 if (Array.IndexOf(words, part) >= 0)
                     yield return new(After(start.Token, end), new(Position(start), Inside(start.Token, end)), role);
@@ -167,7 +207,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
                 if (op.Role != role)
                     continue;
                 var joined = name.Span.End.ByteOffset == op.Span.Start.ByteOffset;
-                if (joined || Horizontal(name.Span.End, op.Span.Start))
+                if (joined || Horizontal(cursor, name.Span.End, op.Span.Start))
                     yield return (op.Next, new(category, new(name.Span.Start, op.Span.End), name.Span, op.Span,
                         role, joined ? RolePlacement.PostfixJoined : RolePlacement.PostfixSeparated));
             }
@@ -179,7 +219,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
                 continue;
             var next = Position(op.Next);
             var joined = op.Span.End.ByteOffset == next.ByteOffset;
-            if (!joined && !Horizontal(op.Span.End, next))
+            if (!joined && !Horizontal(cursor, op.Span.End, next))
                 continue;
             foreach (var name in Names(op.Next, !parameter, allowSelf, fragments: false))
             {
@@ -195,8 +235,13 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
         }
     }
 
-    private string Key(Name name, Cursor cursor) =>
-        name.Key.Length > 0 ? name.Key : Canonical(input.Source.GetText(name.Span), cursor);
+    private string Key(Name name, Cursor cursor)
+    {
+        if (name.Key.Length > 0)
+            return name.Key;
+        Charge(cursor, name.Span.ByteLength);
+        return Canonical(input.Source.GetText(name.Span), cursor);
+    }
 
     public List<Edge> Scan(Cursor cursor, string category)
     {
@@ -206,19 +251,27 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
             return result;
         void Add(Cursor end, V6Surface surface)
         {
-            charge(cursor);
+            Charge(cursor);
             result.Add(new(end, new V6SyntaxCandidate(surface.Category, surface.Span, surface)));
         }
 
-        if (category is "NAME" or "TARGET" or "VERB" or "BARE" or "TYPE_NAME")
+        if (category is "NAME" or "TARGET" or "VERB" or "BARE" or "TYPE_NAME" or "QUALIFIED_NAME")
         {
             // Infix word boundaries are only available to a role and its own operand.
             // A callable or declaration cannot start in another lexical word.
-            if (cursor.Offset != 0 && category != "NAME")
+            var selected = category == "QUALIFIED_NAME";
+            if (cursor.Offset != 0 && category != "NAME" && !selected)
                 return result;
-            foreach (var name in Names(cursor, category is "VERB" or "TYPE_NAME", false, category == "NAME"))
+            // A selector starts at a lexical token boundary, even when the
+            // name starts inside a joined prefix role.
+            foreach (var name in Names(cursor, selected || category is "VERB" or "TYPE_NAME", false,
+                         fragments: category == "NAME"))
+            {
+                if (selected && (!name.Qualified || Token(name.Next).Kind is not (TokenKind.Underscore or TokenKind.SubscriptDigits)))
+                    continue;
                 if (category == "TYPE_NAME" || IsKnown(name, category))
-                    Add(name.Next, new(category == "TYPE_NAME" ? "NAME" : category, name.Span, name.Span));
+                    Add(name.Next, new(selected || category == "TYPE_NAME" ? "NAME" : category, name.Span, name.Span));
+            }
             return result;
         }
 
@@ -243,8 +296,8 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
                 {
                     if (op.Role != r) continue;
                     var isJoinedPrefix = op.Span.End.ByteOffset == Position(op.Next).ByteOffset;
-                    if (prefix && !isJoinedPrefix && !Horizontal(op.Span.End, Position(op.Next))) continue;
-                    if (spaced && !Horizontal(preceding, op.Span.Start)) continue;
+                    if (prefix && !isJoinedPrefix && !Horizontal(cursor, op.Span.End, Position(op.Next))) continue;
+                    if (spaced && !Horizontal(cursor, preceding, op.Span.Start)) continue;
                     if (joined && preceding.ByteOffset != op.Span.Start.ByteOffset) continue;
                     var placement = prefix
                         ? isJoinedPrefix ? RolePlacement.PrefixJoined : RolePlacement.PrefixSeparated

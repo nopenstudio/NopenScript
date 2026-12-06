@@ -31,7 +31,7 @@ Indexed invocations are represented by the selected operand of grouped
 syntax, avoiding an equivalent second derivation. Scope, selection,
 ordinal and distinct role derivations remain in the graph. The historical
 64/32/256 parser budgets and adapter are unchanged. The v6 chart is
-iterative, with a 256 enclosure depth check and a separate visited-work
+iterative, with a 256 parenthesis/brace/bracket enclosure check and a separate visited-work
 budget of 4,096 units per lexical token (minimum 4,096, hard ceiling
 16,000,000). Predictions, scans, name-prefix copies, state insertions
 and completed-state propagation consume work. Exhaustion gives
@@ -139,3 +139,124 @@ The three syntax controls are counted separately from the ten design Parser
 cases. The earlier explicit-catalogue negative control is represented by
 the corrected original case. The Release build, smoke and 42 historical,
 39 migration and six v6 token results above are initial-checkpoint evidence.
+
+## R2: independent review corrections
+
+[Management order](https://github.com/nopenstudio/NopenScript/pull/34#issuecomment-7451178192) · [Independent FAIL at R1](https://github.com/nopenstudio/NopenScript/pull/34#issuecomment-7445299555)
+
+The production Release adapter at `803a10444b023505c2f0f4673a0ccd8435e2984e`
+returned `E_PARSE` for all eight qualified selector inputs. The separated
+prefix counterexample `yı Sys.Panel_6_ sil.` failed on bytes [4,7).
+The corrected grammar projection has a dedicated qualified base that must
+consume at least one complete selector. The scanner retains adjacent dots,
+original segment spans, and the selected base as a `NAME` surface. The
+path works inside scoped operands, Tut, and arguments. Direct qualified
+Read still uses its prior path. A standalone dotted bare operand remains
+invalid under the targeted catalogue.
+
+The chart charges each enclosure prepass token and batches variable
+source work in units of up to 32 input bytes or UTF-16 code units. It bills
+the first raw-token decode and first scan of each cached horizontal gap,
+partial scalar-position traversal, normalization and canonical key
+materialization. Whole words reuse the Lexer's pinned canonical spelling.
+The chart budget is unchanged. Initial token storage is token-linear.
+Source loading and lexing are separate from chart work. A resource
+diagnostic resolves at most one already-decoded token prefix without
+calling the budget again. The 256 enclosure guard covers parentheses,
+braces and brackets. ASCII selectors, unary chains and packed
+alternatives are bounded by iterative chart work and the existing
+separate 25,000-node-and-edge projection guard.
+
+Names and callables canonicalize each word with the same Unicode15/Turkish
+NFC contract as source projection. Internal ASCII spaces and tabs collapse
+to one space. Adjacent dots are preserved. Empty names, invalid segment
+boundaries, newlines and NBSP are rejected. Catalogue entries still
+provide spelling categories only.
+
+The runner matches ordered children of one complete packed derivation.
+It memoizes reachable pattern offsets and leaves other alternatives
+available. Disconnecting the callable or coordinate in a real returned
+graph fails the witness. The runner checks selected case IDs and counts
+and exits unsuccessfully on any mandatory unsupported or missing result.
+`CALL.RAW-SUM` and `SELECT.NESTED` use their original unrestricted inputs.
+ECTX-001 still applies only to `CALL.LITERAL-PREFIX`.
+
+### Execution and results
+
+Linux 6.18.64 x86-64, Xeon Platinum 8573C, .NET SDK 10.0.100, Release.
+Compiler and frontend adapter built with zero warnings or errors.
+The compiler smoke, generated grammar check and six-fixture integrity
+check passed.
+
+```sh
+node scripts/generate_v6_grammar.mjs --check
+dotnet build Tests/Golden/V6Frontend -c Release --disable-build-servers -p:UseSharedCompilation=false -m:1
+bash Tests/smoke-compiler.sh
+node Tests/Golden/run.mjs check
+dotnet Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll --self-test
+dotnet Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll --r2-resource
+node Tests/Golden/v6-frontend.mjs --r2
+```
+
+R2 executed 39/39 migrated front-end cases (2 source, 22 Lexer and 15
+Parser). Three superseded records retained their successors. The v6
+design Parser passed 10/10, ECTX-001 controls 3/3, and new qualified and
+catalogue controls 22/22. Binder, declaration and permission results remain
+50/15/3 PENDING. Historical production Lexer, SourceText and Parser paths
+have no R2 delta. Their 42 historical passes and six separate v6 design
+Lexer passes are the initial-checkpoint evidence.
+
+| Per-case group | Production result |
+| --- | --- |
+| migration / source | `SRC.UTF8-PRECEDENCE`, `SRC.UTF8-BEFORE-TAG` |
+| migration / token | `LEX.BYTE-SUFFIX`, `LEX.TURKISH-NFC`, `LEX.MACRO`, `LEX.NUL-SUPPLEMENTARY`, `LEX.BOM-SUBSCRIPT`, `LEX.BYTE-LONG`, `LEX.BYTE-THIRD`, `LEX.BYTE-SHORT`, `LEX.NUL`, `LEX.NUL-COMMENT`, `LEX.BOM-MACRO`, `LEX.BOM-CRLF`, `LEX.BOM-COMMENT`, `LEX.BAD-ESCAPE`, `LEX.CHAR-COMBINING`, `LEX.SEMICOLON`, `LEX.MACRO-NBSP`, `LEX.MALFORMED-MACRO`, `LEX.DOT-ORDINAL`, `LEX.DECIMAL-SPANS`, `LEX.QUALIFIED-BOUNDARY`, `LEX.DECODE-PRECEDENCE` |
+| migration / parser | `PAR.EMPTY`, `PAR.PRECEDENCE`, `PAR.ORDINAL`, `PAR.INDEX-NESTED`, `PAR.INDEX-UNICODE`, `PAR.ZERO-VS-OBJECT`, `PAR.PIPELINES`, `PAR.EMPTY-GROUP`, `PAR.PAREN`, `PAR.BRACKET`, `PAR.UNTERMINATED`, `PAR.OLD-BLOCK-BALANCED`, `BIND.PARSE-BEFORE-TYPE`, `PAR.FIVE-SUFFIX-NO-COMMA`, `PAR.QUALIFIED-BOUNDARY` |
+| v6-design / parser | `CALL.MISSING-VERB`, `CALL.MISSING-COMMA`, `CALL.RAW-SUM`, `SELECT.NESTED`, `ORD.TRANSFER-NOT-VALUE`, `CALL.LITERAL-PREFIX`, `CALL.ROLE-NOT-A-VERB`, `CALL.NONNAME-SEPARATED-POSTFIX`, `SELECT.SCOPED.MISSING-BASE`, `SELECT.SCOPED.MISSING-COORDINATE` |
+| context-control / parser | `ECTX-001.UNRESTRICTED`, `ECTX-001.MULTIWORD-ONLY`, `ECTX-001.POSTFIX-SYNTAX` |
+| r2-control / parser | `QUALIFIED.ASCII.PrefixSeparated`, `QUALIFIED.ASCII.PrefixJoined`, `QUALIFIED.ASCII.PostfixJoined`, `QUALIFIED.ASCII.PostfixSeparated`, `QUALIFIED.UNICODE.PrefixSeparated`, `QUALIFIED.UNICODE.PrefixJoined`, `QUALIFIED.UNICODE.PostfixJoined`, `QUALIFIED.UNICODE.PostfixSeparated`, `QUALIFIED.SCOPE-NESTED`, `QUALIFIED.READ-TUT`, `QUALIFIED.ARGUMENT`, `QUALIFIED.TERMINATOR`, `QUALIFIED.DISTINCT`, `QUALIFIED.REJECT.GAP-DOT`, `QUALIFIED.REJECT.INCOMPLETE-DOT`, `QUALIFIED.REJECT.INCOMPLETE-COORD`, `QUALIFIED.REJECT.DOUBLE-ROLE`, `QUALIFIED.REJECT.NONNAME-PREFIX`, `QUALIFIED.REJECT.NO-BARE`, `CATALOGUE.CANONICAL`, `CATALOGUE.RAW-TAB`, `CATALOGUE.RAW-SPACES` |
+
+New parser negative ranges are half-open UTF-8 byte offsets. Gap at dot
+and incomplete dot both returned `E_PARSE` at [4,7). Incomplete coordinate
+returned [14,15), double role [17,20), non-name prefix [13,16), and
+standalone dotted bare [0,3). ECTX-001 still returns parser `E_PARSE`
+at [13,16). Each accepted qualified surface verifies the complete linked
+base, selector, coordinate, role and callable with exact source positions.
+
+### Focused resource evidence
+
+The same Release probes ran on R1 and R2 in this environment. Times are
+one-shot and include decode and lexing. Allocations are current-thread bytes.
+
+| Probe | R1 ms / bytes | R2 ms / bytes |
+| --- | ---: | ---: |
+| 250 flat | 106.91 / 29,919,576 | 105.81 / 31,198,936 |
+| 500 flat | 256.47 / 59,802,912 | 229.76 / 62,358,272 |
+| 40 scoped | 105.70 / 13,423,128 | 58.46 / 14,126,536 |
+| 80 scoped | 308.01 / 26,126,152 | 240.85 / 28,211,856 |
+| 600 ambiguous words to E_RESOURCE | 2,289.18 / unmeasured | 1,523.65 / unmeasured |
+
+Allocation rose on these successful probes. The timings do not establish
+a throughput guarantee or NS-PERF-001 acceptance.
+
+The following R2 figures time only the chart on already-lexed input.
+Observed diagnostics were identical on immediate repeat. The unit
+column is the applicable budget ceiling, not the number consumed on
+successful cases.
+
+| Probe | Ceiling | Result and byte range | ms / allocated bytes |
+| --- | ---: | --- | ---: |
+| Astral joined split | 12,288 | OK, base [3,2051) | 31.46 / 377,176 |
+| 64 KiB horizontal trivia | 20,480 | OK | 2.72 / 166,984 |
+| Nested ASCII selectors | 454,656 | OK | 9.21 / 3,726,120 |
+| Nested mixed selectors | 602,112 | OK | 15.56 / 4,577,592 |
+| Malformed mixed selector | 36,864 | E_PARSE [9,10) | 1.31 / 284,128 |
+| Enclosure 257 | 2,117,632 | E_RESOURCE [256,257) | 0.03 / 5,120 |
+| Oversized horizontal gap | 16,384 | E_RESOURCE [0,3) | 0.08 / 12,760 |
+| Oversized identifier decode | 12,288 | E_RESOURCE [0,524291) | 0.09 / 12,584 |
+| Work exhausted at an interior scalar split | 12,288 | E_RESOURCE [28003,28005) | 4.17 / 820,744 |
+
+All seven frozen files match `816b82c` by Git diff. The historical corpus
+SHA-256 is `a68378f5fb2d674716877161e91cf87293fff97b1062d9808ffab317cf4d5c0d`.
+The v6 candidate SHA-256 is
+`0d9b70088ac7dfd06825908c86bd5ee989899a521eba127ccb619adc228d4048`.
+Six binary fixtures, ABI v1.0/v1.1 and NS-PERF-001 are byte-identical to R1.

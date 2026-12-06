@@ -34,6 +34,11 @@ refine('postfix role? | prefixed_named',
   'postfix joined_role? | named_postfix spaced_role | prefixed_named');
 refine('prefixed_named: role named_postfix | "ENTER"+ role',
   'prefixed_named: prefix_role named_postfix | "ENTER"+ prefix_role');
+refine('prefix_role "NAME" selector*', 'prefix_role ("NAME" selector* | qualified_selection)');
+refine('named_postfix: ("ENTER"* "NAME" | "SELF") selector*',
+  'named_postfix: ("ENTER"* "NAME" | "SELF") selector* | "ENTER"* qualified_selection');
+refine('postfix: primary selector*',
+  'postfix: primary selector* | "ENTER"* qualified_selection\nqualified_selection: "QUALIFIED_NAME" selector+');
 refine('role: "R_TRANSFER" | "R_CONFIGURE" | "R_READ"',
   ['joined', 'spaced', 'prefix'].map(mode => mode + '_role: ' +
     ['TRANSFER', 'CONFIGURE', 'READ'].map(role => '"' + mode.toUpperCase() + '_' + role + '"').join(' | ')

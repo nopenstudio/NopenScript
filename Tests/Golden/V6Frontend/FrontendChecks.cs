@@ -120,6 +120,79 @@ internal static class FrontendChecks
         }
     }
 
+    internal static void ResourceAndCatalogue()
+    {
+        foreach (var invalid in new[] { "", " Uzun Ad", "Uzun Ad ", "Sys. Panel",
+            "Sys .Panel", "Sys..Panel", "Sys.", "Uzun\nAd", "Uzun\u00a0Ad", "9Ad", "\ud800" })
+        {
+            RejectCatalogue(() => new([invalid], []));
+            RejectCatalogue(() => new([], [invalid]));
+        }
+        Console.WriteLine("PASS invalid catalogue boundaries for names and callables");
+
+        var astralName = string.Concat(Enumerable.Repeat("𐐀", 512));
+        Resource("astral joined split", "ın" + astralName + ".", [astralName], null,
+            tree =>
+            {
+                var read = Nodes(tree.Root, 25_000)!.Single(n => n.Category == "READ").Surface!;
+                Require(read.NameSpan!.Value.Start == new SourcePosition(3, 1, 3));
+                Require(read.NameSpan.Value.End == new SourcePosition(2051, 1, 515));
+            });
+        Resource("64 KiB horizontal trivia", "ın" + new string(' ', 65536) + "\tUzun Ad.",
+            ["Uzun Ad"], null);
+        Resource("nested ASCII selectors", string.Concat(Enumerable.Repeat("A_", 36)) + "1" + new string('_', 36) + ".",
+            ["A"], null);
+        Resource("nested mixed selectors", string.Concat(Enumerable.Repeat("A₆_", 36)) + "1" + new string('_', 36) + ".",
+            ["A"], null);
+        Resource("malformed mixed selector", "A₆_B_1_.", ["A", "B"], "E_PARSE");
+        Resource("enclosure 257", new string('(', 257) + "1" + new string(')', 257) + ".", [], "E_RESOURCE");
+        Resource("over-budget horizontal trivia", "ın" + new string(' ', 524288) + "A.", ["A"], "E_RESOURCE");
+        var overBudgetWord = "ın" + string.Concat(Enumerable.Repeat("𐐀", 131072));
+        Resource("over-budget identifier decode", overBudgetWord + ".", [], "E_RESOURCE");
+        Resource("over-budget scalar splits", "ın" + string.Concat(Enumerable.Repeat("𐐀", 7000)) + "in.", [], "E_RESOURCE",
+            expectedSpan: new(new(28003, 1, 7003), new(28005, 1, 7005)));
+    }
+
+    private static void RejectCatalogue(Func<V6SyntaxContext> create)
+    {
+        try { create(); }
+        catch (ArgumentException e) when (e.ParamName == "spelling") { return; }
+        throw new InvalidOperationException("Accepted an invalid catalogue spelling.");
+    }
+
+    private static void Resource(string title, string text, string[] names, string? expected,
+        Action<V6ProgramSyntax>? check = null, SourceSpan? expectedSpan = null)
+    {
+        var context = new V6SyntaxContext(names, []);
+        var source = SourceText.FromUtf8(Encoding.UTF8.GetBytes(text), "resource.ns");
+        var lexed = Lexer.Lex(source, SourceDialect.V60);
+        var limit = Math.Min(16_000_000, Math.Max(4096L, 4096L * lexed.Tokens.Length));
+        SourceDiagnostic? previous = null;
+        for (var attempt = 0; attempt < (expected is null ? 1 : 2); attempt++)
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            var watch = Stopwatch.StartNew();
+            SourceDiagnostic? observed = null;
+            V6ProgramSyntax? tree = null;
+            try { tree = V6Parser.Parse(lexed, context); }
+            catch (SourceException e) { observed = e.Diagnostic; }
+            watch.Stop();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            if (observed?.Code != expected)
+                throw new InvalidOperationException($"{title}: expected {expected ?? "OK"}, got {observed?.Code ?? "OK"}.");
+            if (attempt > 0)
+                Require(observed == previous);
+            if (expectedSpan is not null)
+                Require(observed?.Span == expectedSpan);
+            previous = observed;
+            if (attempt == 0)
+                Console.WriteLine($"PASS {title}: {observed?.Code ?? "OK"} {observed?.Span}; {limit} unit ceiling; " +
+                    $"{watch.Elapsed.TotalMilliseconds:F2} ms; {allocated} thread allocation bytes");
+            if (tree is not null)
+                check?.Invoke(tree);
+        }
+    }
+
     private static void Measure(string title, string text, string[] names, string[] verbs)
     {
         var start = GC.GetAllocatedBytesForCurrentThread();

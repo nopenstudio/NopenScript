@@ -7,6 +7,12 @@ if (args is ["--self-test"])
     return;
 }
 
+if (args is ["--r2-resource"])
+{
+    FrontendChecks.ResourceAndCatalogue();
+    return;
+}
+
 using var request = JsonDocument.Parse(Console.OpenStandardInput());
 var root = request.RootElement;
 var version = root.GetProperty("version").GetInt32();

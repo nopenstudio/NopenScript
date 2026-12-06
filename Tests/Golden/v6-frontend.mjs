@@ -11,8 +11,9 @@ const candidates = JSON.parse(frozenCandidates).vectors;
 const config = read('v6-frontend.config.json');
 const applicable = new Set(['source', 'token', 'parser']);
 const args = process.argv.slice(2);
-assert(args.length === 0 || (args.length === 1 && args[0] === '--parser-only'));
-const parserOnly = args.length === 1;
+assert(args.length === 0 || (args.length === 1 && ['--parser-only', '--r2'].includes(args[0])));
+const parserOnly = args[0] === '--parser-only';
+const focused = args[0] === '--r2';
 
 function invoke(command, payload) {
   const result = spawnSync(command[0], command.slice(1), {
@@ -92,7 +93,8 @@ function inspect(test, response, historical) {
       });
       return ['PASS', 'ECTX-001: actual parser E_PARSE [13,16)'];
     }
-    return ['PASS', response.diagnostic.stage + ' ' + response.diagnostic.code];
+    return ['PASS', response.diagnostic.stage + ' ' + response.diagnostic.code +
+      (test.id === 'CALL.RAW-SUM' ? ' (original unrestricted syntax)' : '')];
   }
   assert.equal(response.status, 'ok', JSON.stringify(response.diagnostic ?? response.status));
   if (historical) {
@@ -127,48 +129,122 @@ function inspect(test, response, historical) {
   return ['PASS', 'source'];
 }
 
-function inspectSyntax(test, ast) {
+// Match ordered children in one packed derivation. Each memo entry stores only
+// reachable pattern offsets, never flattened alternatives or their products.
+function syntaxGraph(ast, source) {
+  const bytes = Buffer.from(source);
+  const raw = span => bytes.subarray(span.start[0], span.end[0]).toString();
   assert.equal(ast[0].category, 'program');
-  const category = (head, raw) => ast.filter(node => node.category === head &&
-    (raw === undefined || bytes.subarray(node.span.start[0], node.span.end[0]).toString() === raw));
-  const bytes = Buffer.from(test.input.utf8);
+  function match(id, pattern) {
+    const memo = new Map();
+    function step(index, offset) {
+      const key = index * (pattern.length + 1) + offset;
+      if (memo.has(key)) return memo.get(key);
+      const node = ast[index];
+      const spec = pattern[offset];
+      const ends = new Set();
+      if (node.category === "@sequence" && node.alternatives.length === 0) ends.add(offset);
+      memo.set(key, ends);
+      if (spec && node.category === spec.category &&
+          (spec.raw === undefined || raw(node.span) === spec.raw) &&
+          (spec.check === undefined || spec.check(node)) &&
+          (spec.children === undefined || match(index, spec.children)))
+        ends.add(offset + 1);
+      // Only a complete family supplies edges, in production order. A leaf
+      // with no matching terminal cannot be skipped.
+      for (const family of node.alternatives) {
+        let positions = new Set([offset]);
+        for (const child of family) {
+          const next = new Set();
+          for (const position of positions)
+            for (const end of step(child, position)) next.add(end);
+          positions = next;
+        }
+        for (const end of positions) ends.add(end);
+      }
+      return ends;
+    }
+    return step(id, 0).has(pattern.length);
+  }
+  return { raw, matches: pattern => match(0, pattern) };
+}
+
+const term = (category, raw, check) => ({category, raw, check});
+const branch = (category, ...children) => ({category, children});
+const dot = term('DOT', '.');
+const selector = (...coordinate) => branch('selector', term('SUB', '_'), ...coordinate, term('SUB', '_'));
+const statement = (...children) => branch('statement', ...children);
+
+function inspectSyntax(test, ast) {
+  const graph = syntaxGraph(ast, test.input.utf8);
   const expected = test.expected.observation ?? test.expected;
+  let pattern;
   if (expected.selectorBase) {
-    assert(category('NAME', expected.selectorBase).length && category('NAME', expected.innerSelectorBase).length);
-    assert(category('selector', '_B_({1 tut.})__').length);
-    assert(category('selector', '_({1 tut.})_').length && category('group', '({1 tut.})').length);
+    assert.equal(expected.innerCoordinate, 'GroupedBlock');
+    pattern = [statement(branch('grouped', term('R_CONFIGURE', 'yı'),
+      term('NAME', expected.selectorBase), selector(term('NAME', expected.innerSelectorBase),
+        selector(branch('group', term('LP', '('), branch('body', term('LB', '{'),
+          statement(term('INT', '1'), term('KEEP', 'tut'), dot), term('RB', '}')), term('RP', ')')))),
+      term('VERB', 'sil')), dot)];
   } else if (expected.node === 'RootLoop') {
-    assert.equal(category('statement').length, expected.statements.length);
+    assert.deepEqual(expected.statements, []);
+    pattern = [];
   } else if (expected.shape) {
-    assert(category('unary', '-A_1_').length);
-    assert(category('product', '-A_1_ * 2').length);
-    assert(category('sum', '-A_1_ * 2 + 3').length);
+    const [add, [multiply, [negate, [select, base, [index]]], factor], addend] = expected.shape;
+    assert.deepEqual([add, multiply, negate, select], ['Add', 'Multiply', 'Negate', 'Select']);
+    pattern = [statement(branch('sum', branch('product', branch('unary', term('MINUS', '-'),
+      branch('postfix', term('NAME', base), selector(term('INT', String(index))))),
+    term('STAR', '*'), term('INT', String(factor))), term('PLUS', '+'), term('INT', String(addend))), dot)];
   } else if (expected.parameter) {
-    const ordinal = category('ORD')[0];
-    assert.equal(Number(ordinal.surface.raw.slice(0, -1)), expected.parameter.ordinal);
-    assert(ast.some(n => n.category === 'PARAM_CONFIGURE' && n.surface.role === expected.parameter.role));
+    const parameter = branch('parameter_value', term('ORD', expected.parameter.ordinal + '.'),
+      term('PARAM_CONFIGURE', 'Parametreyi', n => n.surface.role === expected.parameter.role));
+    pattern = [branch('declaration', term('CREATE'), term('MACRO'), term('COLON'),
+      branch('signature', term('NAME', 'Tam Sayı')),
+      branch('body', term('LB'), statement(branch('emit', parameter, term('KEEP'), dot)), term('RB')))];
   } else if (expected.selectors) {
-    for (const raw of ['_B_1__', '_1_', '_2_', '_3_', '_2,3,4_'])
-      assert(category('selector', raw).length, raw);
+    function selection([base, ...coordinates]) {
+      const baseTerms = Array.isArray(base) ? selection(base) : [term('NAME', base)];
+      const coordinatesWithCommas = coordinates.flatMap((value, index) => [
+        ...(index ? [term('COMMA')] : []), ...(Array.isArray(value) ? selection(value) : [term('INT', String(value))]),
+      ]);
+      return [...baseTerms, selector(...coordinatesWithCommas)];
+    }
+    pattern = expected.selectors.map(value => statement(branch('postfix', ...selection(value)), dot));
   } else if (expected.selections) {
-    for (const selection of expected.selections)
-      assert(ast.some(n => ['INT', 'SUBDIGITS'].includes(n.category) &&
+    pattern = expected.selections.map((selection, index) => {
+      const coordinate = term(index === 0 ? 'INT' : 'SUBDIGITS', undefined, n =>
         JSON.stringify(n.span) === JSON.stringify(selection.span) &&
-        Number(n.category === 'SUBDIGITS'
-          ? [...n.surface.raw].map(c => c.codePointAt(0) - '₀'.codePointAt(0)).join('')
-          : n.surface.raw) === selection.coordinate), JSON.stringify(selection));
+        Number(index === 0 ? n.surface.raw :
+          [...n.surface.raw].map(c => c.codePointAt(0) - '₀'.codePointAt(0)).join('')) === selection.coordinate);
+      return statement(branch('postfix', term('NAME', 'A'),
+        index === 0 ? selector(coordinate) : branch('selector', coordinate)), dot);
+    });
   } else if (expected.declarations) {
-    assert.equal(category('declaration').length, expected.declarations.length);
-    assert.equal(category('signature').length, 1);
-    assert(category('signature', '()').length);
+    assert.deepEqual(expected.declarations, ['Fiil', 'NESNE']);
+    assert.equal(expected.arity, 0);
+    pattern = [
+      branch('declaration', term('CREATE'), term('MACRO', '|F|'), term('COLON'),
+        branch('signature', term('LP'), term('RP')),
+        branch('body', term('LB'), statement(term('INT', '1'), term('KEEP'), dot), term('RB'))),
+      branch('declaration', term('CREATE'), term('MACRO', '|X|'), term('COLON'),
+        branch('body', term('LB'), term('RB'))),
+      statement(branch('command', term('BARE', 'F'), dot)),
+    ];
   } else if (expected.targets) {
-    assert.equal(category('pipeline').length, expected.targets.length);
-    assert.deepEqual(category('VERB').map(x => x.surface.raw), expected.targets);
-    assert(category('INT').every(x => Number(x.surface.raw) === 10));
+    assert.equal(expected.pipelineArguments.length, expected.targets.length);
+    pattern = expected.targets.map((target, index) => {
+      const argument = branch('expression', term('INT', String(expected.pipelineArguments[index])));
+      const callable = term('VERB', target);
+      return statement(index === 0
+        ? branch('pipeline', argument, term('RIGHT'), callable)
+        : branch('pipeline', callable, term('LEFT'), argument), dot);
+    });
   } else {
     return ['PENDING', 'AST projection does not cover this observation'];
   }
-  return ['PASS', 'source-backed AST'];
+  assert(graph.matches(pattern), 'Missing complete connected syntax derivation');
+  return ['PASS', ['CALL.RAW-SUM', 'SELECT.NESTED'].includes(test.id)
+    ? 'original unrestricted syntax evidence' : 'connected source-backed AST'];
 }
 
 function run(group, test, old, context = contextOf(test), check = inspect) {
@@ -193,7 +269,7 @@ function run(group, test, old, context = contextOf(test), check = inspect) {
 const results = [];
 for (const [i, test] of historic.entries()) {
   if (parserOnly || !applicable.has(test.stage)) continue;
-  results.push(run('legacy', test, true));
+  if (!focused) results.push(run('legacy', test, true));
   const entry = migration[i];
   assert.equal(entry.historicalId, test.id);
   if (entry.disposition === 'superseded') {
@@ -205,24 +281,31 @@ for (const [i, test] of historic.entries()) {
     stage: entry.targetStage, producingStage: entry.producingStage }, false));
 }
 for (const fixture of candidates) {
-  if (parserOnly && applicable.has(fixture.stage) && fixture.stage !== 'parser') continue;
+  if ((parserOnly || focused) && applicable.has(fixture.stage) && fixture.stage !== 'parser') continue;
   results.push(run('v6-design', fixture, false,
     fixture.id === override.fixture ? override.catalogue : contextOf(fixture)));
 }
 
 function callShape(test, response, receiverCategory, receiver, role, placement) {
   assert.equal(response.status, 'ok');
-  const bytes = Buffer.from(test.input.utf8);
-  const raw = span => bytes.subarray(span.start[0], span.end[0]).toString();
-  const terminals = response.ast.filter(node => node.surface);
-  assert(response.ast.some(node => node.category === 'external'));
-  const candidate = terminals.find(node => node.category === receiverCategory &&
-    node.surface.placement === placement && raw(node.surface.nameSpan) === receiver &&
-    raw(node.surface.roleSpan) === role);
-  assert(candidate, 'Expected receiver spelling, role and placement in real AST');
-  assert(terminals.some(node => node.category === 'TEXT' && node.surface.raw === '"x"'));
-  assert(terminals.some(node => node.category === 'VERB' && node.surface.raw === 'yazdır'));
-  return candidate.surface;
+  const graph = syntaxGraph(response.ast, test.input.utf8);
+  const callable = term('VERB', 'yazdır');
+  const text = term('TEXT', '"x"');
+  const postfix = receiverCategory === 'TRANSFER';
+  let surface;
+  const receiverTerm = term(receiverCategory, undefined, n => {
+    if (n.surface.placement !== placement || graph.raw(n.surface.nameSpan) !== receiver ||
+        graph.raw(n.surface.roleSpan) !== role) return false;
+    if (!postfix && (n.surface.nameSpan.start[0] !== 0 || n.surface.nameSpan.end[0] !== 8 ||
+        n.surface.roleSpan.start[0] !== 9 || n.surface.roleSpan.end[0] !== 12)) return false;
+    surface = n.surface;
+    return true;
+  });
+  const operand = postfix ? branch('operand', text, term('R_CONFIGURE', 'yı',
+    n => n.surface.placement === 'PostfixJoined')) : branch('operand', text);
+  assert(graph.matches([statement(branch('external', receiverTerm, branch('arguments', operand), callable), dot)]),
+    'Expected connected receiver, literal argument and callable');
+  return surface;
 }
 
 for (const [suffix, catalogue] of [
@@ -242,16 +325,175 @@ results.push(run('context-control', {
   ...literalPostfix, id: 'ECTX-001.POSTFIX-SYNTAX', stage: 'parser',
 }, false, override.catalogue, (test, response) => {
   callShape(test, response, 'TRANSFER', 'Konsol', 'a', 'PostfixSeparated');
-  assert(response.ast.some(node => node.category === 'R_CONFIGURE' &&
-    node.surface?.raw === 'yı' && node.surface.placement === 'PostfixJoined'));
   return ['PASS', 'postfix syntax only; original Binder outcome remains PENDING'];
 }));
+function r2Case(id, utf8, context, check) {
+  results.push(run('r2-control', { id, stage: 'parser', input: { utf8, sourceId: 'probe.ns' } },
+    false, context, (test, response) => {
+      check(test, response);
+      return ['PASS', response.status === 'diagnostic'
+        ? response.diagnostic.code + ' ' + JSON.stringify(response.diagnostic.span) : 'connected production AST'];
+    }));
+}
+
+function qualifiedControls() {
+  const simple = { names: ['Sys.Panel'], verbs: ['sil'] };
+  for (const [variant, coordinate] of [['ASCII', '_6_'], ['UNICODE', '₆']]) {
+    const base = 'Sys.Panel' + coordinate;
+    for (const [placement, operation] of [
+      ['PrefixSeparated', 'yı ' + base], ['PrefixJoined', 'yı' + base],
+      ['PostfixJoined', base + 'yı'], ['PostfixSeparated', base + ' yı'],
+    ]) {
+      r2Case('QUALIFIED.' + variant + '.' + placement, operation + ' sil.', simple, (test, response) => {
+        assert.equal(response.status, 'ok');
+        const source = test.input.utf8;
+        const at = (raw, from = 0) => {
+          const offset = source.indexOf(raw, from);
+          assert(offset >= 0);
+          const start = source.slice(0, offset);
+          const end = start + raw;
+          const location = text => [Buffer.byteLength(text), 1, [...text].length + 1];
+          return { sourceId: test.input.sourceId, start: location(start), end: location(end) };
+        };
+        const spanIs = (raw, from) => n => JSON.stringify(n.span) === JSON.stringify(at(raw, from));
+        const name = term('NAME', 'Sys.Panel', spanIs('Sys.Panel'));
+        const digit = variant === 'ASCII' ? '6' : '₆';
+        const digitTerm = term(variant === 'ASCII' ? 'INT' : 'SUBDIGITS', digit, spanIs(digit));
+        const index = { ...branch('selector', ...(variant === 'ASCII'
+          ? [term('SUB', '_'), digitTerm, term('SUB', '_')] : [digitTerm])),
+          check: spanIs(coordinate) };
+        const role = term('R_CONFIGURE', 'yı', n => spanIs('yı')(n) &&
+          n.surface.role === 'Configure' && n.surface.placement === placement &&
+          JSON.stringify(n.surface.roleSpan) === JSON.stringify(at('yı')));
+        const selected = branch('qualified_selection', name, index);
+        const operand = placement.startsWith('Prefix') ? [role, selected] : [selected, role];
+        const pattern = [statement(branch('grouped', ...operand, term('VERB', 'sil', spanIs('sil'))), dot)];
+        assert(syntaxGraph(response.ast, source).matches(pattern));
+        // The callable remains present in the mutated array, but no family
+        // carries it. An incomplete selector still has its original span.
+        if (variant === 'ASCII' && placement === 'PrefixSeparated') {
+          for (const cut of ['VERB', 'INT']) {
+            const disconnected = response.ast.map(node => ({
+              ...node, alternatives: node.alternatives.filter(family =>
+                !family.some(id => response.ast[id].category === cut)),
+            }));
+            assert(!syntaxGraph(disconnected, source).matches(pattern), 'Disconnected ' + cut);
+          }
+        }
+      });
+    }
+  }
+  const scope = { names: ['Sys.Panel', 'Ekran', 'Oda', 'B', 'Konsol', 'Ekranın', 'inEkran'], verbs: ['sil', 'ekle'] };
+  const name = term('NAME', 'Sys.Panel');
+  const s6 = branch('qualified_selection', name, branch('selector', term('SUBDIGITS', '₆')));
+  const enters = [term('ENTER', 'Ekrandaki'), term('ENTER', 'Odadaki')];
+  const scopedCases = [
+    ['SCOPE-NESTED', 'Ekrandaki Odadaki yı Sys.Panel_B₆_ sil.',
+      [branch('grouped', ...enters, term('R_CONFIGURE', 'yı'),
+        branch('qualified_selection', name, selector(branch('postfix', term('NAME', 'B'),
+          branch('selector', term('SUBDIGITS', '₆'))))), term('VERB', 'sil')), dot]],
+    ['READ-TUT', 'Ekrandaki Odadaki Sys.Panel₆ ın tut.',
+      [branch('emit', ...enters, s6, term('R_READ', 'ın'), term('KEEP', 'tut'), dot)]],
+    ['ARGUMENT', 'Konsol a Ekrandaki Odadaki ınSys.Panel₆ ekle.',
+      [branch('external', term('TRANSFER', 'Konsol a'),
+        branch('arguments', branch('operand', ...enters, term('R_READ', 'ın'), s6)),
+        term('VERB', 'ekle')), dot]],
+    ['TERMINATOR', 'ınSys.Panel. yı Sys.Panel₆ sil.', null],
+    ['DISTINCT', 'yı Sys.Panel_(inEkranın)_ sil.', null],
+  ];
+  for (const [id, source, shape] of scopedCases) {
+    r2Case('QUALIFIED.' + id, source, scope, (_, response) => {
+      assert.equal(response.status, 'ok');
+      const graph = syntaxGraph(response.ast, source);
+      if (shape) assert(graph.matches([statement(...shape)]));
+      else if (id === 'TERMINATOR')
+        assert(graph.matches([statement(term('READ', 'ınSys.Panel'), dot),
+          statement(branch('grouped', term('R_CONFIGURE', 'yı'), s6, term('VERB', 'sil')), dot)]));
+      else
+        for (const base of ['Ekranın', 'inEkran']) {
+          const read = term('READ', 'inEkranın', n => graph.raw(n.surface.nameSpan) === base);
+          assert(graph.matches([statement(branch('grouped', term('R_CONFIGURE', 'yı'),
+            branch('qualified_selection', name, selector(branch('group', term('LP'), read, term('RP')))), term('VERB', 'sil')), dot)]));
+        }
+    });
+  }
+  for (const [id, source] of [
+    ['GAP-DOT', 'yı Sys. Panel₆ sil.'], ['INCOMPLETE-DOT', 'yı Sys._6_ sil.'],
+    ['INCOMPLETE-COORD', 'yı Sys.Panel__ sil.'], ['DOUBLE-ROLE', 'yı Sys.Panel₆ yı sil.'],
+    ['NONNAME-PREFIX', 'Konsol a yı "x" ekle.'], ['NO-BARE', 'Sys.Panel.'],
+  ])
+    r2Case('QUALIFIED.REJECT.' + id, source, scope, (_, r) => {
+      assert.equal(r.status, 'diagnostic');
+      subset(r.diagnostic, { stage: 'parser', code: 'E_PARSE' });
+    });
+}
+
+function catalogueControls() {
+  const source = 'ın Uzun\tAd. ın Uzun   Ad. ın Sys.I\u0307ş. 1 >> Sys.Uzun\tFiil.';
+  const canonical = { names: ['uzun ad', 'sys.iş'], verbs: ['sys.uzun fiil'] };
+  let canonicalAst;
+  for (const [id, context] of [
+    ['CANONICAL', canonical],
+    ['RAW-TAB', { names: ['Uzun\tAd', 'Sys.I\u0307ş'], verbs: ['Sys.Uzun\tFiil'] }],
+    ['RAW-SPACES', { names: ['Uzun   Ad', 'Sys.İş'], verbs: ['Sys.Uzun   Fiil'] }],
+  ])
+    r2Case('CATALOGUE.' + id, source, context, (_, r) => {
+      assert.equal(r.status, 'ok');
+      assert(syntaxGraph(r.ast, source).matches([
+        statement(term('READ', 'ın Uzun\tAd'), dot), statement(term('READ', 'ın Uzun   Ad'), dot),
+        statement(term('READ', 'ın Sys.I\u0307ş'), dot),
+        statement(branch('pipeline', branch('expression', term('INT', '1')),
+          term('RIGHT', '>>'), term('VERB', 'Sys.Uzun\tFiil')), dot),
+      ]));
+      if (id === 'CANONICAL') canonicalAst = r.ast;
+      else assert.deepEqual(r.ast, canonicalAst);
+    });
+}
+
+if (focused) {
+  qualifiedControls();
+  catalogueControls();
+  assert.equal(results.filter(r => r.group === 'r2-control').length, 22);
+}
+
 const totals = {};
+const seenResults = new Set();
 for (const result of results) {
+  const resultKey = result.group + '/' + result.id;
+  assert(!seenResults.has(resultKey), 'Duplicate result: ' + resultKey);
+  seenResults.add(resultKey);
   console.log(JSON.stringify(result));
   const key = result.group + '/' + result.stage;
   totals[key] ??= {};
   totals[key][result.status] = (totals[key][result.status] ?? 0) + 1;
 }
 console.log(JSON.stringify({ totals }));
-process.exitCode = results.some(r => r.status === 'FAIL') ? 1 : 0;
+const requiredParser = [
+  'CALL.MISSING-VERB', 'CALL.MISSING-COMMA', 'CALL.RAW-SUM', 'SELECT.NESTED',
+  'ORD.TRANSFER-NOT-VALUE', 'CALL.LITERAL-PREFIX', 'CALL.ROLE-NOT-A-VERB',
+  'CALL.NONNAME-SEPARATED-POSTFIX', 'SELECT.SCOPED.MISSING-BASE', 'SELECT.SCOPED.MISSING-COORDINATE',
+];
+const ids = (group, stage) => results.filter(r => r.group === group && r.stage === stage).map(r => r.id).sort();
+assert.deepEqual(ids('v6-design', 'parser'), requiredParser.sort());
+assert.deepEqual(ids('context-control', 'parser'), [
+  'ECTX-001.MULTIWORD-ONLY', 'ECTX-001.POSTFIX-SYNTAX', 'ECTX-001.UNRESTRICTED',
+]);
+assert.deepEqual(['binder', 'declaration', 'permission'].map(stage =>
+  totals['v6-design/' + stage]?.PENDING), [50, 15, 3]);
+if (!parserOnly) {
+  for (const stage of applicable) {
+    const expectedIds = historic.flatMap((test, index) => {
+      if (!applicable.has(test.stage)) return [];
+      const entry = migration[index];
+      const actualStage = entry.disposition === 'superseded' ? test.stage : entry.targetStage;
+      return actualStage === stage ? [test.id] : [];
+    });
+    assert.deepEqual(ids('migration', stage), expectedIds.sort());
+  }
+  assert.deepEqual(['source', 'token', 'parser'].map(stage =>
+    results.filter(r => r.group === 'migration' && r.stage === stage && r.status !== 'SUPERSEDED').length),
+  [2, 22, 15]);
+  assert.equal(results.filter(r => r.group === 'migration' && r.status === 'SUPERSEDED').length, 3);
+}
+process.exitCode = results.some(r => applicable.has(r.stage) &&
+  r.status !== 'PASS' && r.status !== 'SUPERSEDED') ? 1 : 0;
