@@ -6,7 +6,13 @@ namespace Nopen.Compiler.Binding;
 /// <summary>Compiles through the available v6 declaration, static and permission gates.</summary>
 public static class V6Binder
 {
-    public static V6BindingResult Bind(SourceText source, V6BindingInput input)
+    public static V6BindingResult Bind(SourceText source, V6BindingInput input) =>
+        Run(source, input, verifyPermissions: true);
+
+    public static V6BindingResult ProjectStatic(SourceText source, V6BindingInput input) =>
+        Run(source, input, verifyPermissions: false);
+
+    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
@@ -28,6 +34,8 @@ public static class V6Binder
                     new V6BindingDiagnostic(phase, d.Code, d.Message, d.Primary, d.Related)).ToArray(), [],
                     work.Used, work.Limit);
             var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work);
+            if (!verifyPermissions)
+                return new("binder", root, [], [], work.Used, work.Limit);
             var obligations = V6PermissionGate.Verify(root, input.Capabilities, input.DenyUnlistedCapabilities, work);
             return new("permission", root, [], obligations, work.Used, work.Limit);
         }

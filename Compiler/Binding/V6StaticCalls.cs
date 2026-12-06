@@ -58,12 +58,41 @@ internal static partial class V6StaticBinder
                 if (symbol.EntityId != host.EntityId || !hostBySymbol.TryAdd(symbol.SymbolId, host) ||
                     host.Signatures.Count != 0 && symbol.Kind != V6DeclarationKind.Callable)
                     throw new ArgumentException("Host binding identity or kind disagrees with declarations.", nameof(hosts));
-                if (!Enum.IsDefined(host.Value.Kind) || host.Value.Constant is not null)
-                    throw new ArgumentException("Host payload kinds must be valid and cannot include unchecked constants.", nameof(hosts));
+                ValidatePayload(host.Value, span);
                 foreach (var signature in host.Signatures)
                     ValidateSignature(signature, span);
             }
         }
+
+        private void ValidatePayload(V6BoundValue value, SourceSpan span)
+        {
+            var pending = new Stack<V6BoundValue>();
+            pending.Push(value);
+            while (pending.TryPop(out var item))
+            {
+                work.Charge(span);
+                if (item?.Constant is string text)
+                    work.ChargeLength(span, text.Length);
+                if (item is null || !Enum.IsDefined(item.Kind) || !ValidConstant(item) ||
+                    item.Items is not null && item.Kind is not (V6ValueKind.List or V6ValueKind.Result))
+                    throw new ArgumentException("Host payload does not match its static kind.", nameof(value));
+                if (item.Items is not { } children)
+                    continue;
+                work.Charge(span, children.Count);
+                foreach (var child in children)
+                    pending.Push(child);
+            }
+        }
+
+        private static bool ValidConstant(V6BoundValue value) => value.Constant is null || value.Kind switch
+        {
+            V6ValueKind.Int => value.Constant is long,
+            V6ValueKind.Decimal => value.Constant is double real && double.IsFinite(real),
+            V6ValueKind.Byte => value.Constant is byte,
+            V6ValueKind.Text => value.Constant is string,
+            V6ValueKind.Character => value.Constant is string scalar && scalar.EnumerateRunes().Count() == 1,
+            _ => false,
+        };
 
         private void ValidateSignature(V6ManifestSignature signature, SourceSpan span)
         {
@@ -103,9 +132,8 @@ internal static partial class V6StaticBinder
             var surface = node.Surface!;
             var span = surface.NameSpan ?? node.Span;
             var key = V6SyntaxContext.CanonicalSpelling(Raw(span));
-            var symbol = qualified is null ? Lookup(scope, key, span) :
-                qualified.Symbols.GetValueOrDefault(key) ?? throw work.Error("binder", "E_NOT_FOUND", "Owner has no member with this name.", span);
-            var route = Route(qualified ?? scope, symbol, span);
+            var (symbol, selectedScope, traversed) = FindPath(scope, qualified, key, span);
+            var route = Route(selectedScope, symbol, span);
             var rights = surface.Role switch
             {
                 SuffixRole.Read => V6Rights.Read, SuffixRole.Configure => V6Rights.Configure,
@@ -118,24 +146,39 @@ internal static partial class V6StaticBinder
             var value = read && host is not null ? host.Value :
                 new(read ? V6ValueKind.Unknown : symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
-            return new(read ? V6BoundKind.Read : V6BoundKind.Reference, node.Span, value, [],
+            return new(read ? V6BoundKind.Read : V6BoundKind.Reference, node.Span, value, traversed,
                 OperatorSpan: surface.RoleSpan, Route: route,
                 Request: rights == V6Rights.None ? null : new(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true),
-                Requested: rights, Borrowed: !read && host?.Borrowed == true);
+                Requested: rights, Borrowed: !read && host?.Borrowed == true, OperandSpan: span);
+        }
+
+        private V6Surface? RoleTerminal(V6SyntaxCandidate node)
+        {
+            if (node.Surface is { Role: not null } terminal)
+                return terminal;
+            if (node.Category is not ("joined_role" or "spaced_role" or "prefix_role"))
+                return null;
+            var parts = packed.Of(node).Take(2).ToArray();
+            if (parts.Length != 1 || parts[0].Length != 1 || parts[0][0].Surface?.Role is null)
+                throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Role syntax has no unique terminal.", node.Span);
+            return parts[0][0].Surface;
         }
 
         private V6BoundNode ApplyRole(V6BoundNode operand, V6SyntaxCandidate terminal)
         {
-            var role = terminal.Surface!.Role switch
+            var surface = RoleTerminal(terminal) ??
+                throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Operand role is missing its source terminal.", terminal.Span);
+            var role = surface.Role switch
             {
                 SuffixRole.Read => V6Rights.Read, SuffixRole.Configure => V6Rights.Configure,
                 SuffixRole.Transfer => V6Rights.Transfer, _ => V6Rights.None,
             };
-            var span = terminal.Surface.RoleSpan ?? terminal.Span;
+            var span = surface.RoleSpan ?? terminal.Span;
             return operand with
             {
-                OperatorSpan = span, Requested = role,
-                Request = operand.Route is { } route ? new(route, role, role, span, Borrowed: operand.Borrowed) : null,
+                OperatorSpan = span, Requested = role, OperandSpan = operand.Span,
+                Request = operand.Route is { } route ? new(route, role, role, span,
+                    Tuple: KnownTuple(operand), Borrowed: operand.Borrowed) : null,
             };
         }
 
@@ -153,11 +196,18 @@ internal static partial class V6StaticBinder
                 _ => V6CallConvention.Ordinary,
             };
 
-            if (children.Any(c => c.Category == "ENTER"))
-                throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Scoped invocation requires full owner projection.", node.Span);
+            var pathSteps = new List<V6BoundNode>();
+            Scope? operandOwner = null;
+            foreach (var enter in children.Where(c => c.Category == "ENTER"))
+            {
+                var next = NamedSurface(enter, scope, operandOwner);
+                pathSteps.Add(next);
+                operandOwner = Owner(next.Route!, enter.Span);
+            }
             if (node.Category == "inner")
             {
-                owner = Node(children.Single(c => c.Category == "INNER"), scope, frame, depth);
+                owner = NamedSurface(children.Single(c => c.Category == "INNER"), scope, operandOwner);
+                owner = owner with { Children = [.. pathSteps, .. owner.Children] };
                 work.ChargeLength(node.Span, owner.Route!.SymbolId.Length);
                 if (!ownerBySymbol.TryGetValue(owner.Route.SymbolId, out exactOwner))
                     throw work.Error("binder", "E_NOT_FOUND", "The owner does not declare a callable scope.", owner.Span);
@@ -167,7 +217,11 @@ internal static partial class V6StaticBinder
                     destination = Node(destinationNode, scope, frame, depth);
             }
             else if (node.Category == "external")
-                receiver = Node(children.First(), scope, frame, depth);
+            {
+                var baseNode = children.First(c => c.Category is "TRANSFER" or "CONFIGURE" or "parameter_access");
+                receiver = baseNode.Surface is not null ? NamedSurface(baseNode, scope, operandOwner) : Node(baseNode, scope, frame, depth);
+                receiver = receiver with { Children = [.. pathSteps, .. receiver.Children] };
+            }
             else if (node.Category == "combined")
             {
                 receiver = Node(children.First(), scope, frame, depth);
@@ -177,12 +231,12 @@ internal static partial class V6StaticBinder
             }
             else if (node.Category == "pipeline")
                 args = [Node(children.Single(c => c.Category == "expression"), scope, frame, depth)];
-            else
-            {
-                if (children.Length != 3 || children[1].Surface?.Role is null)
-                    throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Scoped grouped operand requires complete route projection.", node.Span);
+            else if (children.Length == 3 && RoleTerminal(children[1]) is not null)
                 args = [ApplyRole(Node(children[0], scope, frame, depth), children[1])];
-            }
+            else if (children.Length == 2)
+                args = [Node(children[0], scope, frame, depth)];
+            else
+                throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Unsupported grouped operand shape.", node.Span);
 
             if (children.SingleOrDefault(c => c.Category == "arguments") is { } argumentNode)
             {
@@ -191,11 +245,11 @@ internal static partial class V6StaticBinder
                     throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Packed argument alternatives require complete candidate resolution.", argumentNode.Span);
                 args = families[0].Where(c => c.Category == "operand").Select(c => Node(c, scope, frame, depth)).ToArray();
             }
-            return CallWithTarget(target, scope, convention, receiver, destination, args, exactOwner, node.Span);
+            return CallWithTarget(target, scope, convention, receiver, destination, args, exactOwner, node.Span, node.Category == "grouped");
         }
 
         private V6BoundNode CallWithTarget(V6SyntaxCandidate target, Scope scope, V6CallConvention convention,
-            V6BoundNode? receiver, V6BoundNode? destination, V6BoundNode[] args, Scope? owner, SourceSpan? fullSpan = null)
+            V6BoundNode? receiver, V6BoundNode? destination, V6BoundNode[] args, Scope? owner, SourceSpan? fullSpan = null, bool grouped = false)
         {
             var reference = NamedSurface(target, scope, owner);
             var route = reference.Route!;
@@ -213,34 +267,66 @@ internal static partial class V6StaticBinder
 
             V6ManifestSignature? accepted = null;
             V6BoundNode[]? acceptedArgs = null;
-            var shapeMatched = false;
+            V6BoundNode? acceptedReceiver = null;
+            SourceSpan? typeFailure = null;
+            V6BoundNode[]? splitGroup = null;
+            var canSplit = grouped && args is [{ Kind: V6BoundKind.Group }] &&
+                args[0].Children[0].Kind == V6BoundKind.GroupedResult;
             foreach (var signature in signatures)
             {
                 work.Charge(callSpan);
                 var actualArgs = args;
-                if (args.Length == 1 && args[0].Kind == V6BoundKind.Group &&
-                    args[0].Children[0].Kind == V6BoundKind.GroupedResult && signature.Explicit.Count > 1)
-                    actualArgs = SplitGrouped(args[0], callSpan);
-                if (signature.Convention != convention || signature.Explicit.Count != actualArgs.Length ||
-                    (signature.Receiver is null) != (receiver is null) ||
+                var actualReceiver = receiver;
+                if (canSplit && signature.Convention == V6CallConvention.External)
+                {
+                    splitGroup ??= SplitGrouped(args[0], callSpan);
+                    actualReceiver = splitGroup[0];
+                    work.Charge(callSpan, splitGroup.Length);
+                    actualArgs = splitGroup[1..];
+                }
+                else
+                {
+                    if (signature.Convention != convention)
+                        continue;
+                    if (canSplit && signature.Explicit.Count > 1)
+                        actualArgs = splitGroup ??= SplitGrouped(args[0], callSpan);
+                }
+                if (signature.Explicit.Count != actualArgs.Length ||
+                    (signature.Receiver is null) != (actualReceiver is null) ||
                     (signature.Destination is null) != (destination is null))
                     continue;
-                shapeMatched = true;
-                if (!Fits(signature.Receiver, receiver) || !Fits(signature.Destination, destination))
+
+                SourceSpan? bad = null;
+                if (!Fits(signature.Receiver, actualReceiver))
+                    bad = actualReceiver!.Span;
+                else if (!Fits(signature.Destination, destination))
+                    bad = destination!.Span;
+                else
+                    for (var i = 0; i < actualArgs.Length; i++)
+                        if (!Fits(signature.Explicit[i], actualArgs[i]))
+                        {
+                            bad = actualArgs[i].Span;
+                            break;
+                        }
+                if (bad is { } mismatch)
+                {
+                    if (typeFailure is null || mismatch.Start.ByteOffset < typeFailure.Value.Start.ByteOffset)
+                        typeFailure = mismatch;
                     continue;
-                var fit = true;
-                for (var i = 0; fit && i < actualArgs.Length; i++)
-                    fit = Fits(signature.Explicit[i], actualArgs[i]);
-                if (!fit)
-                    continue;
+                }
+
                 if (accepted is not null)
                     throw work.Error("binder", "E_AMBIG", "Distinct static signatures match.", callSpan);
                 accepted = signature;
                 acceptedArgs = actualArgs;
+                acceptedReceiver = actualReceiver;
             }
             if (accepted is null)
-                throw work.Error("binder", shapeMatched ? "E_TYPE" : "E_ARITY", "No signature accepts the arguments.", callSpan);
+                throw work.Error("binder", typeFailure is not null ? "E_TYPE" : "E_ARITY",
+                    "No signature accepts the arguments.", typeFailure ?? callSpan);
             args = acceptedArgs!;
+            receiver = acceptedReceiver;
+            convention = accepted.Convention;
             if (receiver is not null)
             {
                 if (convention == V6CallConvention.Inner && receiver.Route is { } receiverRoute)
@@ -268,7 +354,7 @@ internal static partial class V6StaticBinder
                 parts.Add(destination);
             parts.AddRange(args);
             return new(V6BoundKind.Call, fullSpan ?? target.Span, new(V6ValueKind.Result), parts.ToArray(),
-                OperatorSpan: callSpan, Route: route, Call: new(accepted.Id, convention, route, receiver, destination, args));
+                OperatorSpan: callSpan, Route: route, Call: new(accepted.Id, convention, route, receiver, destination, args, accepted));
         }
 
         private V6BoundNode[] SplitGrouped(V6BoundNode group, SourceSpan span)
@@ -298,11 +384,23 @@ internal static partial class V6StaticBinder
             return parts.ToArray();
         }
 
-        private static V6BoundNode Require(V6BoundNode operand, V6ManifestParameter parameter)
+        private V6BoundNode Require(V6BoundNode operand, V6ManifestParameter parameter)
         {
             var requested = operand.Request?.Requested ?? operand.Requested;
             if (operand.Request is { } request)
-                return operand with { Request = request with { Required = parameter.Required | request.Required } };
+            {
+                if (parameter.Mode == V6ArgumentMode.Row)
+                    requested |= V6Rights.Row | (parameter.Required & V6Rights.Destroy);
+                return operand with { Requested = requested, Request = request with
+                    { Requested = requested, Required = parameter.Required | request.Required } };
+            }
+            if (parameter.Mode == V6ArgumentMode.Value && operand.Route is { } route)
+            {
+                var at = operand.OperatorSpan ?? operand.Span;
+                var combined = requested | V6Rights.Read;
+                return operand with { Requested = combined, Request = new(route, combined,
+                    parameter.Required | V6Rights.Read, at, Borrowed: operand.Borrowed) };
+            }
             return operand with { Requested = requested, Required = parameter.Required };
         }
 
@@ -312,7 +410,8 @@ internal static partial class V6StaticBinder
                 return slot is null && value is null;
             work.Charge(value.Span);
             if (slot.Mode == V6ArgumentMode.Row)
-                return false;
+                return value.Kind == V6BoundKind.Selection && value.Route is not null &&
+                    (value.Value.Kind == V6ValueKind.Unknown || slot.Type == value.Value.Kind);
             if (slot.Mode == V6ArgumentMode.Ref)
             {
                 if (value.Route is not { } route)
@@ -323,7 +422,14 @@ internal static partial class V6StaticBinder
                 work.ChargeLength(value.Span, nominal.Length);
                 return hostBySymbol.TryGetValue(route.SymbolId, out var host) && host.NominalName == nominal;
             }
-            return value.Value.Kind == slot.Type || value.Value.Kind == V6ValueKind.Unknown;
+            var actual = value.Value.Kind;
+            if (actual == V6ValueKind.Reference && value.Route is { } valueRoute)
+            {
+                work.ChargeLength(value.Span, valueRoute.SymbolId.Length);
+                if (hostBySymbol.TryGetValue(valueRoute.SymbolId, out var host))
+                    actual = host.Value.Kind;
+            }
+            return actual == slot.Type || actual == V6ValueKind.Unknown;
         }
     }
 }

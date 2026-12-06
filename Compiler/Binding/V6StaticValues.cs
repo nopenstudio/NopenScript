@@ -196,8 +196,34 @@ internal static partial class V6StaticBinder
                     throw work.Error("binder", "E_INDEX", "Coordinates are one-based.", coordinate.Span);
                 coordinates.Add(coordinate);
             }
+            work.Charge(selector.Span, (basis.Coordinates?.Count ?? 0) + coordinates.Count);
+            var value = basis.Value;
+            if (basis.Kind == V6BoundKind.List)
+                value = value with { Items = basis.Children.Select(child => child.Value).ToArray() };
+            if (basis.Kind == V6BoundKind.Reference && basis.Route is { } route)
+            {
+                work.ChargeLength(selector.Span, route.SymbolId.Length);
+                if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
+                    value = host.Value;
+            }
+            foreach (var coordinate in coordinates.Skip(1))
+            {
+                if (value.Kind == V6ValueKind.Null)
+                    throw work.Error("binder", "E_NULL", "The selected value is null.", coordinate.Span);
+                if (value.Items is not { } items || coordinate.Value.Constant is not long index)
+                {
+                    value = new(V6ValueKind.Unknown);
+                    continue;
+                }
+                if (index > items.Count)
+                    throw work.Error("binder", "E_INDEX", "Coordinate exceeds the verified list length.", coordinate.Span);
+                value = items[(int)index - 1];
+            }
+            if (value.Kind == V6ValueKind.Null)
+                throw work.Error("binder", "E_NULL", "The selected value is null.", coordinates[^1].Span);
             return new(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
-                new(V6ValueKind.Unknown), coordinates, Route: basis.Route);
+                value, coordinates, Route: basis.Route, Borrowed: basis.Borrowed,
+                Coordinates: [.. basis.Coordinates ?? [], .. coordinates.Skip(1)]);
         }
     }
 }

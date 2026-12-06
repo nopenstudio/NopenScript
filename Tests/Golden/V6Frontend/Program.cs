@@ -28,6 +28,12 @@ if (args is ["--declaration-metadata-probes"])
     return;
 }
 
+if (args is ["--binder-probes"])
+{
+    BinderChecks.Run();
+    return;
+}
+
 using var request = JsonDocument.Parse(Console.OpenStandardInput());
 var root = request.RootElement;
 var version = root.GetProperty("version").GetInt32();
@@ -65,12 +71,25 @@ try
         {
             var bindingInput = root.GetProperty("bindingInput").Deserialize<V6BindingInput>(options)
                 ?? throw new JsonException("Binding input is required.");
-            var result = V6Binder.Bind(source, bindingInput);
+            if (bindingInput.Hosts is not null)
+                bindingInput = bindingInput with
+                {
+                    Hosts = bindingInput.Hosts.Select(host => host?.Value is { } value
+                        ? host with { Value = HostPayload(value) } : host!).ToArray()
+                };
+            var result = root.TryGetProperty("staticOnly", out var projection) && projection.GetBoolean()
+                ? V6Binder.ProjectStatic(source, bindingInput) : V6Binder.Bind(source, bindingInput);
+            var graph = result.Root is null ? null : BoundGraph(result.Root);
+            if (result.Root is not null && graph is null)
+            {
+                Reply(new { version, language = "6.0", id, stage, status = "unsupported", reason = "bound-graph-projection-budget" });
+                return;
+            }
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 version, language = "6.0", id, stage,
                 status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
-                producingStage = result.Stage, result.Root, result.Obligations, result.WorkUnits, result.WorkLimit,
+                producingStage = result.Stage, root = graph, result.Obligations, result.WorkUnits, result.WorkLimit,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
                     d.Stage, d.Code, d.Message,
@@ -220,6 +239,53 @@ catch (SourceException ex)
         }
     });
 }
+
+static object? BoundGraph(V6BoundNode root)
+{
+    const int projectionLimit = 25_000;
+    var remaining = projectionLimit;
+    var nodes = new List<V6BoundNode> { root };
+    var ids = new Dictionary<V6BoundNode, int>(ReferenceEqualityComparer.Instance) { [root] = 0 };
+    for (var i = 0; i < nodes.Count; i++)
+    {
+        var node = nodes[i];
+        remaining -= 1 + node.Children.Count + (node.Coordinates?.Count ?? 0);
+        if (remaining < 0)
+            return null;
+        foreach (var item in node.Children.Concat(node.Coordinates ?? []))
+            if (ids.TryAdd(item, nodes.Count))
+                nodes.Add(item);
+    }
+    return nodes.Select(node => new
+    {
+        node.Kind, node.Span, node.Value, node.Operator, node.OperatorSpan,
+        node.OperandSpan, node.Route, node.Request, node.Requested, node.Required, node.Borrowed,
+        coordinates = node.Coordinates?.Select(coordinate => ids[coordinate]),
+        children = node.Children.Select(child => ids[child]),
+        call = node.Call is { } call ? new
+        {
+            call.SignatureId, call.Signature, call.Convention, call.Callable,
+            receiver = call.Receiver is { } receiver ? ids[receiver] : (int?)null,
+            destination = call.Destination is { } destination ? ids[destination] : (int?)null,
+            @explicit = call.Explicit.Select(arg => ids[arg])
+        } : null,
+    });
+}
+
+static V6BoundValue HostPayload(V6BoundValue value) => value with
+{
+    Constant = value.Constant is JsonElement element ? HostConstant(value.Kind, element) : value.Constant,
+    Items = value.Items?.Select(HostPayload).ToArray(),
+};
+
+static object? HostConstant(V6ValueKind kind, JsonElement value) => kind switch
+{
+    V6ValueKind.Int => value.GetInt64(),
+    V6ValueKind.Decimal => value.GetDouble(),
+    V6ValueKind.Byte => value.GetByte(),
+    V6ValueKind.Character or V6ValueKind.Text => value.GetString(),
+    _ => throw new JsonException("Host constants must be scalar values."),
+};
 
 static object Span(string sourceId, SourceSpan span) => new
 {

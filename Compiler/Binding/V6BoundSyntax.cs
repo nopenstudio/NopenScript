@@ -19,14 +19,14 @@ public enum V6BoundKind
 
 public enum V6ValueKind { Unknown, Int, Decimal, Byte, Character, Text, List, Result, Reference, Command, Null }
 
-public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null);
+public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null, IReadOnlyList<V6BoundValue>? Items = null);
 public sealed record V6Route(int ScopeId, string SymbolId, string EntityId, IReadOnlyList<string> Path);
 public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Rights Required, SourceSpan Span,
     IReadOnlyList<long>? Tuple = null, bool Borrowed = false, bool ReceiverRebind = false);
 public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
     IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,
     V6Route? Route = null, V6PermissionRequest? Request = null, V6BoundCall? Call = null, V6Rights Requested = V6Rights.None, V6Rights Required = V6Rights.None,
-    bool Borrowed = false);
+    bool Borrowed = false, IReadOnlyList<V6BoundNode>? Coordinates = null, SourceSpan? OperandSpan = null);
 public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
     IReadOnlyList<V6RelatedDeclaration> Related);
 
@@ -45,7 +45,7 @@ public sealed record V6ManifestSignature(string Id, V6CallConvention Convention,
 public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
     string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false);
 public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention, V6Route Callable,
-    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit);
+    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature);
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
     IReadOnlyList<V6Capability> Capabilities)
 {

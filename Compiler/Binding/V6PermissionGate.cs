@@ -109,7 +109,7 @@ internal static class V6PermissionGate
                 effective &= exactTuple.Path & exactTuple.Entity & exactTuple.Host & exactTuple.Inherited & exactTuple.TupleMask!.Value;
             if ((effective & req.Required) != req.Required || req.Borrowed && basis.BorrowActive == false)
                 throw work.Error("permission", "E_PERMISSION", "Exact route does not carry the required rights or has expired.", req.Span);
-            return new(req, effective, true);
+            return new(req, req.Tuple is null && (req.Required & V6Rights.Row) != 0 ? null : effective, true);
         }
 
         void ChargeRoute(V6Route route, SourceSpan span)
