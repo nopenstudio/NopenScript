@@ -165,8 +165,9 @@ function projectObserved(out, expected, sourceId) {
     tested.rowLocator = (actualCall.signature.explicit[0]?.mode === 'Row') === expected.rowLocator;
   if ('requestedMask' in expected && candidate)
     tested.requestedMask = roleBits(String(candidate.request?.requested ?? candidate.requested).split(', ')) === expected.requestedMask;
-  if ('permissions' in expected && out.obligations) {
-    tested.permissions = Object.values(expected.permissions).every(item => out.obligations.some(obligation =>
+  const policies = Object.values(expected.permissions ?? {}).flat();
+  if (policies.length && policies.every(item => Array.isArray(item?.path) && item.entityId) && out.obligations) {
+    tested.permissions = policies.every(item => out.obligations.some(obligation =>
       equal(obligation.request.route.path, canonical(item.path)) &&
       obligation.request.route.entityId === item.entityId &&
       roleBits(String(obligation.request.requested).split(', ')) === item.requestedMask &&

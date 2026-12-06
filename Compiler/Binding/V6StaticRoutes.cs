@@ -89,8 +89,10 @@ internal static partial class V6StaticBinder
 
         private V6BoundNode SelfEnter(V6SyntaxCandidate node, Frame? frame)
         {
-            var route = frame?.Receiver ?? throw work.Error("binder", "E_CONTEXT", "SELF requires a receiver.", node.Span);
-            var roleSpan = node.Surface!.RoleSpan ?? node.Span;
+            var surface = node.Surface!;
+            var route = frame?.Receiver ?? throw work.Error("binder", "E_CONTEXT", "SELF requires a receiver.",
+                surface.NameSpan ?? node.Span);
+            var roleSpan = surface.RoleSpan ?? node.Span;
             return new(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: route,
                 Request: new(route, V6Rights.Enter, V6Rights.Enter, roleSpan, Borrowed: true), Borrowed: true);
         }
