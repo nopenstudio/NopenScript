@@ -409,7 +409,15 @@ internal static partial class V6StaticBinder
                     var saved = flowState;
                     var savedVersion = flow;
                     if (callee is not null)
-                        ChangeFlow(FlowState.Empty with { UnknownEntityEffects = true });
+                    {
+                        var explicitFrame = conventions.GetValueOrDefault(symbol.SymbolId);
+                        ChangeFlow(FlowState.Empty with
+                        {
+                            UnknownEntityEffects = true,
+                            SnapshotReceiver = explicitFrame is { ReceiverSymbolId: not null, BorrowFrameId: not null }
+                                ? callee.Receiver : null,
+                        });
+                    }
                     V6BoundNode body;
                     try { body = Node(children[^1], scope, callee, depth); }
                     finally { flowState = saved; flow = savedVersion; }

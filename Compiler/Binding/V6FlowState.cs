@@ -8,7 +8,8 @@ internal static partial class V6StaticBinder
     private sealed partial class Analysis
     {
         private readonly record struct FlowState(ImmutableDictionary<string, V6CaptureValue> Slots,
-            ImmutableHashSet<V6StorageIdentity> Mutated, bool UnknownEntityEffects, int PayloadEpoch = 0)
+            ImmutableHashSet<V6StorageIdentity> Mutated, bool UnknownEntityEffects, int PayloadEpoch = 0,
+            V6Route? SnapshotReceiver = null)
         {
             internal static FlowState Empty => new(ImmutableDictionary<string, V6CaptureValue>.Empty,
                 ImmutableHashSet<V6StorageIdentity>.Empty, false);
@@ -26,9 +27,23 @@ internal static partial class V6StaticBinder
                 return new(fact.Value.Kind);
             }
             if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
-                return flowState.UnknownEntityEffects || flowState.Mutated.Contains(new(route.EntityId, 0))
-                    ? new(host.Value.Kind) : host.Value;
+                return (flowState.UnknownEntityEffects && !InReceiverSnapshot(route, span)) ||
+                    flowState.Mutated.Contains(new(route.EntityId, 0)) ? new(host.Value.Kind) : host.Value;
             return new(fallback);
+        }
+
+        private bool InReceiverSnapshot(V6Route route, SourceSpan span)
+        {
+            if (flowState.SnapshotReceiver is not { } receiver || receiver.Path.Count > route.Path.Count)
+                return false;
+            work.Charge(span, receiver.Path.Count);
+            for (var i = 0; i < receiver.Path.Count; i++)
+            {
+                work.ChargeLength(span, receiver.Path[i].Length);
+                if (receiver.Path[i] != route.Path[i])
+                    return false;
+            }
+            return true;
         }
 
         private void ChangeFlow(FlowState next)
@@ -95,7 +110,7 @@ internal static partial class V6StaticBinder
                 ChangeFlow(flowState with
                 {
                     Slots = effect.MayRebind ? FlowState.Empty.Slots : flowState.Slots,
-                    UnknownEntityEffects = true, PayloadEpoch = flowState.PayloadEpoch + 1
+                    UnknownEntityEffects = true, PayloadEpoch = flowState.PayloadEpoch + 1, SnapshotReceiver = null
                 });
                 return;
             }
