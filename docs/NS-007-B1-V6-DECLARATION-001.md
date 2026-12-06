@@ -11,7 +11,7 @@ no source reparser. The existing JSON adapter accepts protocol 1 and stage
 `declaration` with a typed `project` input. Source decode, Lexer and Parser
 failures retain their actual producers. Declaration diagnostics have
 machine-readable source or package locators, exact half-open byte and scalar
-positions, related locations and canonical keys.
+positions, related locations and canonical keys. Scope, declaration, signature and parameter JSON locations use the same sourceId and [byte,line,scalar] convention.
 
 Each packed traversal follows reachable family edges with a bounded
 visited set. The declaration production fixes the name MACRO, signature
@@ -145,7 +145,7 @@ scoped-alias
 diagnostic-order
 unicode-horizontal
 grant-independent-0
-grant-independent-2047
+grant-independent-1023
 identity-and-order-stable
 bad-owner-is-not-root
 qualified-package-owner
@@ -189,7 +189,7 @@ a68378f5fb2d674716877161e91cf87293fff97b1062d9808ffab317cf4d5c0d  Tests/Golden/c
 d23cc39e910b8f36bcc1ab14352d8b4852e74875a2fbdf989eb813777552ab90  Compiler/Declarations/V6DeclarationValidation.cs
 28ca1a28e345a77f0aca58a55f35e4837e207985658b583aedcc320fb1835927  Compiler/Syntax/V60/SourceCategories.cs
 add9972a9cfb3f18ff962ab552a6b26e3be348c34f53baa430934e2d202d8f4a  Compiler/Syntax/V60/V6Syntax.cs
-1414ef48d2ac9f4e3ee5c62f3328b637a5b0e58ad92a2f2a43f345eecc43bf03  Tests/Golden/V6Frontend/Program.cs
+169ec6e4132c4ba82a7ca58bbae5e7faaeb2cf9d99d8d43f9abdc9cb101ff885  Tests/Golden/V6Frontend/Program.cs
 429e16bb9a4b1361a1c84438533a148f51b51019cb29eb470e82de5587d87162  Tests/Golden/V6Frontend/DeclarationChecks.cs
-4bd6715c17584ac01f8cda78faef0f9721f0a7531b86d59b36a69312ae723615  Tests/Golden/v6-declaration.mjs
+5a007f9bd2c92db333e42b21efb2ae3afccf2419d9cdb816d2f5f871db519e73  Tests/Golden/v6-declaration.mjs
 ```

@@ -69,10 +69,32 @@ try
                 locator = DeclarationLocator(r.Location),
             }),
         }).ToArray();
+        var scopes = result.Scopes.Select(scope => new
+        {
+            scope.ModuleId, scope.ScopeId, scope.ParentScopeId, scope.OwnerSymbolId,
+            span = scope.Span is { } scopeSpan ? Span(sourceId, scopeSpan) : null,
+            symbols = scope.Symbols.Select(symbol => new
+            {
+                symbol.SymbolId, symbol.CanonicalName, symbol.RawName, symbol.Path, symbol.Kind,
+                symbol.Visibility, symbol.EntityId, symbol.SignatureId,
+                declarationSpan = DeclarationSpan(symbol.Declaration),
+                declaration = ProjectLocation(symbol.Declaration),
+                insertion = symbol.Insertion is { } insertion ? ProjectLocation(insertion) : null,
+                signatures = symbol.Signatures.Select(signature => new
+                {
+                    signature.Id, span = Span(sourceId, signature.Span),
+                    bodySpan = Span(sourceId, signature.BodySpan),
+                    parameters = signature.Parameters.Select(parameter => new
+                    {
+                        parameter.TypeText, parameter.DeclaredNominalType, span = Span(sourceId, parameter.Span),
+                    }),
+                }),
+            }),
+        });
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            version, language = "6.0", id, stage, status = diagnostics.Length == 0 ? "ok" : "diagnostic",
-            diagnostics, scopes = result.Scopes, workUnits = result.WorkUnits, workLimit = result.WorkLimit,
+            version, language = "6.0", id, stage, targetStage = stage, status = diagnostics.Length == 0 ? "ok" : "diagnostic",
+            diagnostics, scopes, workUnits = result.WorkUnits, workLimit = result.WorkLimit,
         }, options));
         return;
     }
@@ -132,6 +154,9 @@ static object Span(string sourceId, SourceSpan span) => new
     sourceId, start = new[] { span.Start.ByteOffset, span.Start.Line, span.Start.Column },
     end = new[] { span.End.ByteOffset, span.End.Line, span.End.Column }
 };
+static object ProjectLocation(V6DeclarationLocation location) =>
+    new { span = DeclarationSpan(location), locator = DeclarationLocator(location) };
+
 static object? DeclarationSpan(V6DeclarationLocation location) =>
     location.Span is { } span ? Span(location.SourceId!, span) : null;
 

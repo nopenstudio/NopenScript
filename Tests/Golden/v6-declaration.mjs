@@ -47,6 +47,7 @@ function actual(test, project = metadata(test)) {
   assert.equal(run.status, 0, run.stderr);
   const response = JSON.parse(run.stdout);
   assert.equal(response.stage, 'declaration');
+  assert.equal(response.targetStage, 'declaration');
   assert.equal(response.id, test.id);
   assert.equal(response.language, '6.0');
   assert(['ok', 'diagnostic'].includes(response.status), 'Mandatory declaration result unsupported');
@@ -101,8 +102,8 @@ function check(test, response) {
     const expandedSymbol = response.scopes.flatMap(scope => scope.symbols).find(s =>
       s.canonicalName === d.canonicalKey && s.rawName === expandedRaw);
     assert(expandedSymbol);
-    assert.equal(expandedSymbol.declaration.span.start.byteOffset, d.primarySpan.start[0]);
-    assert.equal(expandedSymbol.declaration.span.end.byteOffset, d.primarySpan.end[0]);
+    assert.equal(expandedSymbol.declaration.span.start[0], d.primarySpan.start[0]);
+    assert.equal(expandedSymbol.declaration.span.end[0], d.primarySpan.end[0]);
     if (expected.primary) assert.equal(expandedRaw, expected.primary);
     if (expected.path) {
       assert.deepEqual(expandedSymbol.path, [...expected.path.map(s => s.toLowerCase()), d.canonicalKey]);
@@ -124,9 +125,9 @@ function check(test, response) {
       const raw = sourceRaw(test, base.span);
       const declaration = response.scopes.flatMap(scope => scope.symbols).find(s =>
         s.canonicalName === base.canonicalKey && s.rawName === raw &&
-        s.declaration.span?.start.byteOffset === base.span.start[0]);
+        s.declaration.span?.start[0] === base.span.start[0]);
       assert(declaration);
-      assert.equal(declaration.declaration.span.end.byteOffset, base.span.end[0]);
+      assert.equal(declaration.declaration.span.end[0], base.span.end[0]);
     }
   } else if (d.code === 'E_ALIAS') {
     assert.equal(d.primarySpan, null);
@@ -227,7 +228,7 @@ targeted('bind-slot-preknown', 'oluştur |Arab|. Araba: 1. Araba: 2.', r => {
   assert.equal(slots.length, 1);
   assert.equal(slots[0].canonicalName, 'araba');
 });
-targeted('signature-and-scope', 'oluştur |F|: |Tip Bir|, Tam Sayı { oluştur |Çocuk|. }', r => {
+targeted('signature-and-scope', 'oluştur |F|: |Tip Bir|, Tam Sayı { oluştur |Çocuk|. }', (r,t) => {
   diagnostics(r, []);
   const [root, body] = r.scopes;
   const f = root.symbols.find(s => s.rawName === 'F');
@@ -236,7 +237,8 @@ targeted('signature-and-scope', 'oluştur |F|: |Tip Bir|, Tam Sayı { oluştur |
   assert.deepEqual(f.signatures[0].parameters.map(p => [p.typeText,p.declaredNominalType]),
     [['Tip Bir','tip bir'], ['Tam Sayı',null]]);
   assert.deepEqual(f.signatures[0].bodySpan, body.span);
-  assert(f.signatures[0].span.end.byteOffset < body.span.start.byteOffset);
+  assert(f.signatures[0].span.end[0] < body.span.start[0]);
+  assert.equal(sourceRaw(t, f.signatures[0].span), '|Tip Bir|, Tam Sayı');
   assert.equal(body.parentScopeId, root.scopeId);
   assert.equal(body.ownerSymbolId, null);
   assert.deepEqual(body.symbols[0].path, ['çocuk']);
@@ -294,7 +296,7 @@ targeted('unicode-horizontal', 'oluştur |IŞIK\tGüç|. oluştur |IŞIK   Gü�
 });
 
 let grantObservation;
-for (const grant of [0, 2047]) {
+for (const grant of [0, 1023]) {
   const env = { imports: [{ provider: 'display', export: 'ConsolePanel', localName: 'Ekran' }], grant };
   const test = fixture('grant-' + grant, 'oluştur |Ekranın|.', env);
   targeted('grant-independent-' + grant, test.input.utf8, r => {
