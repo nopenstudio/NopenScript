@@ -26,26 +26,43 @@ public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Ri
 public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
     IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,
     V6Route? Route = null, V6PermissionRequest? Request = null, V6BoundCall? Call = null, V6Rights Requested = V6Rights.None, V6Rights Required = V6Rights.None,
-    bool Borrowed = false, IReadOnlyList<V6BoundNode>? Coordinates = null, SourceSpan? OperandSpan = null);
+    bool Borrowed = false, IReadOnlyList<V6BoundNode>? Coordinates = null, SourceSpan? OperandSpan = null, SourceSpan? SelectorSpan = null, RolePlacement? Placement = null,
+    SourceSpan? TerminalNameSpan = null, int? Ordinal = null, string? BorrowFrameId = null, bool WholePathRole = false,
+    string? NominalType = null, V6BindOperation? Bind = null);
+public sealed record V6BindOperation(V6Route Target, V6Route? Source, bool IsAlias);
 public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
-    IReadOnlyList<V6RelatedDeclaration> Related);
+    IReadOnlyList<V6RelatedDeclaration> Related, V6PermissionFailure? Permission = null,
+    IReadOnlyList<V6AmbiguousRoute>? Alternatives = null);
+public sealed record V6PermissionFailure(V6Rights Missing, IReadOnlyList<V6PermissionFact> Checked);
+public sealed record V6AmbiguousRoute(V6Route Route, RolePlacement? Placement, V6Rights Requested);
 
 public enum V6CallConvention { Ordinary, External, Inner }
-public sealed record V6CallableFrame(string CallableSymbolId, V6CallConvention Convention);
+public sealed record V6CallableFrame(string CallableSymbolId, V6CallConvention Convention, string? ReceiverSymbolId = null, string? BorrowFrameId = null);
 public sealed record V6Capability(
     V6Route Route, V6Rights Path, V6Rights Entity, V6Rights Host, V6Rights Inherited,
     IReadOnlyList<long>? Tuple = null, V6Rights? TupleMask = null, bool? BorrowActive = null);
+[Flags]
+public enum V6RuntimeChecks
+{
+    ExactBinding = 1, LiveGeneration = 2, CurrentGrant = 4, BorrowFrame = 8,
+    TupleBoundsAndGrant = 16, CallableShape = 32
+}
+
 public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Effective,
-    bool RequiresRuntimeValidation);
+    bool RequiresRuntimeValidation)
+{
+    public V6RuntimeChecks RuntimeChecks { get; init; } =
+        V6RuntimeChecks.ExactBinding | V6RuntimeChecks.LiveGeneration | V6RuntimeChecks.CurrentGrant;
+}
 public enum V6ArgumentMode { Value, Ref, Row }
 public sealed record V6ManifestParameter(V6ArgumentMode Mode, V6ValueKind Type, V6Rights Required,
-    string? NominalName = null);
+    string? NominalName = null, string? NominalModule = null);
 public sealed record V6ManifestSignature(string Id, V6CallConvention Convention, V6ManifestParameter? Receiver,
-    V6ManifestParameter? Destination, IReadOnlyList<V6ManifestParameter> Explicit);
+    V6ManifestParameter? Destination, IReadOnlyList<V6ManifestParameter> Explicit, V6ValueKind Result = V6ValueKind.Result);
 public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
-    string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false);
+    string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false, string? NominalModule = null);
 public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention, V6Route Callable,
-    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature);
+    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare);
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
     IReadOnlyList<V6Capability> Capabilities)
 {

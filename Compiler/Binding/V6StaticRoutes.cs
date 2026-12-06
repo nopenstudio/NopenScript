@@ -84,7 +84,18 @@ internal static partial class V6StaticBinder
             if (steps.Count == 0)
                 return basis;
             work.Charge(node.Span, basis.Children.Count);
-            return basis with { Children = [.. steps, .. basis.Children] };
+            var borrow = steps.FirstOrDefault(step => step.Borrowed);
+            var isBorrowedReference = basis.Kind == V6BoundKind.Reference && borrow is not null;
+            var request = basis.Request;
+            if (node.Category == "reference" && basis.Route is { } route)
+                request ??= new(route, V6Rights.Access, V6Rights.Access, basis.OperandSpan ?? basis.Span,
+                    Borrowed: isBorrowedReference || basis.Borrowed);
+            return basis with
+            {
+                Children = [.. steps, .. basis.Children], Request = request,
+                Borrowed = isBorrowedReference || basis.Borrowed, BorrowFrameId = borrow?.BorrowFrameId,
+                WholePathRole = role is not null && role.Span.End.ByteOffset <= steps[0].Span.Start.ByteOffset,
+            };
         }
 
         private V6BoundNode SelfEnter(V6SyntaxCandidate node, Frame? frame)
@@ -94,7 +105,8 @@ internal static partial class V6StaticBinder
                 surface.NameSpan ?? node.Span);
             var roleSpan = surface.RoleSpan ?? node.Span;
             return new(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: route,
-                Request: new(route, V6Rights.Enter, V6Rights.Enter, roleSpan, Borrowed: true), Borrowed: true);
+                Request: new(route, V6Rights.Enter, V6Rights.Enter, roleSpan, Borrowed: true), Borrowed: true,
+                BorrowFrameId: frame?.BorrowFrameId, OperandSpan: surface.NameSpan, Placement: surface.Placement);
         }
 
         private long[]? KnownTuple(V6BoundNode operand)

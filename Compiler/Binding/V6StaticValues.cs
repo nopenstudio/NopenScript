@@ -48,7 +48,7 @@ internal static partial class V6StaticBinder
                 return new(V6BoundKind.Unary, whole.Span, new(V6ValueKind.Int, long.MinValue), [],
                     "MINUS", op.Span);
 
-            var input = Node(operand, scope, frame, depth);
+            var input = Consume(Node(operand, scope, frame, depth));
             var value = input.Value;
             if (value.Constant is long v)
             {
@@ -69,6 +69,11 @@ internal static partial class V6StaticBinder
         {
             var span = new SourceSpan(left.Span.Start, right.Span.End);
             var kind = op.Category;
+            if (kind != "WITH")
+            {
+                left = Consume(left);
+                right = Consume(right);
+            }
             var children = new[] { left, right };
             V6BoundNode Make(V6BoundValue value) => new(V6BoundKind.Binary, span, value, children, kind, op.Span);
             if (kind == "WITH")
@@ -136,6 +141,20 @@ internal static partial class V6StaticBinder
             }
         }
 
+        private V6BoundNode Consume(V6BoundNode reference)
+        {
+            if (reference.Kind != V6BoundKind.Reference || reference.Route is not { } route)
+                return reference;
+            work.ChargeLength(reference.Span, route.SymbolId.Length);
+            if (!hostBySymbol.TryGetValue(route.SymbolId, out var host))
+                return reference;
+            return reference with
+            {
+                Kind = V6BoundKind.Read, Value = host.Value, Borrowed = false,
+                Request = new(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:reference.Borrowed),
+            };
+        }
+
         private static bool Numeric(V6ValueKind kind) => kind is V6ValueKind.Int or V6ValueKind.Decimal or V6ValueKind.Byte;
 
         private void RequireBoolean(V6BoundNode value, SourceSpan span)
@@ -145,7 +164,7 @@ internal static partial class V6StaticBinder
                 throw work.Error("binder", "E_TYPE", "A condition requires integer zero or one.", span);
         }
 
-        private V6BoundNode Parameter(V6SyntaxCandidate node, V6SyntaxCandidate[] children, Frame? frame)
+        private V6BoundNode Parameter(V6SyntaxCandidate node, V6SyntaxCandidate[] children, Scope scope, Frame? frame)
         {
             if (frame is null)
                 throw work.Error("binder", "E_CONTEXT", "Parameters require a callable frame.", children[0].Span);
@@ -161,17 +180,47 @@ internal static partial class V6StaticBinder
                 "byte" => V6ValueKind.Byte, "karakter" => V6ValueKind.Character, "liste" => V6ValueKind.List,
                 "komut" => V6ValueKind.Command, _ => V6ValueKind.Unknown,
             };
-            return new(V6BoundKind.Parameter, node.Span, new(kind), [], role.Role?.ToString(), role.RoleSpan);
+            if (role.Role == SuffixRole.Transfer)
+            {
+                work.ChargeLength(node.Span, frame.Signature.Id.Length);
+                var slot = FormattableString.Invariant($"{frame.Signature.Id}:parameter:{ordinal}");
+                var route = new V6Route(scope.Id, slot, slot, ["parametre"]);
+                return new(V6BoundKind.Parameter, node.Span, new(V6ValueKind.Reference), [], role.Role.ToString(),
+                    role.RoleSpan, Route:route, Requested:V6Rights.Transfer, Ordinal:ordinal, Borrowed:true,
+                    NominalType:parameter.TypeText,
+                    Request:new(route,V6Rights.Transfer,V6Rights.Transfer,role.RoleSpan ?? node.Span,Borrowed:true));
+            }
+            return new(V6BoundKind.Parameter, node.Span, new(kind), [], role.Role?.ToString(), role.RoleSpan,
+                Requested:role.Role == SuffixRole.Read ? V6Rights.Read : V6Rights.Configure, Ordinal:ordinal,
+                NominalType:parameter.TypeText);
         }
 
         private V6BoundNode Select(V6BoundNode basis, V6SyntaxCandidate selector, Scope scope, Frame? frame, int depth)
         {
-            var alternatives = packed.Of(selector).Take(2).ToArray();
-            if (alternatives.Length != 1)
-                throw work.Error("binder", "E_BINDER_UNSUPPORTED",
-                    "Packed selector requires semantic alternative projection.", selector.Span);
+            V6BoundNode? selected = null;
+            V6BindFailure? failure = null;
+            foreach (var family in packed.Of(selector))
+            {
+                V6BoundNode candidate;
+                try { candidate = SelectFamily(basis, selector, family, scope, frame, depth); }
+                catch (V6BindFailure error) when (error.Diagnostic.Code is not ("E_RESOURCE" or "E_AMBIG" or "E_BINDER_UNSUPPORTED"))
+                {
+                    if (failure is null || Compare(error, failure) < 0)
+                        failure = error;
+                    continue;
+                }
+                if (selected is not null && Divergence(selected,candidate) is { } different)
+                    throw work.Error("binder", "E_AMBIG", "Distinct complete selector alternatives.", different);
+                selected ??= candidate;
+            }
+            return selected ?? throw failure ?? work.Error("binder", "E_INDEX", "Selector has no complete coordinate derivation.", selector.Span);
+        }
+
+        private V6BoundNode SelectFamily(V6BoundNode basis, V6SyntaxCandidate selector,
+            V6SyntaxCandidate[] family, Scope scope, Frame? frame, int depth)
+        {
             var coordinates = new List<V6BoundNode> { basis };
-            foreach (var child in alternatives[0])
+            foreach (var child in family)
             {
                 V6BoundNode coordinate;
                 if (child.Category == "SUBDIGITS")
@@ -187,7 +236,7 @@ internal static partial class V6StaticBinder
                     coordinate = new(V6BoundKind.Literal, child.Span, new(V6ValueKind.Int, index), []);
                 }
                 else if (child.Category == "expression")
-                    coordinate = Node(child, scope, frame, depth);
+                    coordinate = Consume(Node(child, scope, frame, depth));
                 else
                     continue;
                 if (coordinate.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown))
@@ -223,7 +272,10 @@ internal static partial class V6StaticBinder
                 throw work.Error("binder", "E_NULL", "The selected value is null.", coordinates[^1].Span);
             return new(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
                 value, coordinates, Route: basis.Route, Borrowed: basis.Borrowed,
-                Coordinates: [.. basis.Coordinates ?? [], .. coordinates.Skip(1)]);
+                Coordinates: [.. basis.Coordinates ?? [], .. coordinates.Skip(1)],
+                OperandSpan: new(basis.OperandSpan?.Start ?? basis.Span.Start, selector.Span.End),
+                SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
+                TerminalNameSpan: basis.TerminalNameSpan);
         }
     }
 }

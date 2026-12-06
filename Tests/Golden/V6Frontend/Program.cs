@@ -92,7 +92,7 @@ try
                 producingStage = result.Stage, root = graph, result.Obligations, result.WorkUnits, result.WorkLimit,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
-                    d.Stage, d.Code, d.Message,
+                    d.Stage, d.Code, d.Message, d.Permission, d.Alternatives,
                     primarySpan = DeclarationSpan(d.Location), locator = DeclarationLocator(d.Location),
                     related = d.Related.Select(r => new
                     {
@@ -259,12 +259,14 @@ static object? BoundGraph(V6BoundNode root)
     return nodes.Select(node => new
     {
         node.Kind, node.Span, node.Value, node.Operator, node.OperatorSpan,
-        node.OperandSpan, node.Route, node.Request, node.Requested, node.Required, node.Borrowed,
+        node.OperandSpan, node.SelectorSpan, node.TerminalNameSpan, node.Placement, node.Ordinal,
+        node.Route, node.Request, node.Requested, node.Required, node.Borrowed, node.BorrowFrameId,
+        node.WholePathRole, node.NominalType, node.Bind,
         coordinates = node.Coordinates?.Select(coordinate => ids[coordinate]),
         children = node.Children.Select(child => ids[child]),
         call = node.Call is { } call ? new
         {
-            call.SignatureId, call.Signature, call.Convention, call.Callable,
+            call.SignatureId, call.Signature, call.Convention, call.Callable, call.Bare,
             receiver = call.Receiver is { } receiver ? ids[receiver] : (int?)null,
             destination = call.Destination is { } destination ? ids[destination] : (int?)null,
             @explicit = call.Explicit.Select(arg => ids[arg])

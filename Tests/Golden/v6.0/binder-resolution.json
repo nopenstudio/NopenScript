@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "authority": "https://github.com/nopenstudio/NopenScript/pull/38#issuecomment-7456449901",
+  "corpusSha256": "a68378f5fb2d674716877161e91cf87293fff97b1062d9808ffab317cf4d5c0d",
+  "migrationSha256": "f826857a2bde7a25ef2837b4ed94cd51f6718aea3aa737d3e64d5aa528d5de43",
+  "cases": [
+    {
+      "id": "BIND.SELF-CHILD",
+      "original": {
+        "input": {
+          "utf8": "bu'daki Yenile.",
+          "sourceId": "case.ns"
+        },
+        "setup": {
+          "bindings": {
+            "Ekran": {
+              "identity": "screen",
+              "children": {
+                "Oda": "room",
+                "Yenile": "refresh"
+              }
+            },
+            "Oda": {
+              "identity": "room",
+              "children": {
+                "Yenile": "room-refresh"
+              }
+            },
+            "Konsol": {
+              "identity": "console",
+              "type": "Konsol"
+            },
+            "Panel": {
+              "identity": "panel"
+            }
+          },
+          "grants": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "roles": [
+                "Access",
+                "Enter",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Yenile"
+              ],
+              "roles": [
+                "Access",
+                "Call"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda"
+              ],
+              "roles": [
+                "Access",
+                "Enter"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda",
+                "Yenile"
+              ],
+              "roles": [
+                "Access"
+              ]
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "roles": [
+                "Access",
+                "Transfer",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "roles": [
+                "Access",
+                "Read",
+                "Configure"
+              ]
+            }
+          ],
+          "functions": {
+            "Yenile": {
+              "arity": 0,
+              "identity": "refresh"
+            }
+          },
+          "self": "screen"
+        },
+        "expected": {
+          "observation": {
+            "path": [
+              "bu",
+              "Yenile"
+            ],
+            "enterSteps": 1,
+            "calls": 0
+          }
+        }
+      },
+      "migrationInput": {
+        "utf8": "bu daki Yenile.",
+        "sourceId": "case.ns"
+      },
+      "corrected": {
+        "stage": "binder",
+        "code": "E_CONTEXT",
+        "bytes": [
+          0,
+          2
+        ]
+      },
+      "successor": "SELF-CHILD",
+      "reason": "SELF requires an actual callable receiver."
+    },
+    {
+      "id": "BIND.SELF-ESCAPE",
+      "original": {
+        "input": {
+          "utf8": "Mehmet: bu'daki Yenile.",
+          "sourceId": "case.ns"
+        },
+        "setup": {
+          "bindings": {
+            "Ekran": {
+              "identity": "screen",
+              "children": {
+                "Oda": "room",
+                "Yenile": "refresh"
+              }
+            },
+            "Oda": {
+              "identity": "room",
+              "children": {
+                "Yenile": "room-refresh"
+              }
+            },
+            "Konsol": {
+              "identity": "console",
+              "type": "Konsol"
+            },
+            "Panel": {
+              "identity": "panel"
+            }
+          },
+          "grants": [
+            {
+              "path": [
+                "Ekran"
+              ],
+              "roles": [
+                "Access",
+                "Enter",
+                "Inner"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Yenile"
+              ],
+              "roles": [
+                "Access",
+                "Call"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda"
+              ],
+              "roles": [
+                "Access",
+                "Enter"
+              ]
+            },
+            {
+              "path": [
+                "Ekran",
+                "Oda",
+                "Yenile"
+              ],
+              "roles": [
+                "Access"
+              ]
+            },
+            {
+              "path": [
+                "Konsol"
+              ],
+              "roles": [
+                "Access",
+                "Transfer",
+                "Configure"
+              ]
+            },
+            {
+              "path": [
+                "Panel"
+              ],
+              "roles": [
+                "Access",
+                "Read",
+                "Configure"
+              ]
+            }
+          ],
+          "functions": {
+            "Yenile": {
+              "arity": 0,
+              "identity": "refresh"
+            }
+          },
+          "self": "screen",
+          "borrowed": true
+        },
+        "expected": {
+          "diagnostic": {
+            "code": "E_PERMISSION"
+          }
+        }
+      },
+      "migrationInput": {
+        "utf8": "Mehmet: bu daki Yenile.",
+        "sourceId": "case.ns"
+      },
+      "corrected": {
+        "stage": "binder",
+        "code": "E_CONTEXT",
+        "bytes": [
+          8,
+          10
+        ]
+      },
+      "successor": "SELF-ESCAPE",
+      "reason": "Borrow escape requires a callable frame before permission evaluation."
+    },
+    {
+      "id": "BIND.GROUP-AMBIG",
+      "original": {
+        "input": {
+          "utf8": "(9 ile 10)u F.",
+          "sourceId": "case.ns"
+        },
+        "setup": {
+          "environment": {
+            "bindings": [
+              {
+                "path": [
+                  "F"
+                ],
+                "identity": "call:F:0",
+                "type": "KOMUT",
+                "roles": [
+                  "Access",
+                  "Call"
+                ],
+                "signature": {
+                  "convention": "ordinary",
+                  "receiver": null,
+                  "destination": null,
+                  "explicit": [
+                    {
+                      "type": "LIST",
+                      "mode": "VALUE",
+                      "requiredRoles": [
+                        "Configure"
+                      ]
+                    }
+                  ],
+                  "result": "RESULT"
+                }
+              },
+              {
+                "path": [
+                  "F"
+                ],
+                "identity": "call:F:1",
+                "type": "KOMUT",
+                "roles": [
+                  "Access",
+                  "Call"
+                ],
+                "signature": {
+                  "convention": "ordinary",
+                  "receiver": null,
+                  "destination": null,
+                  "explicit": [
+                    {
+                      "type": "INT",
+                      "mode": "VALUE",
+                      "requiredRoles": [
+                        "Configure"
+                      ]
+                    },
+                    {
+                      "type": "INT",
+                      "mode": "VALUE",
+                      "requiredRoles": [
+                        "Configure"
+                      ]
+                    }
+                  ],
+                  "result": "RESULT"
+                }
+              }
+            ]
+          }
+        },
+        "expected": {
+          "diagnostic": {
+            "code": "E_AMBIG",
+            "selection": "first-divergent-original-token"
+          }
+        }
+      },
+      "migrationInput": {
+        "utf8": "(9 ile 10)u F.",
+        "sourceId": "case.ns"
+      },
+      "corrected": {
+        "stage": "declaration",
+        "code": "E_DUPLICATE",
+        "bytes": null
+      },
+      "successor": "MANIFEST-AMBIG",
+      "reason": "Two entities are duplicate declarations. A single entity may expose both signatures."
+    }
+  ]
+}

@@ -10,6 +10,7 @@ internal static class BinderChecks
     {
         CheckSeparateGates();
         CheckGroupedOverloads();
+        CheckBareCallBoundaries();
         var project = new V6DeclarationInput("probe", false, [], []);
         var input = new V6BindingInput(project, [], []);
         Probe("warmup", "1+2 tut.", input);
@@ -118,6 +119,20 @@ internal static class BinderChecks
             duplicate.Diagnostics.Single().Stage != "declaration")
             throw new InvalidOperationException("Distinct imported entities cannot share a B1 spelling.");
         Console.WriteLine("PASS grouped manifest ambiguity and separate B1 duplicate-identity boundary");
+    }
+
+    private static void CheckBareCallBoundaries()
+    {
+        var input = new V6BindingInput(new("bare", false, [], []), [], []);
+        V6BindingResult Check(string text) =>
+            V6Binder.ProjectStatic(SourceText.FromUtf8(Encoding.UTF8.GetBytes(text), "bare.ns"), input);
+        var call = Check("oluştur |F|: () { } F.");
+        if (call.Root?.Children[^1].Call is not { Bare:true, Explicit.Count:0 })
+            throw new InvalidOperationException("A bare zero-arity callable must use the ordinary call gate.");
+        var data = Check("oluştur |N|. N.");
+        if (data.Root?.Children[^1] is not { Kind:V6BoundKind.Evaluate, Children:[{ Kind:V6BoundKind.Reference }] })
+            throw new InvalidOperationException("A bare object must remain ordinary access.");
+        Console.WriteLine("PASS bare callable preference and ordinary object access");
     }
 
     private static V6BindingResult Probe(string label, string text, V6BindingInput input, string? code = null)
