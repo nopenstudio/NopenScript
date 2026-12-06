@@ -198,9 +198,12 @@ internal static partial class V6StaticBinder
                 {
                     var left = x.OperandSpan ?? x.Span;
                     var right = y.OperandSpan ?? y.Span;
-                    var location = !routesEqual
-                        ? FirstWord(left.Start.ByteOffset <= right.Start.ByteOffset ? left : right)
-                        : x.OperatorSpan ?? x.Span;
+                    // A callable route is witnessed by the verb, not by the
+                    // invocation start. Earlier receiver or slot differences
+                    // are still considered through the ordered children.
+                    var location = x.Call is not null && y.Call is not null
+                        ? Earlier(x.OperatorSpan ?? x.Span, y.OperatorSpan ?? y.Span)
+                        : !routesEqual ? FirstWord(Earlier(left,right)) : x.OperatorSpan ?? x.Span;
                     if (earliest is null || location.Start.ByteOffset < earliest.Value.Start.ByteOffset)
                         earliest = location;
                 }
@@ -211,6 +214,9 @@ internal static partial class V6StaticBinder
                     pending.Push((x.Children[i], y.Children[i]));
             }
             return earliest;
+
+            static SourceSpan Earlier(SourceSpan left, SourceSpan right) =>
+                left.Start.ByteOffset <= right.Start.ByteOffset ? left : right;
         }
 
         private static bool CallsEqual(V6BoundCall? left, V6BoundCall? right) =>
