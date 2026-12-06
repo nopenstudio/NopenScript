@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 
-const dll = process.argv[2] ?? 'Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll';
+const dll = process.argv.slice(2).find(argument => !argument.startsWith('--')) ?? 'Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll';
 const pkg = {packageRef:'review/provider',sourceId:null,span:null};
 const sourceId = 'binder-review.ns';
 const output = (text, stage, data) => {
@@ -186,8 +186,82 @@ const cases = [
   ['structured invalid host constant',()=>{const out=bind('Panel in.',[host(['Panel'],'panel',kind('Int','wrong'))]);
     assert.equal(out.status,'invalid-input');}],
 ];
+const coreCases = [
+  ['bare, grouped and uppercase SELF enforce the expired receiver policy',()=>{
+    for(const expr of ['bu','(bu)','BU','(BU)']) {
+      const text = 'oluştur |F|: Ekran { '+expr+'. }';
+      const input = active => bind(text,[receiver],(r,p)=>({
+        frames:[{callableSymbolId:r('f').symbolId,convention:'External',receiverSymbolId:r('ekran').symbolId,borrowFrameId:'frame'}],
+        capabilities:[p(r('ekran'),1,{borrowActive:active})], denyUnlistedCapabilities:true,
+      }));
+      denial(input(false),'permission','E_PERMISSION',text,expr.replace(/[()]/g,''));
+      assert.equal(input(true).status,'ok');
+    }
+  }],
+  ['ile and list selection retain identical borrow witnesses',()=>{
+    for(const expr of ['(1 ile bu daki Panel)_2_','[1,bu daki Panel]_2_']) {
+      for(const statement of ['X: '+expr+'.',expr+' tut.']) {
+        const {text,result}=executeFrame(statement);
+        denial(result,'permission','E_PERMISSION',text,'Panel');
+      }
+    }
+    for(const expr of ['(1 ile bu daki Panel)_1_','[1,bu daki Panel]_1_']) {
+      const {result}=executeFrame('X: '+expr+'.');
+      assert.equal(result.status,'ok',JSON.stringify(result.diagnostics));
+      assert.deepEqual(result.escapeObligations,[]);
+    }
+  }],
+  ['snapshot of opaque aggregate emits an operand-linked persistence check',()=>{
+    for(const tag of ['Reference','Command']) for(const text of ['X: Panel in.','Panel in tut.']) {
+      const out=bind(text,[host(['Panel'],'panel',{kind:'List',items:[kind(tag)]})],(r,p)=>({
+        capabilities:[p(r('panel'),2)],denyUnlistedCapabilities:true,
+      }));
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      assert.equal(out.escapeObligations.length,1);
+      const check=out.escapeObligations[0];
+      assert(check.operandId>=0 && check.sinkId>check.operandId);
+      assert.equal(check.route.entityId,'panel');
+    }
+  }],
+  ['nested RHS effects invalidate prior facts and grouped local reads agree',()=>{
+    for(const text of ['X: 2. Y: ({ X: 0. }). 1/X tut.','X: 0. Y: ({ X: 2. }). 1/X tut.']) {
+      const out=bind(text);
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      const division=out.root.find(n=>n.kind==='Binary'&&n.operator==='SLASH');
+      assert(division);
+      assert.equal(division.value.constant,null);
+    }
+    const out=bind('X: 2. (X)+3 tut.');
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(n=>n.kind==='Binary'&&n.value.constant===5));
+  }],
+  ['unary numeric demand is invariant under group and catalog order',()=>{
+    for(const text of ['-inEkranın tut.','-(inEkranın) tut.']) {
+      const choices=[host(['Ekranın'],'number',kind('Int',4)),host(['inEkran'],'text',kind('Text','s'))];
+      for(const inputs of [choices,[...choices].reverse()]) {
+        const out=bind(text,inputs);
+        assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+        assert(out.root.some(n=>n.kind==='Unary'&&n.value.constant===-4));
+      }
+    }
+  }],
+  ['4, 8 and 16 independent slot demands prune incompatible alternatives',()=>{
+    for(const count of [4,8,16]) {
+      const text='Konsol a '+Array(count).fill('inEkranın').join(', ')+' F.';
+      const fn=host(['F'],'f',kind('Command'),{signatures:[{id:'f',convention:'External',
+        receiver:{mode:'Ref',type:'Reference',nominalName:'Konsol',required:4},destination:null,
+        explicit:Array.from({length:count},()=>({mode:'Value',type:'Int',required:2}))}]});
+      const out=bind(text,[host(['Konsol'],'console',kind('List'),{nominalName:'Konsol'}),fn,
+        host(['inEkran'],'text',kind('Text','s')),host(['Ekranın'],'number',kind('Int',4))]);
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics ?? out));
+      const call=out.root.find(n=>n.call).call;
+      assert.equal(call.explicit.length,count);
+      assert(call.explicit.every(index=>out.root[index].route.entityId==='number'));
+    }
+  }],
+];
 let failed=0;
-for(const [name,test] of cases) {
+for(const [name,test] of process.argv.includes('--core') ? coreCases : cases) {
   try {test(); console.log(JSON.stringify({name,status:'PASS'}));}
   catch(error) {failed++;console.log(JSON.stringify({name,status:'FAIL',detail:error.message.slice(0,4000)}));}
 }

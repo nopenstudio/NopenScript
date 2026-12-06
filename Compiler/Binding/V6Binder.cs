@@ -36,9 +36,10 @@ public static class V6Binder
             var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work);
             if (!verifyPermissions)
                 return new("binder", root, [], [], work.Used, work.Limit);
-            var obligations = V6PermissionGate.Verify(root, input.Capabilities, input.DenyUnlistedCapabilities, work);
+            var operations = V6SemanticProgram.FromSelected(root, work);
+            var obligations = V6PermissionGate.Verify(root.Span, operations, input.Capabilities, input.DenyUnlistedCapabilities, work);
             return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
-            { EscapeObligations = obligations.Escapes };
+            { EscapeObligations = obligations.Escapes, Operations = operations };
         }
         catch (SourceException error)
         {

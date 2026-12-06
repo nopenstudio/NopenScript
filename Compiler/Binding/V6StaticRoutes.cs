@@ -95,6 +95,9 @@ internal static partial class V6StaticBinder
             {
                 Children = [.. steps, .. basis.Children], Request = request,
                 Borrowed = isBorrowedReference || basis.Borrowed, BorrowFrameId = borrow?.BorrowFrameId,
+                Provenance = isBorrowedReference && basis.Route is { } borrowedRoute
+                    ? V6CarrierProof.ForReference(basis.OperatorSpan ?? basis.Span, borrowedRoute, true, borrow?.BorrowFrameId)
+                    : basis.CarrierProof,
                 WholePathRole = role is not null && role.Span.End.ByteOffset <= steps[0].Span.Start.ByteOffset,
             };
         }
@@ -105,9 +108,10 @@ internal static partial class V6StaticBinder
             var route = frame?.Receiver ?? throw work.Error("binder", "E_CONTEXT", "SELF requires a receiver.",
                 surface.NameSpan ?? node.Span);
             var roleSpan = surface.RoleSpan ?? node.Span;
-            return new(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: route,
+            return new V6BoundNode(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: route,
                 Request: new(route, V6Rights.Enter, V6Rights.Enter, roleSpan, Borrowed: true), Borrowed: true,
-                BorrowFrameId: frame?.BorrowFrameId, OperandSpan: surface.NameSpan, Placement: surface.Placement);
+                BorrowFrameId: frame?.BorrowFrameId, OperandSpan: surface.NameSpan, Placement: surface.Placement)
+            { Provenance = V6CarrierProof.ForReference(roleSpan, route, true, frame?.BorrowFrameId) };
         }
 
         private long[]? KnownTuple(V6BoundNode operand)

@@ -48,7 +48,11 @@ internal static partial class V6StaticBinder
                 return new(V6BoundKind.Unary, whole.Span, new(V6ValueKind.Int, long.MinValue), [],
                     "MINUS", op.Span);
 
-            var input = Consume(Node(operand, scope, frame, depth));
+            var input = BindConstrained(operand, scope, frame, depth, candidate =>
+            {
+                if (candidate.Value.Kind != V6ValueKind.Unknown && !Numeric(candidate.Value.Kind))
+                    throw work.Error("binder", "E_TYPE", "Negation requires a numeric singleton.", op.Span);
+            });
             var value = input.Value;
             if (value.Constant is long v)
             {
@@ -130,7 +134,7 @@ internal static partial class V6StaticBinder
                 if (node.Category == "group")
                 {
                     foreach (var value in OperandAlternatives(family[1],scope,frame,depth+1))
-                        yield return new(V6BoundKind.Group,node.Span,value.Value,[value],Route:value.Route,Borrowed:value.Borrowed);
+                        yield return Group(node.Span, value);
                 }
                 else if (family.Length>1 && node.Category is "sum" or "product")
                 {
@@ -232,6 +236,11 @@ internal static partial class V6StaticBinder
             }
         }
 
+        private static V6BoundNode Group(SourceSpan span, V6BoundNode child) =>
+            new(V6BoundKind.Group, span, child.Value, [child], Route: child.Route,
+                Borrowed: child.Borrowed, ListCount: child.ListCount, BorrowFrameId: child.BorrowFrameId)
+            { Provenance = child.CarrierProof };
+
         private V6BoundNode Binary(V6BoundNode left, V6SyntaxCandidate op, V6BoundNode right)
         {
             var span = new SourceSpan(left.Span.Start, right.Span.End);
@@ -244,7 +253,9 @@ internal static partial class V6StaticBinder
             var children = new[] { left, right };
             V6BoundNode Make(V6BoundValue value) => new(V6BoundKind.Binary, span, value, children, kind, op.Span);
             if (kind == "WITH")
-                return new(V6BoundKind.GroupedResult, span, new(V6ValueKind.List), children, kind, op.Span);
+                return new V6BoundNode(V6BoundKind.GroupedResult, span, new(V6ValueKind.List), children, kind, op.Span,
+                    ListCount: children.Length)
+                { Provenance = V6CarrierProof.Aggregate(children, span, work) };
             var a = left.Value;
             var b = right.Value;
             if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
@@ -271,7 +282,7 @@ internal static partial class V6StaticBinder
                 {
                     if (leftLength is int l && rightLength is int r && r > int.MaxValue - l)
                         throw work.Error("binder","E_RESOURCE","List shape exceeds supported length.",op.Span);
-                    return Make(new(V6ValueKind.List)) with { ListCount = leftLength + rightLength };
+                    return Make(new(V6ValueKind.List)) with { ListCount = leftLength + rightLength, Provenance = V6CarrierProof.Aggregate(children, span, work) };
                 }
                 if (a.Kind == V6ValueKind.List)
                     a = SelectedElement(left,1)?.Value ?? a.Items?.FirstOrDefault() ?? new(V6ValueKind.Unknown);
@@ -319,7 +330,8 @@ internal static partial class V6StaticBinder
 
         private V6BoundNode Consume(V6BoundNode reference)
         {
-            if (reference.Kind != V6BoundKind.Reference || reference.Route is not { } route)
+            var carrier = ReferenceCarrier(reference);
+            if (carrier?.Kind != V6BoundKind.Reference || carrier.Route is not { } route)
                 return reference;
             work.ChargeLength(reference.Span, route.SymbolId.Length);
             var value = hostBySymbol.TryGetValue(route.SymbolId, out var host) ? host.Value :
@@ -328,7 +340,8 @@ internal static partial class V6StaticBinder
             return reference with
             {
                 Kind = V6BoundKind.Read, Value = value, Borrowed = false,
-                Request = new(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:reference.Borrowed),
+                Provenance = V6CarrierProof.ForSnapshot(value, reference.Span, route, work),
+                Request = new(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:carrier.Borrowed),
             };
         }
 
@@ -362,10 +375,11 @@ internal static partial class V6StaticBinder
                 work.ChargeLength(node.Span, frame.Signature.Id.Length);
                 var slot = FormattableString.Invariant($"{frame.Signature.Id}:parameter:{ordinal}");
                 var route = new V6Route(scope.Id, slot, slot, ["parametre"]);
-                return new(V6BoundKind.Parameter, node.Span, new(V6ValueKind.Reference), [], role.Role.ToString(),
+                return new V6BoundNode(V6BoundKind.Parameter, node.Span, new(V6ValueKind.Reference), [], role.Role.ToString(),
                     role.RoleSpan, Route:route, Requested:V6Rights.Transfer, Ordinal:ordinal, Borrowed:true,
                     NominalType:parameter.TypeText,
-                    Request:new(route,V6Rights.Transfer,V6Rights.Transfer,role.RoleSpan ?? node.Span,Borrowed:true));
+                    Request:new(route,V6Rights.Transfer,V6Rights.Transfer,role.RoleSpan ?? node.Span,Borrowed:true))
+                { Provenance = V6CarrierProof.ForReference(role.RoleSpan ?? node.Span, route, true, frame.BorrowFrameId) };
             }
             return new(V6BoundKind.Parameter, node.Span, new(kind), [], role.Role?.ToString(), role.RoleSpan,
                 Requested:role.Role == SuffixRole.Read ? V6Rights.Read : V6Rights.Configure, Ordinal:ordinal,
@@ -452,7 +466,7 @@ internal static partial class V6StaticBinder
             }
             if (value.Kind == V6ValueKind.Null)
                 throw work.Error("binder", "E_NULL", "The selected value is null.", coordinates[^1].Span);
-            return new(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
+            return new V6BoundNode(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
                 value, coordinates, Route: ReferenceCarrier(carrier)?.Route ?? basis.Route,
                 Borrowed: carrier?.Borrowed == true || ReferenceEquals(carrier,basis) && basis.Borrowed,
                 BorrowFrameId: carrier?.BorrowFrameId ?? basis.BorrowFrameId,
@@ -461,7 +475,12 @@ internal static partial class V6StaticBinder
                 Coordinates: new V6Coordinates(basis.Coordinates,coordinates),
                 OperandSpan: new(basis.OperandSpan?.Start ?? basis.Span.Start, selector.Span.End),
                 SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
-                TerminalNameSpan: basis.TerminalNameSpan);
+                TerminalNameSpan: basis.TerminalNameSpan)
+            {
+                LocatorRoute = basis.LocatorRoute ?? basis.Route,
+                Provenance = carrier?.CarrierProof ?? V6CarrierProof.ForSnapshot(value,
+                    new(basis.Span.Start, selector.Span.End), basis.Route, work)
+            };
         }
         private void CheckCoordinate(V6BoundNode coordinate)
         {
@@ -499,7 +518,9 @@ internal static partial class V6StaticBinder
                     carrier = carrier.Children[0];
                     continue;
                 }
-                if (carrier.Kind == V6BoundKind.List)
+                if (carrier.ResultContributions is { } contributions)
+                    return index <= contributions.Count ? contributions[(int)index - 1] : null;
+                if (carrier.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)
                     return index <= carrier.Children.Count ? carrier.Children[(int)index - 1] : null;
                 if (carrier.Kind == V6BoundKind.Binary && carrier.Value.Kind == V6ValueKind.List)
                 {

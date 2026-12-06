@@ -18,18 +18,18 @@ internal static class V6PermissionGate
 
     internal sealed record Verified(IReadOnlyList<V6PermissionFact> Permissions,IReadOnlyList<V6EscapeObligation> Escapes);
 
-    internal static Verified Verify(V6BoundNode root,
+    internal static Verified Verify(SourceSpan rootSpan, IReadOnlyList<V6SemanticOperation> operations,
         IReadOnlyList<V6Capability> capabilities, bool denyUnlisted, V6BindingWork work)
     {
         // A route may have a general policy and narrower tuple policies.
         var policies = new Dictionary<(int Scope, string Symbol), RoutePolicy>();
         foreach (var item in capabilities)
         {
-            work.Charge(root.Span);
+            work.Charge(rootSpan);
             if (item is null || item.Route is null || item.Route.ScopeId < 0 ||
                 item.Route.SymbolId is null || item.Route.EntityId is null || item.Route.Path is null)
                 throw new ArgumentException("Incomplete capability route.", nameof(capabilities));
-            ChargeRoute(item.Route, root.Span);
+            ChargeRoute(item.Route, rootSpan);
             if (string.IsNullOrWhiteSpace(item.Route.SymbolId) || string.IsNullOrWhiteSpace(item.Route.EntityId) ||
                 item.Route.Path.Count == 0 || item.Route.Path.Any(string.IsNullOrWhiteSpace) ||
                 ((item.Path | item.Entity | item.Host | item.Inherited | item.TupleMask.GetValueOrDefault()) & ~ValidRights) != 0 ||
@@ -37,14 +37,14 @@ internal static class V6PermissionGate
                 throw new ArgumentException("Invalid capability route or rights.", nameof(capabilities));
             if (item.Tuple is { } tuple)
             {
-                work.Charge(root.Span, tuple.Count);
+                work.Charge(rootSpan, tuple.Count);
                 if (tuple.Count == 0 || tuple.Any(index => index <= 0))
                     throw new ArgumentException("Tuple policy requires one-based coordinates.", nameof(capabilities));
             }
             var key = (item.Route.ScopeId, item.Route.SymbolId);
             if (!policies.TryGetValue(key, out var bucket))
                 policies.Add(key, bucket = new(item.Route));
-            else if (!EqualRoute(bucket.Route, item.Route, root.Span))
+            else if (!EqualRoute(bucket.Route, item.Route, rootSpan))
                 throw new ArgumentException("A symbol policy must identify one exact route.", nameof(capabilities));
             if (item.Tuple is null)
             {
@@ -52,38 +52,31 @@ internal static class V6PermissionGate
                     throw new ArgumentException("Duplicate exact capability policy.", nameof(capabilities));
                 bucket.Base = item;
             }
-            else if (!bucket.Tuples.TryAdd(TupleKey(item.Tuple, root.Span), item))
+            else if (!bucket.Tuples.TryAdd(TupleKey(item.Tuple, rootSpan), item))
                 throw new ArgumentException("Duplicate exact capability policy.", nameof(capabilities));
         }
 
-        var pending = new Stack<(V6BoundNode Node, bool Exit)>();
-        var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
-        pending.Push((root, false));
         var results = new List<V6PermissionFact>();
         var escapes = new List<V6EscapeObligation>();
         V6BindingDiagnostic? denied = null;
-        while (pending.TryPop(out var entry))
+        foreach (var operation in operations)
         {
-            var node = entry.Node;
+            var node = operation.Value;
             work.Charge(node.Span);
-            if (!entry.Exit)
-            {
-                if (!visited.Add(node))
-                    continue;
-                pending.Push((node, true));
-                work.Charge(node.Span, node.Children.Count);
-                for (var i = node.Children.Count - 1; i >= 0; i--)
-                    pending.Push((node.Children[i], false));
-                continue;
-            }
             try
             {
-                if (node.Request is { } request)
+                if (operation.Permission is { } request)
                     results.Add(Check(request));
-                else if ((node.Required & node.Requested) != node.Required)
+                else if ((operation.Required & operation.Requested) != operation.Required)
                     throw work.Error("permission", "E_PERMISSION", "Operand does not request the manifest rights.", node.OperatorSpan ?? node.Span);
-                if (node.Kind is V6BoundKind.Bind or V6BoundKind.Emit)
-                    CheckEscapes(node.Children[^1], node.Span);
+                if (operation.Escape is { } escape)
+                {
+                    if (escape.Safety == V6CarrierSafety.KnownBorrowed)
+                        throw work.Error("permission", "E_PERMISSION", "Borrowed reference cannot escape into a persistent value.", escape.Witness);
+                    if (escape.Safety == V6CarrierSafety.Unknown)
+                        escapes.Add(new(node.Span, escape.Witness, escape.Route)
+                        { OperandId = operation.PersistentOperandId!.Value, SinkId = operation.Id });
+                }
             }
             catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
             {
@@ -101,37 +94,12 @@ internal static class V6PermissionGate
         {
             if (denied.Permission is { } policy)
             {
-                work.Charge(root.Span,results.Count);
+                work.Charge(rootSpan,results.Count);
                 denied = denied with { Permission = policy with { Checked = results.ToArray() } };
             }
             throw new V6BindFailure(denied);
         }
         return new(results.ToArray(),escapes.ToArray());
-
-        void CheckEscapes(V6BoundNode value, SourceSpan span)
-        {
-            var values = new Stack<V6BoundNode>();
-            values.Push(value);
-            while (values.TryPop(out var check))
-            {
-                work.Charge(check.Span);
-                if (check.Borrowed && (check.Kind is V6BoundKind.Reference or V6BoundKind.Group ||
-                    check.Kind == V6BoundKind.Parameter && check.Value.Kind == V6ValueKind.Reference))
-                    throw work.Error("permission", "E_PERMISSION", "Borrowed reference cannot escape into a persistent value.",
-                        check.OperatorSpan ?? check.Span);
-                if (check.RequiresEscapeValidation)
-                    escapes.Add(new(span, check.Span, check.Route));
-                if (check.SelectedCarrier is { } selected)
-                    values.Push(selected);
-                if (check.Kind is V6BoundKind.List or V6BoundKind.Group or V6BoundKind.GroupedResult ||
-                    check.Kind == V6BoundKind.Binary && check.Value.Kind == V6ValueKind.List)
-                {
-                    work.Charge(span, check.Children.Count);
-                    foreach (var child in check.Children)
-                        values.Push(child);
-                }
-            }
-        }
 
         V6PermissionFact Check(V6PermissionRequest req)
         {

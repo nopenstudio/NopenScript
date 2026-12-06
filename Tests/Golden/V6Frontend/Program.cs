@@ -85,7 +85,7 @@ try
                 };
             var result = root.TryGetProperty("staticOnly", out var projection) && projection.GetBoolean()
                 ? V6Binder.ProjectStatic(source, bindingInput) : V6Binder.Bind(source, bindingInput);
-            var graph = result.Root is null ? null : BoundGraph(result.Root);
+            var graph = result.Root is null ? null : BoundGraph(result.Root, result.Operations);
             if (result.Root is not null && graph is null)
             {
                 Reply(new { version, language = "6.0", id, stage, status = "unsupported", reason = "bound-graph-projection-budget" });
@@ -246,19 +246,27 @@ catch (SourceException ex)
     });
 }
 
-static object? BoundGraph(V6BoundNode root)
+static object? BoundGraph(V6BoundNode root, IReadOnlyList<V6SemanticOperation> operations)
 {
     const int projectionLimit = 25_000;
     var remaining = projectionLimit;
     var nodes = new List<V6BoundNode> { root };
     var ids = new Dictionary<V6BoundNode, int>(ReferenceEqualityComparer.Instance) { [root] = 0 };
+    var segments = new Dictionary<IReadOnlyList<V6BoundNode>, int>(ReferenceEqualityComparer.Instance);
+    var operationIds = operations.ToDictionary(operation => operation.Value, operation => operation.Id,
+        (IEqualityComparer<V6BoundNode>)ReferenceEqualityComparer.Instance);
     for (var i = 0; i < nodes.Count; i++)
     {
         var node = nodes[i];
-        remaining -= 1 + node.Children.Count + (node.Coordinates?.Count ?? 0);
+        var localCoordinates = node.Coordinates is V6Coordinates segment ? segment.Axes.Skip(1) :
+            node.Coordinates ?? [];
+        if (node.Coordinates is { } coordinates)
+            segments.TryAdd(coordinates, i);
+        remaining -= 1 + node.Children.Count +
+            (node.Coordinates is V6Coordinates suffix ? suffix.Axes.Count : node.Coordinates?.Count ?? 0);
         if (remaining < 0)
             return null;
-        foreach (var item in node.Children.Concat(node.Coordinates ?? []))
+        foreach (var item in node.Children.Concat(localCoordinates))
             if (ids.TryAdd(item, nodes.Count))
                 nodes.Add(item);
     }
@@ -268,7 +276,12 @@ static object? BoundGraph(V6BoundNode root)
         node.OperandSpan, node.SelectorSpan, node.TerminalNameSpan, node.Placement, node.Ordinal,
         node.Route, node.Request, node.Requested, node.Required, node.Borrowed, node.BorrowFrameId,
         node.WholePathRole, node.NominalType, node.Bind, node.RequiresEscapeValidation, node.DeclaredSignatures,
-        coordinates = node.Coordinates?.Select(coordinate => ids[coordinate]),
+        semanticId = operationIds.TryGetValue(node, out var semanticId) ? semanticId : (int?)null,
+        node.CarrierProof,
+        coordinatePrefix = node.Coordinates is V6Coordinates { Prior: { } prefix } &&
+            segments.TryGetValue(prefix, out var previous) ? previous : (int?)null,
+        coordinates = (node.Coordinates is V6Coordinates segment ? segment.Axes.Skip(1) :
+            node.Coordinates)?.Select(coordinate => ids[coordinate]),
         children = node.Children.Select(child => ids[child]),
         call = node.Call is { } call ? new
         {

@@ -3,11 +3,11 @@ using System.Collections;
 namespace Nopen.Compiler.Binding;
 
 /// <summary>A shared coordinate prefix plus the axes introduced by one selector.</summary>
-internal sealed class V6Coordinates(IReadOnlyList<V6BoundNode>? prior, IReadOnlyList<V6BoundNode> axes)
+public sealed class V6Coordinates(IReadOnlyList<V6BoundNode>? prior, IReadOnlyList<V6BoundNode> axes)
     : IReadOnlyList<V6BoundNode>
 {
-    private IReadOnlyList<V6BoundNode>? Prior { get; } = prior;
-    private IReadOnlyList<V6BoundNode> Axes { get; } = axes;
+    public IReadOnlyList<V6BoundNode>? Prior { get; } = prior;
+    public IReadOnlyList<V6BoundNode> Axes { get; } = axes;
     public int Count { get; } = (prior?.Count ?? 0) + axes.Count - 1;
 
     public V6BoundNode this[int index]

@@ -345,6 +345,14 @@ function historicalObservation(nodes, expected) {
 
 function projectObserved(out, expected, sourceId, fixture) {
   const nodes = out.root ?? [];
+  for (const node of nodes) {
+    if (node.coordinatePrefix == null || Object.getOwnPropertyDescriptor(node, 'coordinates')?.get) continue;
+    const local = node.coordinates;
+    Object.defineProperty(node, 'coordinates', {
+      configurable:true,
+      get() { return [...nodes[node.coordinatePrefix].coordinates, ...local]; },
+    });
+  }
   const pos = point => [point.byteOffset, point.line, point.column];
   const span = value => value ? {sourceId, start:pos(value.start), end:pos(value.end)} : null;
   const equal = (a,b) => {

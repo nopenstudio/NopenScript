@@ -30,7 +30,14 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     SourceSpan? TerminalNameSpan = null, int? Ordinal = null, string? BorrowFrameId = null, bool WholePathRole = false,
     string? NominalType = null, V6BindOperation? Bind = null,
     V6BoundNode? SelectedCarrier = null, bool RequiresEscapeValidation = false,
-    IReadOnlyList<V6ManifestSignature>? DeclaredSignatures = null,int? ListCount = null);
+    IReadOnlyList<V6ManifestSignature>? DeclaredSignatures = null,int? ListCount = null)
+{
+    public V6CarrierProof CarrierProof => Provenance ?? V6CarrierProof.ForValue(Value, Span, Route);
+    internal V6CarrierProof? Provenance { get; init; }
+    internal int? PersistenceOperand { get; init; }
+    public V6Route? LocatorRoute { get; init; }
+    public IReadOnlyList<V6BoundNode>? ResultContributions { get; init; }
+}
 public sealed record V6BindOperation(V6Route Target, V6Route? Source, bool IsAlias);
 public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
     IReadOnlyList<V6RelatedDeclaration> Related, V6PermissionFailure? Permission = null,
@@ -75,7 +82,12 @@ public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
     IReadOnlyList<V6BindingDiagnostic> Diagnostics, IReadOnlyList<V6PermissionFact> Obligations,
     int WorkUnits, int WorkLimit)
 {
+    public IReadOnlyList<V6SemanticOperation> Operations { get; init; } = [];
     public IReadOnlyList<V6EscapeObligation> EscapeObligations { get; init; } = [];
 }
 
-public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan CarrierSpan,V6Route? Route);
+public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan CarrierSpan,V6Route? Route)
+{
+    public int OperandId { get; init; }
+    public int SinkId { get; init; }
+}

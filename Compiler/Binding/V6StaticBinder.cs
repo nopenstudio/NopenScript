@@ -300,6 +300,12 @@ internal static partial class V6StaticBinder
                         {
                             var statement = BindChild(children[index]);
                             statements[index] = statement;
+                            var effects = HasUnmodelledEffects(statement, statement.Bind is null);
+                            if (effects)
+                            {
+                                localFacts.Clear();
+                                flow = ++nextFlow;
+                            }
                             if (statement.Bind is { } bind)
                             {
                                 work.ChargeLength(statement.Span,bind.Target.SymbolId.Length);
@@ -308,11 +314,6 @@ internal static partial class V6StaticBinder
                                     localFacts[bind.Target.SymbolId] = value;
                                 else
                                     localFacts.Remove(bind.Target.SymbolId);
-                                flow = ++nextFlow;
-                            }
-                            else if (statement.Kind is V6BoundKind.Call or V6BoundKind.Body or V6BoundKind.Conditional or V6BoundKind.Repeat)
-                            {
-                                localFacts.Clear();
                                 flow = ++nextFlow;
                             }
                         }
@@ -325,7 +326,22 @@ internal static partial class V6StaticBinder
                     }
                 }
                 case "body":
-                    return Wrap(V6BoundKind.Body, Node(children[1], bodies[node.Span], frame, depth));
+                {
+                    var program = Node(children[1], bodies[node.Span], frame, depth);
+                    work.Charge(node.Span, program.Children.Count);
+                    var body = Wrap(V6BoundKind.Body, program) with { Value = new(V6ValueKind.Result) };
+                    // A conditional body can mark the enclosing iteration for repetition.
+                    // In that case even a directly listed contribution has a dynamic count.
+                    if (program.Children.Any(statement => statement.Kind is V6BoundKind.Conditional or V6BoundKind.Repeat))
+                        return body;
+                    var contributions = program.Children.Where(statement => statement.Kind == V6BoundKind.Emit)
+                        .Select(statement => statement.Children[statement.PersistenceOperand!.Value]).ToArray();
+                    return body with
+                    {
+                        ResultContributions = contributions, ListCount = contributions.Length,
+                        Provenance = V6CarrierProof.Aggregate(contributions, node.Span, work),
+                    };
+                }
                 case "declaration":
                 {
                     var sourceName = Raw(children[1].Span);
@@ -368,7 +384,7 @@ internal static partial class V6StaticBinder
                     return Wrap(V6BoundKind.Bind, target, rhs) with
                     {
                         OperatorSpan = children[1].Span,
-                        Route = targetRoute,
+                        Route = targetRoute, PersistenceOperand = 1,
                         Bind = new(targetRoute, alias ? carrier!.Route : null, alias),
                         Request = imported ? new(targetRoute,V6Rights.Bind,V6Rights.Bind,target.Span) : null,
                     };
@@ -378,9 +394,9 @@ internal static partial class V6StaticBinder
                 case "emit":
                 {
                     if (children.Length == 3)
-                        return Wrap(V6BoundKind.Emit, BindAt(0));
+                        return Wrap(V6BoundKind.Emit, BindAt(0)) with { PersistenceOperand = 0 };
                     if (children.Length == 4 && RoleTerminal(children[1]) is not null)
-                        return Wrap(V6BoundKind.Emit, ApplyRole(BindAt(0), children[1]));
+                        return Wrap(V6BoundKind.Emit, ApplyRole(BindAt(0), children[1])) with { PersistenceOperand = 0 };
                     throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Unsupported emit operand shape.", node.Span);
                 }
                 case "conditional":
@@ -394,13 +410,13 @@ internal static partial class V6StaticBinder
                 case "list_value":
                 {
                     var elements=children.Where(c=>c.Category=="expression").Select(BindChild).ToArray();
-                    return new(V6BoundKind.List,node.Span,new(V6ValueKind.List),elements,ListCount:elements.Length);
+                    return new V6BoundNode(V6BoundKind.List,node.Span,new(V6ValueKind.List),elements,ListCount:elements.Length)
+                    { Provenance = V6CarrierProof.Aggregate(elements, node.Span, work) };
                 }
                 case "group":
                 {
                     var child = BindAt(1);
-                    return new(V6BoundKind.Group, node.Span, child.Value, [child], Route: child.Route,
-                        Borrowed: child.Borrowed,ListCount:child.ListCount);
+                    return Group(node.Span, child);
                 }
                 case "operand" when children.Length == 2 && RoleTerminal(children[1]) is not null:
                     return ApplyRole(BindAt(0), children[1]);
@@ -419,8 +435,8 @@ internal static partial class V6StaticBinder
                     return Negate(node, children[0], children[1], scope, frame, depth);
                 case "expression" when children.Length == 2 && children[1].Category == "NOT":
                 {
-                    var value = BindAt(0);
-                    RequireBoolean(value, children[1].Span);
+                    var value = BindConstrained(children[0], scope, frame, depth,
+                        candidate => RequireBoolean(candidate, children[1].Span));
                     return new(V6BoundKind.Unary, node.Span,
                         new(V6ValueKind.Int, value.Value.Constant is long flag ? 1 - flag : null),
                         [value], "NOT", children[1].Span);
@@ -502,6 +518,30 @@ internal static partial class V6StaticBinder
             return new(scope.Id, slot, slot, ["bu"]);
         }
 
+        private bool HasUnmodelledEffects(V6BoundNode root, bool includeRoot)
+        {
+            var pending = new Stack<V6BoundNode>();
+            if (includeRoot)
+                pending.Push(root);
+            else
+                pending.Push(root.Children[^1]);
+            var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            while (pending.TryPop(out var node))
+            {
+                work.Charge(node.Span);
+                if (!visited.Add(node))
+                    continue;
+                if (node.Bind is not null || node.Call is not null || node.Kind == V6BoundKind.Repeat)
+                    return true;
+                if (node.DeclaredSignatures is not null)
+                    continue;
+                work.Charge(node.Span, node.Children.Count);
+                foreach (var child in node.Children)
+                    pending.Push(child);
+            }
+            return false;
+        }
+
         private V6BoundNode Surface(V6SyntaxCandidate node, V6Surface surface, Scope scope, Frame? frame)
         {
             if (surface.Literal is { } literal)
@@ -510,7 +550,10 @@ internal static partial class V6StaticBinder
             {
                 var receiver = frame?.Receiver ?? throw work.Error("binder", "E_CONTEXT",
                     "SELF requires an implicit receiver.", node.Span);
-                return new(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: receiver, Borrowed: true);
+                return new V6BoundNode(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [],
+                    Route: receiver, Borrowed: true, BorrowFrameId: frame?.BorrowFrameId,
+                    Request: new(receiver, V6Rights.Access, V6Rights.Access, node.Span, Borrowed: true))
+                { Provenance = V6CarrierProof.ForReference(node.Span, receiver, true, frame?.BorrowFrameId) };
             }
             if (node.Category is "NAME" or "TARGET" or "READ" or "TRANSFER" or "CONFIGURE" or "INNER" or "ENTER")
                 return NamedSurface(node, scope);
