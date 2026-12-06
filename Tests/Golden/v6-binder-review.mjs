@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+
+const dll = process.argv[2] ?? 'Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll';
+const pkg = {packageRef:'review/provider',sourceId:null,span:null};
+const sourceId = 'binder-review.ns';
+const output = (text, stage, data) => {
+  const request = {version:1, language:'6.0', id:'binder-review', stage,
+    input:{sourceId,bytesBase64:Buffer.from(text).toString('base64')}, ...data};
+  const run = spawnSync('dotnet',[dll],{input:JSON.stringify(request),encoding:'utf8',timeout:15000});
+  assert.ifError(run.error);
+  assert.equal(run.status,0,run.stderr);
+  return JSON.parse(run.stdout);
+};
+const kind = (type,constant) => ({kind:type,constant});
+function bind(text, imports=[], configure = () => ({})) {
+  const project = {moduleId:'review',ntMode:false,aliases:[],imports:imports.map(host=>({
+    localName:host.path.at(-1),ownerPath:host.path.slice(0,-1),entityId:host.entityId,
+    kind:host.signatures?.length ? 'Callable':'Object',origin:pkg,
+  }))};
+  const b1 = output(text,'declaration',{project});
+  assert.equal(b1.status,'ok',JSON.stringify(b1.diagnostics));
+  const entries = b1.scopes.flatMap(scope=>scope.symbols.map(symbol=>({
+    scopeId:scope.scopeId,symbolId:symbol.symbolId,path:symbol.path,entityId:symbol.entityId ?? symbol.symbolId,
+    kind:symbol.kind,
+  })));
+  const route = (...path) => {
+    const entry = entries.find(item=>item.path.join('/')===path.join('/'));
+    assert(entry, path.join('/'));
+    const {scopeId,symbolId,entityId} = entry;
+    return {scopeId,symbolId,entityId,path};
+  };
+  const policy = (route,mask,more={}) => ({route,path:mask,host:mask,entity:mask,inherited:mask,...more});
+  const {staticOnly=false,...model} = configure(route,policy);
+  return output(text,'binder',{staticOnly,bindingInput:{project,capabilities:[],frames:[],hosts:imports, ...model}});
+}
+function denial(out,stage,code,text,fragment) {
+  assert.equal(out.status,'diagnostic',JSON.stringify(out));
+  assert.equal(out.root,null);
+  assert.deepEqual(out.obligations,[]);
+  const [d] = out.diagnostics;
+  assert.equal(d.stage,stage);
+  assert.equal(d.code,code);
+  assert.equal(d.primarySpan.sourceId,sourceId);
+  assert.equal(Buffer.from(text).subarray(d.primarySpan.start[0],d.primarySpan.end[0]).toString(),fragment);
+}
+const host = (path,entityId,value,extra={})=>({path,entityId,value,signatures:[], ...extra});
+const receiver = host(['Ekran'],'screen',kind('List'),{nominalName:'Ekran'});
+const child = host(['Ekran','Panel'],'child',kind('Int',4));
+const borrowedCmd = host(['F'],'command',kind('Command'),{borrowed:true});
+const knownRow = host(['Panel'],'panel',{kind:'List',items:[kind('Int',1)]},{borrowed:true});
+const callable = host(['sil'],'clear',kind('Command'),{signatures:[{id:'clear',convention:'Ordinary',
+  receiver:null,destination:null,explicit:[{mode:'Row',type:'Int',required:776}]}]});
+const executeFrame = (fragment,active=true)=>{
+  const text = 'oluştur |F|: Ekran { '+fragment+' }';
+  const result=bind(text,[receiver,child],(r,p)=>({
+    frames:[{callableSymbolId:r('f').symbolId,convention:'External',receiverSymbolId:r('ekran').symbolId,borrowFrameId:'frame'}],
+    capabilities:[p(r('ekran'),16),p(r('ekran','panel'),3,{borrowActive:active})],
+    denyUnlistedCapabilities:true,
+  }));
+  return {text,result};
+};
+const cases = [
+  ['borrowed child selector Bind',()=>{ const {text,result}=executeFrame('X: [bu daki Panel]_1_.');denial(result,'permission','E_PERMISSION',text,'Panel'); }],
+  ['borrowed child selector Tut',()=>{ const {text,result}=executeFrame('[bu daki Panel]_1_ tut.');denial(result,'permission','E_PERMISSION',text,'Panel'); }],
+  ['borrowed concatenation selector Komut',()=>{const text='X: ([1,F]+2)_2_.';
+    denial(bind(text,[borrowedCmd]),'permission','E_PERMISSION',text,'F');}],
+  ['borrowed nested selector Komut',()=>{const text='X: [[F]]_1__1_.';denial(bind(text,[borrowedCmd]),'permission','E_PERMISSION',text,'F');}],
+  ['bare imported denies missing and zero policy',()=>{ const text='Panel.';
+    for(const present of [false,true]) denial(bind(text,[knownRow],(r,p)=>({
+      denyUnlistedCapabilities:true,capabilities:present?[p(r('panel'),0)]:[],
+    })),'permission','E_PERMISSION',text,'Panel');
+  }],
+  ['direct and parenthesized alias retain Access',()=>{for(const text of ['X: Panel.','X: (Panel).']) {
+    const out = bind(text,[host(['Panel'],'panel',kind('Int',7))],(r,p)=>({
+      denyUnlistedCapabilities:true,capabilities:[p(r('panel'),1)],
+    }));
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert.equal(out.root.find(node=>node.kind==='Bind').bind.source.entityId,'panel');
+    assert(out.obligations.some(f=>f.request.requested==='Access'));
+  }}],
+  ['bare ordinary host callable keeps its call interpretation',()=>{
+    const fn=host(['F'],'function',kind('Command'),{signatures:[{id:'ordinary',convention:'Ordinary',
+      receiver:null,destination:null,explicit:[]}]});
+    const out=bind('F.',[fn],(r,p)=>({capabilities:[p(r('f'),64)],denyUnlistedCapabilities:true}));
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(n=>n.call?.signatureId==='ordinary'));
+  }],
+  ['expired exact tuple',()=>{const text='Panel_1_yı sil.';denial(bind(text,[knownRow,callable],(r,p)=>({
+    denyUnlistedCapabilities:true,capabilities:[p(r('panel'),777),p(r('sil'),64),
+      p(r('panel'),777,{tuple:[1],tupleMask:776,borrowActive:false})],
+  })),'permission','E_PERMISSION',text,'yı');}],
+  ['known base deny with missing tuple',()=>{const text='Panel_1_yı sil.';denial(bind(text,[knownRow,callable],(r,p)=>({
+    capabilities:[p(r('panel'),0),p(r('sil'),64)],
+  })),'permission','E_PERMISSION',text,'Panel');}],
+  ['valid exact tuple',()=>{const text='Panel_1_yı sil.';const out=bind(text,[knownRow,callable],(r,p)=>({
+    denyUnlistedCapabilities:true,capabilities:[p(r('panel'),777),p(r('sil'),64),
+      p(r('panel'),777,{tuple:[1],tupleMask:776,borrowActive:true})],
+  }));assert.equal(out.status,'ok');assert(out.obligations.some(f=>f.request.tuple?.[0]===1));}],
+  ['expired snapshot route',()=>{const {text,result}=executeFrame('X: bu daki Panel in.',false);denial(result,'permission','E_PERMISSION',text,'in');}],
+  ['canonical SELF and active snapshot',()=>{assert.equal(executeFrame('X: BU daki Panel in.').result.status,'ok');}],
+  ['static selection rejects scalar',()=>{const text='7_1_ tut.';denial(bind(text),'binder','E_TYPE',text,'1');}],
+  ['local static value flow',()=>{const out=bind('X: 2. X + 3 tut.');assert.equal(out.status,'ok');assert(out.root.some(n=>n.kind==='Binary'&&n.value.constant===5));}],
+  ['normative scalar and multi-list append',()=>{const out=bind('[1,2] + 7 tut.');assert.equal(out.status,'ok');assert(out.root.some(n=>n.kind==='Binary'&&n.value.kind==='List'));}],
+  ['static constraints choose numeric operand',()=>{
+    const text='inEkranın + 1 tut.';
+    const objects=[host(['Ekranın'],'number',kind('Int',4)),host(['inEkran'],'text',kind('Text','s'))];
+    for(const inputs of [objects,[...objects].reverse()]) {
+      const out=bind(text,inputs,(r,p)=>({capabilities:[p(r('ekranın'),2),p(r('inekran'),0)]}));
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      assert(out.root.some(n=>n.kind==='Binary'&&n.value.constant===5));
+    }
+  }],
+  ['typed ambiguity and no viable operands remain distinct',()=>{
+    const text='inEkranın + 1 tut.';
+    const two = (a,b)=>[host(['Ekranın'],'first',a),host(['inEkran'],'second',b)];
+    const ambiguous=bind(text,two(kind('Int',3),kind('Int',4)),(r,p)=>({
+      capabilities:[p(r('ekranın'),0),p(r('inekran'),2)],
+    }));
+    assert.equal(ambiguous.diagnostics[0].stage,'binder');
+    assert.equal(ambiguous.diagnostics[0].code,'E_AMBIG');
+    assert.equal(ambiguous.root,null);
+    assert.equal(ambiguous.diagnostics[0].primarySpan.start[0],0);
+    const mismatch=bind(text,two(kind('Text','a'),kind('Text','b')));
+    assert.equal(mismatch.diagnostics[0].stage,'binder');
+    assert.equal(mismatch.diagnostics[0].code,'E_TYPE');
+    assert.equal(mismatch.root,null);
+  }],
+  ['selection and condition retain admissible typed alternatives',()=>{
+    const choices=[host(['Ekranın'],'number',kind('Int',1)),host(['inEkran'],'text',kind('Text','s'))];
+    for(const [text,kindName] of [['inEkranın ise { 1 tut. }','Conditional'],
+      ['A_(inEkranın)_ tut.','Selection']]) {
+      const out=bind(text,[...choices,host(['A'],'array',{kind:'List',items:[kind('Int',8)]})]);
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      assert(out.root.some(n=>n.kind===kindName));
+      assert(out.root.some(n=>n.kind==='Read' && n.route.entityId==='number'));
+      assert(!out.root.some(n=>n.route?.entityId==='text'));
+    }
+  }],
+  ['call slot rejects incompatible packed argument',()=>{
+    const text='Konsol a inEkranın ekle.';
+    const append=host(['ekle'],'append',kind('Command'),{signatures:[{id:'append',convention:'External',
+      receiver:{mode:'Ref',type:'Reference',nominalName:'Konsol',required:4},destination:null,
+      explicit:[{mode:'Value',type:'Int',required:2}]}]});
+    const out=bind(text,[host(['Konsol'],'console',kind('List'),{nominalName:'Konsol'}),append,
+      host(['Ekranın'],'number',kind('Int',4)),host(['inEkran'],'text',kind('Text','s'))]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const selected=out.root.find(n=>n.call);
+    assert.equal(out.root[selected.call.explicit[0]].route.entityId,'number');
+  }],
+  ['dynamic selection publishes escape check',()=>{
+    const text='X: [F]_I_.';
+    const out=bind(text,[borrowedCmd,host(['I'],'index',kind('Int'))]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert.equal(out.escapeObligations.length,1);
+    assert.equal(out.escapeObligations[0].carrierSpan.start.byteOffset,3);
+  }],
+  ['host aggregate element without provenance carries dynamic obligation',()=>{
+    const out=bind('X: (Panel)_1_.',[host(['Panel'],'panel',{kind:'List',items:[kind('Reference')]})]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert.equal(out.escapeObligations.length,1);
+    assert.equal(out.escapeObligations[0].route.entityId,'panel');
+  }],
+  ['transitive source parameter effects',()=>{
+    const text='oluştur |Leaf|: Tam Sayı { 1. Parametrenin tut. } oluştur |Wrap|: Tam Sayı { (1. Parametreyi)ın Leaf. } (1)u Wrap.';
+    const staticResult=bind(text,[],()=>({staticOnly:true}));
+    assert.equal(staticResult.status,'ok',JSON.stringify(staticResult.diagnostics));
+    const wrapper=staticResult.root.find(n=>n.kind==='Declaration'&&n.route.path[0]==='wrap');
+    assert.equal(wrapper.declaredSignatures[0].explicit[0].required,'Read, Configure');
+    const integrated=bind(text);
+    assert.equal(integrated.status,'diagnostic');
+    assert.equal(integrated.diagnostics[0].stage,'permission');
+    assert.equal(integrated.diagnostics[0].code,'E_PERMISSION');
+    assert.equal(integrated.root,null);
+  }],
+  ['recursive source effects converge across nested scopes',()=>{
+    const text='oluştur |F|: Tam Sayı { 1 ise { (1. Parametreyi)ın G. } } '
+      +'oluştur |G|: Tam Sayı { (1. Parametreyi)ın F. 1. Parametrenin tut. }';
+    const out=bind(text,[],()=>({staticOnly:true}));
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    for(const name of ['f','g']) {
+      const declaration=out.root.find(n=>n.kind==='Declaration'&&n.route.path[0]===name);
+      assert.equal(declaration.declaredSignatures[0].explicit[0].required,'Read, Configure');
+    }
+  }],
+  ['structured invalid host constant',()=>{const out=bind('Panel in.',[host(['Panel'],'panel',kind('Int','wrong'))]);
+    assert.equal(out.status,'invalid-input');}],
+];
+let failed=0;
+for(const [name,test] of cases) {
+  try {test(); console.log(JSON.stringify({name,status:'PASS'}));}
+  catch(error) {failed++;console.log(JSON.stringify({name,status:'FAIL',detail:error.message.slice(0,4000)}));}
+}
+process.exitCode=failed?1:0;

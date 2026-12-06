@@ -16,7 +16,9 @@ internal static class V6PermissionGate
         internal Dictionary<string,V6Capability> Tuples { get; } = new(StringComparer.Ordinal);
     }
 
-    internal static IReadOnlyList<V6PermissionFact> Verify(V6BoundNode root,
+    internal sealed record Verified(IReadOnlyList<V6PermissionFact> Permissions,IReadOnlyList<V6EscapeObligation> Escapes);
+
+    internal static Verified Verify(V6BoundNode root,
         IReadOnlyList<V6Capability> capabilities, bool denyUnlisted, V6BindingWork work)
     {
         // A route may have a general policy and narrower tuple policies.
@@ -58,6 +60,7 @@ internal static class V6PermissionGate
         var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
         pending.Push((root, false));
         var results = new List<V6PermissionFact>();
+        var escapes = new List<V6EscapeObligation>();
         V6BindingDiagnostic? denied = null;
         while (pending.TryPop(out var entry))
         {
@@ -103,7 +106,7 @@ internal static class V6PermissionGate
             }
             throw new V6BindFailure(denied);
         }
-        return results.ToArray();
+        return new(results.ToArray(),escapes.ToArray());
 
         void CheckEscapes(V6BoundNode value, SourceSpan span)
         {
@@ -116,7 +119,12 @@ internal static class V6PermissionGate
                     check.Kind == V6BoundKind.Parameter && check.Value.Kind == V6ValueKind.Reference))
                     throw work.Error("permission", "E_PERMISSION", "Borrowed reference cannot escape into a persistent value.",
                         check.OperatorSpan ?? check.Span);
-                if (check.Kind is V6BoundKind.List or V6BoundKind.Group or V6BoundKind.GroupedResult)
+                if (check.RequiresEscapeValidation)
+                    escapes.Add(new(span, check.Span, check.Route));
+                if (check.SelectedCarrier is { } selected)
+                    values.Push(selected);
+                if (check.Kind is V6BoundKind.List or V6BoundKind.Group or V6BoundKind.GroupedResult ||
+                    check.Kind == V6BoundKind.Binary && check.Value.Kind == V6ValueKind.List)
                 {
                     work.Charge(span, check.Children.Count);
                     foreach (var child in check.Children)
@@ -146,17 +154,20 @@ internal static class V6PermissionGate
                 if (req.Tuple is { } tuple)
                     bucket.Tuples.TryGetValue(TupleKey(tuple, req.Span), out exactTuple);
             }
-            if (basis is null || req.Tuple is not null && exactTuple is null)
+            var effective = req.Requested;
+            if (basis is not null)
+                effective &= basis.Path & basis.Entity & basis.Host & basis.Inherited;
+            if (exactTuple is not null)
+                effective &= exactTuple.Path & exactTuple.Entity & exactTuple.Host & exactTuple.Inherited & exactTuple.TupleMask!.Value;
+            var expired = basis?.BorrowActive == false || exactTuple?.BorrowActive == false;
+            var unresolved = basis is null || req.Tuple is not null && exactTuple is null;
+            if (unresolved && !expired && (effective & req.Required) == req.Required)
             {
                 if (denyUnlisted)
                     throw work.Error("permission", "E_PERMISSION", "Exact route has no required policy.", req.Span);
                 return new(req, null, true) { RuntimeChecks = checks };
             }
-
-            var effective = req.Requested & basis.Path & basis.Entity & basis.Host & basis.Inherited;
-            if (exactTuple is not null)
-                effective &= exactTuple.Path & exactTuple.Entity & exactTuple.Host & exactTuple.Inherited & exactTuple.TupleMask!.Value;
-            if ((effective & req.Required) != req.Required || req.Borrowed && basis.BorrowActive == false)
+            if ((effective & req.Required) != req.Required || expired)
             {
                 work.Charge(req.Span);
                 V6PermissionFact[] checkedRoutes = [new(req, effective, true) { RuntimeChecks = checks }];

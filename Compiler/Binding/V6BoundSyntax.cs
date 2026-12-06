@@ -28,7 +28,9 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     V6Route? Route = null, V6PermissionRequest? Request = null, V6BoundCall? Call = null, V6Rights Requested = V6Rights.None, V6Rights Required = V6Rights.None,
     bool Borrowed = false, IReadOnlyList<V6BoundNode>? Coordinates = null, SourceSpan? OperandSpan = null, SourceSpan? SelectorSpan = null, RolePlacement? Placement = null,
     SourceSpan? TerminalNameSpan = null, int? Ordinal = null, string? BorrowFrameId = null, bool WholePathRole = false,
-    string? NominalType = null, V6BindOperation? Bind = null);
+    string? NominalType = null, V6BindOperation? Bind = null,
+    V6BoundNode? SelectedCarrier = null, bool RequiresEscapeValidation = false,
+    IReadOnlyList<V6ManifestSignature>? DeclaredSignatures = null,int? ListCount = null);
 public sealed record V6BindOperation(V6Route Target, V6Route? Source, bool IsAlias);
 public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
     IReadOnlyList<V6RelatedDeclaration> Related, V6PermissionFailure? Permission = null,
@@ -71,4 +73,9 @@ public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6
 }
 public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
     IReadOnlyList<V6BindingDiagnostic> Diagnostics, IReadOnlyList<V6PermissionFact> Obligations,
-    int WorkUnits, int WorkLimit);
+    int WorkUnits, int WorkLimit)
+{
+    public IReadOnlyList<V6EscapeObligation> EscapeObligations { get; init; } = [];
+}
+
+public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan CarrierSpan,V6Route? Route);

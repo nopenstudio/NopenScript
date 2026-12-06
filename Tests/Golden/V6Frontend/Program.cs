@@ -34,6 +34,12 @@ if (args is ["--binder-probes"])
     return;
 }
 
+if (args is ["--binder-r2-measurements"])
+{
+    BinderR2Measurements.Run();
+    return;
+}
+
 using var request = JsonDocument.Parse(Console.OpenStandardInput());
 var root = request.RootElement;
 var version = root.GetProperty("version").GetInt32();
@@ -89,7 +95,7 @@ try
             {
                 version, language = "6.0", id, stage,
                 status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
-                producingStage = result.Stage, root = graph, result.Obligations, result.WorkUnits, result.WorkLimit,
+                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.WorkUnits, result.WorkLimit,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
                     d.Stage, d.Code, d.Message, d.Permission, d.Alternatives,
@@ -261,7 +267,7 @@ static object? BoundGraph(V6BoundNode root)
         node.Kind, node.Span, node.Value, node.Operator, node.OperatorSpan,
         node.OperandSpan, node.SelectorSpan, node.TerminalNameSpan, node.Placement, node.Ordinal,
         node.Route, node.Request, node.Requested, node.Required, node.Borrowed, node.BorrowFrameId,
-        node.WholePathRole, node.NominalType, node.Bind,
+        node.WholePathRole, node.NominalType, node.Bind, node.RequiresEscapeValidation, node.DeclaredSignatures,
         coordinates = node.Coordinates?.Select(coordinate => ids[coordinate]),
         children = node.Children.Select(child => ids[child]),
         call = node.Call is { } call ? new
@@ -282,11 +288,11 @@ static V6BoundValue HostPayload(V6BoundValue value) => value with
 
 static object? HostConstant(V6ValueKind kind, JsonElement value) => kind switch
 {
-    V6ValueKind.Int => value.GetInt64(),
-    V6ValueKind.Decimal => value.GetDouble(),
-    V6ValueKind.Byte => value.GetByte(),
-    V6ValueKind.Character or V6ValueKind.Text => value.GetString(),
-    _ => throw new JsonException("Host constants must be scalar values."),
+    V6ValueKind.Int when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) => n,
+    V6ValueKind.Decimal when value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) => d,
+    V6ValueKind.Byte when value.ValueKind == JsonValueKind.Number && value.TryGetByte(out var b) => b,
+    V6ValueKind.Character or V6ValueKind.Text when value.ValueKind == JsonValueKind.String => value.GetString(),
+    _ => throw new JsonException("Host constant has the wrong JSON scalar kind or range."),
 };
 
 static object Span(string sourceId, SourceSpan span) => new

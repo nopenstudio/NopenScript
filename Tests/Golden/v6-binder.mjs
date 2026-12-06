@@ -404,7 +404,15 @@ function projectObserved(out, expected, sourceId, fixture) {
     if (expected.args) put('args',operands.length === expected.args.length && operands.every((arg,index)=>{
       const want = expected.args[index];
       if (typeof want === 'number' || typeof want === 'string') return equal(arg.value.constant,want);
-      if (want.node === 'Add') return arg.operator === 'PLUS' || arg.children.some(i=>nodes[i].operator === 'PLUS');
+      if (want.node === 'Add') {
+        let expression = arg;
+        while (expression.kind === 'Group' && expression.children.length === 1)
+          expression = nodes[expression.children[0]];
+        return expression.kind === 'Binary' && expression.operator === 'PLUS' &&
+          expression.children.length === 2 && expression.children.map(i=>nodes[i]).every(operand=>
+            operand.span.start.byteOffset >= expression.span.start.byteOffset &&
+            operand.span.end.byteOffset <= expression.span.end.byteOffset);
+      }
       return (!want.type || tag(arg.value.kind) === want.type) &&
         (!want.path || equal(arg.route?.path,canonical(want.path))) &&
         (!want.role || (bits(arg.request?.requested ?? arg.requested) & roleMask[want.role]) !== 0) &&
@@ -490,7 +498,10 @@ function projectObserved(out, expected, sourceId, fixture) {
       const spelling = Object.keys(labels).find(name=>equalsName(reference,name));
       put('accepted',out.status === 'ok' && spelling !== undefined);
       put('node',reference.kind === 'Reference' && expected.node === 'Access');
-      put('identity',spelling !== undefined && reference.route.entityId === reference.route.symbolId && labels[spelling] === expected.identity);
+      const declaration = nodes.find(n=>n.kind === 'Declaration' && n.route &&
+        n.route.scopeId === reference.route.scopeId && equal(n.route.path,reference.route.path));
+      put('identity',spelling !== undefined && declaration?.route.symbolId === reference.route.symbolId &&
+        declaration.route.entityId === reference.route.entityId && labels[spelling] === expected.identity);
     }
   }
   if (expected.observation && out.root) put('observation',historicalObservation(nodes,expected.observation));

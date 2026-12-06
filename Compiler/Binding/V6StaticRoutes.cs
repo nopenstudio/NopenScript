@@ -49,7 +49,7 @@ internal static partial class V6StaticBinder
             {
                 if (child.Category == "ENTER")
                 {
-                    var entry = child.Surface!.NameSpan is { } name && Raw(name) == "bu"
+                    var entry = child.Surface!.NameSpan is { } name && V6SyntaxContext.CanonicalSpelling(Raw(name)) == "bu"
                         ? SelfEnter(child, frame)
                         : NamedSurface(child, lexical, owner);
                     steps.Add(entry);
@@ -88,8 +88,9 @@ internal static partial class V6StaticBinder
             var isBorrowedReference = basis.Kind == V6BoundKind.Reference && borrow is not null;
             var request = basis.Request;
             if (node.Category == "reference" && basis.Route is { } route)
-                request ??= new(route, V6Rights.Access, V6Rights.Access, basis.OperandSpan ?? basis.Span,
-                    Borrowed: isBorrowedReference || basis.Borrowed);
+                request ??= new(route, V6Rights.Access, V6Rights.Access, basis.OperandSpan ?? basis.Span);
+            if (request is not null && borrow is not null)
+                request = request with { Borrowed = true };
             return basis with
             {
                 Children = [.. steps, .. basis.Children], Request = request,
@@ -115,11 +116,12 @@ internal static partial class V6StaticBinder
                 return null;
             work.Charge(operand.Span, coordinates.Count);
             var tuple = new long[coordinates.Count];
-            for (var i = 0; i < coordinates.Count; i++)
+            var index = 0;
+            foreach (var coordinate in coordinates)
             {
-                if (coordinates[i].Value.Constant is not long known)
+                if (coordinate.Value.Constant is not long known)
                     return null;
-                tuple[i] = known;
+                tuple[index++] = known;
             }
             return tuple;
         }

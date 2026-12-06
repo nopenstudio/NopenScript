@@ -37,7 +37,8 @@ public static class V6Binder
             if (!verifyPermissions)
                 return new("binder", root, [], [], work.Used, work.Limit);
             var obligations = V6PermissionGate.Verify(root, input.Capabilities, input.DenyUnlistedCapabilities, work);
-            return new("permission", root, [], obligations, work.Used, work.Limit);
+            return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
+            { EscapeObligations = obligations.Escapes };
         }
         catch (SourceException error)
         {

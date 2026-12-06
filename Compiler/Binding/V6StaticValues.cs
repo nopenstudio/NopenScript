@@ -65,6 +65,173 @@ internal static partial class V6StaticBinder
             return new(V6BoundKind.Unary, whole.Span, value, [input], "MINUS", op.Span);
         }
 
+        private V6BoundNode FoldChain(V6SyntaxCandidate[] children, Scope scope, Frame? frame, int depth)
+        {
+            try { return FoldUniqueChain(children,scope,frame,depth); }
+            catch (V6BindFailure error) when (children.Length > 1 && error.Diagnostic.Code == "E_AMBIG")
+            {
+                return ConstrainBinary(children,scope,frame,depth);
+            }
+        }
+
+        private V6BoundNode ConstrainBinary(V6SyntaxCandidate[] parts, Scope scope, Frame? frame, int depth)
+        {
+            V6BoundNode? chosen = null;
+            foreach (var candidate in ChainAlternatives(parts,scope,frame,depth))
+            {
+                if (chosen is not null && Divergence(chosen,candidate) is { } difference)
+                    throw work.Error("binder","E_AMBIG","Distinct statically viable operands.",difference);
+                chosen ??= candidate;
+            }
+            return chosen ?? throw work.Error("binder","E_TYPE","No typed operand pair.",parts[1].Span);
+        }
+
+        private IReadOnlyList<V6BoundNode> ChainAlternatives(V6SyntaxCandidate[] parts,Scope scope,Frame? frame,int depth)
+        {
+            IReadOnlyList<V6BoundNode> preceding = OperandAlternatives(parts[0],scope,frame,depth).ToArray();
+            for (var i=1;i<parts.Length;i+=2)
+            {
+                var op = parts[i];
+                var right = OperandAlternatives(parts[i+1],scope,frame,depth).ToArray();
+                var next = new List<V6BoundNode>();
+                V6BindFailure? error = null;
+                foreach (var left in preceding)
+                    foreach (var operand in right)
+                    {
+                        work.Charge(op.Span);
+                        try { next.Add(Binary(left,op,operand)); }
+                        catch (V6BindFailure failure) when (failure.Diagnostic.Code != "E_RESOURCE")
+                        {
+                            if (error is null || Compare(failure,error)<0)
+                                error=failure;
+                        }
+                    }
+                if (next.Count==0)
+                    throw error ?? work.Error("binder","E_TYPE","No typed operand pair.",op.Span);
+                preceding=next;
+            }
+            return preceding;
+        }
+
+        private IEnumerable<V6BoundNode> OperandAlternatives(V6SyntaxCandidate node, Scope scope, Frame? frame, int depth)
+        {
+            work.Charge(node.Span);
+            if (depth >= 192)
+                throw work.Error("binder","E_RESOURCE","Static operand nesting limit exceeded.",node.Span);
+            if (node.Surface is not null)
+            {
+                var terminal = TryBind(() => Node(node,scope,frame,depth));
+                if (terminal is not null)
+                    yield return terminal;
+                yield break;
+            }
+            foreach (var family in packed.Of(node))
+            {
+                if (node.Category == "group")
+                {
+                    foreach (var value in OperandAlternatives(family[1],scope,frame,depth+1))
+                        yield return new(V6BoundKind.Group,node.Span,value.Value,[value],Route:value.Route,Borrowed:value.Borrowed);
+                }
+                else if (family.Length>1 && node.Category is "sum" or "product")
+                {
+                    foreach (var candidate in ChainAlternatives(family,scope,frame,depth+1))
+                        yield return candidate;
+                }
+                else if (family.Length == 1 && node.Category is "expression" or "equality" or "grouping" or "sum" or "product" or "unary" or "postfix" or "primary" or "operand")
+                {
+                    foreach (var alternative in OperandAlternatives(family[0],scope,frame,depth+1))
+                        yield return alternative;
+                }
+                else
+                {
+                    var selected = TryBind(() => Production(node,family,scope,frame,depth+1));
+                    if (selected is not null)
+                        yield return selected;
+                }
+            }
+        }
+
+        private V6BoundNode BindConstrained(V6SyntaxCandidate node,Scope scope,Frame? frame,int depth,
+            Action<V6BoundNode> require)
+        {
+            try
+            {
+                var result = Consume(Node(node,scope,frame,depth));
+                require(result);
+                return result;
+            }
+            catch (V6BindFailure error) when (error.Diagnostic.Code == "E_AMBIG")
+            {
+                V6BoundNode? selected = null;
+                V6BindFailure? rejected = null;
+                foreach (var possibility in OperandAlternatives(node,scope,frame,depth))
+                {
+                    var candidate = Consume(possibility);
+                    try { require(candidate); }
+                    catch (V6BindFailure failure) when (failure.Diagnostic.Code != "E_RESOURCE")
+                    {
+                        rejected ??= failure;
+                        continue;
+                    }
+                    if (selected is not null && Divergence(selected,candidate) is { } span)
+                        throw work.Error("binder","E_AMBIG","Distinct operands satisfy the static constraint.",span);
+                    selected ??= candidate;
+                }
+                return selected ?? throw rejected ?? error;
+            }
+        }
+
+        private static V6BoundNode? TryBind(Func<V6BoundNode> bind)
+        {
+            try { return bind(); }
+            catch (V6BindFailure failure) when (failure.Diagnostic.Code is not ("E_RESOURCE" or "E_AMBIG" or "E_BINDER_UNSUPPORTED"))
+            { return null; }
+        }
+
+        private V6BoundNode FoldUniqueChain(V6SyntaxCandidate[] children, Scope scope, Frame? frame, int depth)
+        {
+            var result = Node(children[0], scope, frame, depth);
+            List<string>? text = null;
+            int length = 0;
+            for (var index = 1; index < children.Length; index += 2)
+            {
+                var op = children[index];
+                var right = Node(children[index + 1], scope, frame, depth);
+                if (op.Category == "PLUS" && right.Value is { Kind:V6ValueKind.Text, Constant:string suffix } &&
+                    (text is not null || result.Value is { Kind:V6ValueKind.Text, Constant:string }))
+                {
+                    if (text is null)
+                    {
+                        var prefix = (string)result.Value.Constant!;
+                        text = [prefix];
+                        length = prefix.Length;
+                    }
+                    work.ChargeLength(op.Span,suffix.Length);
+                    if (suffix.Length > int.MaxValue - length)
+                        throw work.Error("binder","E_RESOURCE","Text constant exceeds supported length.",op.Span);
+                    length += suffix.Length;
+                    text.Add(suffix);
+                    result = new(V6BoundKind.Binary,new(result.Span.Start,right.Span.End),
+                        new(V6ValueKind.Text),[result,right],op.Category,op.Span);
+                    continue;
+                }
+                Finish();
+                result = Binary(result,op,right);
+            }
+            Finish();
+            return result;
+
+            void Finish()
+            {
+                if (text is null)
+                    return;
+                work.ChargeLength(result.Span,length);
+                result = result with { Value = new(V6ValueKind.Text,string.Concat(text)) };
+                text = null;
+                length = 0;
+            }
+        }
+
         private V6BoundNode Binary(V6BoundNode left, V6SyntaxCandidate op, V6BoundNode right)
         {
             var span = new SourceSpan(left.Span.Start, right.Span.End);
@@ -95,14 +262,23 @@ internal static partial class V6StaticBinder
             }
             if (kind == "PLUS" && (a.Kind == V6ValueKind.List || b.Kind == V6ValueKind.List))
             {
-                if (a.Kind == V6ValueKind.List && left.Children.Count == 0 ||
-                    b.Kind == V6ValueKind.List && right.Children.Count == 0)
+                if (a.Kind == V6ValueKind.List && ListLength(left) == 0 ||
+                    b.Kind == V6ValueKind.List && ListLength(right) == 0)
                     throw work.Error("binder", "E_EMPTY", "Cannot add an empty list.", op.Span);
-                if (a.Kind == V6ValueKind.List && left.Children.Count > 1 ||
-                    b.Kind == V6ValueKind.List && right.Children.Count > 1)
-                    return Make(new(V6ValueKind.List));
-                a = a.Kind == V6ValueKind.List ? left.Children[0].Value : a;
-                b = b.Kind == V6ValueKind.List ? right.Children[0].Value : b;
+                var leftLength = ListLength(left);
+                var rightLength = ListLength(right);
+                if (leftLength is > 1 || rightLength is > 1)
+                {
+                    if (leftLength is int l && rightLength is int r && r > int.MaxValue - l)
+                        throw work.Error("binder","E_RESOURCE","List shape exceeds supported length.",op.Span);
+                    return Make(new(V6ValueKind.List)) with { ListCount = leftLength + rightLength };
+                }
+                if (a.Kind == V6ValueKind.List)
+                    a = SelectedElement(left,1)?.Value ?? a.Items?.FirstOrDefault() ?? new(V6ValueKind.Unknown);
+                if (b.Kind == V6ValueKind.List)
+                    b = SelectedElement(right,1)?.Value ?? b.Items?.FirstOrDefault() ?? new(V6ValueKind.Unknown);
+                if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
+                    return Make(new(V6ValueKind.Unknown));
             }
             if (kind == "PLUS" && a.Constant is string s && b.Constant is string t &&
                 a.Kind == V6ValueKind.Text && b.Kind == V6ValueKind.Text)
@@ -146,11 +322,12 @@ internal static partial class V6StaticBinder
             if (reference.Kind != V6BoundKind.Reference || reference.Route is not { } route)
                 return reference;
             work.ChargeLength(reference.Span, route.SymbolId.Length);
-            if (!hostBySymbol.TryGetValue(route.SymbolId, out var host))
-                return reference;
+            var value = hostBySymbol.TryGetValue(route.SymbolId, out var host) ? host.Value :
+                localFacts.GetValueOrDefault(route.SymbolId) ??
+                (reference.Value.Kind == V6ValueKind.Command ? reference.Value : new(V6ValueKind.Unknown));
             return reference with
             {
-                Kind = V6BoundKind.Read, Value = host.Value, Borrowed = false,
+                Kind = V6BoundKind.Read, Value = value, Borrowed = false,
                 Request = new(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:reference.Borrowed),
             };
         }
@@ -236,32 +413,37 @@ internal static partial class V6StaticBinder
                     coordinate = new(V6BoundKind.Literal, child.Span, new(V6ValueKind.Int, index), []);
                 }
                 else if (child.Category == "expression")
-                    coordinate = Consume(Node(child, scope, frame, depth));
+                    coordinate = BindConstrained(child,scope,frame,depth,CheckCoordinate);
                 else
                     continue;
-                if (coordinate.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown))
-                    throw work.Error("binder", "E_TYPE", "Coordinate must be an integer singleton.", coordinate.Span);
-                if (coordinate.Value.Constant is long indexValue && indexValue <= 0)
-                    throw work.Error("binder", "E_INDEX", "Coordinates are one-based.", coordinate.Span);
+                CheckCoordinate(coordinate);
                 coordinates.Add(coordinate);
             }
-            work.Charge(selector.Span, (basis.Coordinates?.Count ?? 0) + coordinates.Count);
+            work.Charge(selector.Span, coordinates.Count);
             var value = basis.Value;
             if (basis.Kind == V6BoundKind.List)
                 value = value with { Items = basis.Children.Select(child => child.Value).ToArray() };
-            if (basis.Kind == V6BoundKind.Reference && basis.Route is { } route)
+            if (basis.Kind is V6BoundKind.Reference or V6BoundKind.Group && ReferenceCarrier(basis)?.Route is { } route)
             {
                 work.ChargeLength(selector.Span, route.SymbolId.Length);
                 if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
                     value = host.Value;
             }
+            var carrier = basis.SelectedCarrier ?? basis;
+            var unknownCarrier = basis.RequiresEscapeValidation;
             foreach (var coordinate in coordinates.Skip(1))
             {
+                if (carrier?.ListCount is int count && coordinate.Value.Constant is long known && known > count)
+                    throw work.Error("binder","E_INDEX","Coordinate exceeds the verified list length.",coordinate.Span);
+                carrier = SelectedElement(carrier, coordinate.Value.Constant as long?);
+                unknownCarrier |= carrier is null && (value.Items is null || coordinate.Value.Constant is null);
                 if (value.Kind == V6ValueKind.Null)
                     throw work.Error("binder", "E_NULL", "The selected value is null.", coordinate.Span);
                 if (value.Items is not { } items || coordinate.Value.Constant is not long index)
                 {
-                    value = new(V6ValueKind.Unknown);
+                    if (value.Kind is not (V6ValueKind.Unknown or V6ValueKind.List or V6ValueKind.Result or V6ValueKind.Reference))
+                        throw work.Error("binder", "E_TYPE", "Selection requires a list or result.", coordinate.Span);
+                    value = carrier?.Value ?? new(V6ValueKind.Unknown);
                     continue;
                 }
                 if (index > items.Count)
@@ -271,11 +453,74 @@ internal static partial class V6StaticBinder
             if (value.Kind == V6ValueKind.Null)
                 throw work.Error("binder", "E_NULL", "The selected value is null.", coordinates[^1].Span);
             return new(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
-                value, coordinates, Route: basis.Route, Borrowed: basis.Borrowed,
-                Coordinates: [.. basis.Coordinates ?? [], .. coordinates.Skip(1)],
+                value, coordinates, Route: ReferenceCarrier(carrier)?.Route ?? basis.Route,
+                Borrowed: carrier?.Borrowed == true || ReferenceEquals(carrier,basis) && basis.Borrowed,
+                BorrowFrameId: carrier?.BorrowFrameId ?? basis.BorrowFrameId,
+                SelectedCarrier: carrier, RequiresEscapeValidation: unknownCarrier ||
+                    carrier is null && value.Kind is (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command or V6ValueKind.List or V6ValueKind.Result),
+                Coordinates: new V6Coordinates(basis.Coordinates,coordinates),
                 OperandSpan: new(basis.OperandSpan?.Start ?? basis.Span.Start, selector.Span.End),
                 SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
                 TerminalNameSpan: basis.TerminalNameSpan);
         }
+        private void CheckCoordinate(V6BoundNode coordinate)
+        {
+            if (coordinate.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown))
+                throw work.Error("binder", "E_TYPE", "Coordinate must be an integer singleton.", coordinate.Span);
+            if (coordinate.Value.Constant is long index && index <= 0)
+                throw work.Error("binder", "E_INDEX", "Coordinates are one-based.", coordinate.Span);
+        }
+
+        private V6BoundNode? ReferenceCarrier(V6BoundNode? node)
+        {
+            while (node is not null)
+            {
+                work.Charge(node.Span);
+                if (node.Kind is V6BoundKind.Reference ||
+                    node.Kind == V6BoundKind.Parameter && node.Value.Kind == V6ValueKind.Reference)
+                    return node;
+                node = node.Kind == V6BoundKind.Group ? node.Children[0] : node.SelectedCarrier;
+            }
+            return null;
+        }
+
+        private static int? ListLength(V6BoundNode value) =>
+            value.Value.Kind != V6ValueKind.List ? 1 : value.ListCount ?? value.Value.Items?.Count;
+
+        private V6BoundNode? SelectedElement(V6BoundNode? carrier, long? oneBased)
+        {
+            if (oneBased is not long index)
+                return null;
+            while (carrier is not null)
+            {
+                work.Charge(carrier.Span);
+                if (carrier.Kind == V6BoundKind.Group)
+                {
+                    carrier = carrier.Children[0];
+                    continue;
+                }
+                if (carrier.Kind == V6BoundKind.List)
+                    return index <= carrier.Children.Count ? carrier.Children[(int)index - 1] : null;
+                if (carrier.Kind == V6BoundKind.Binary && carrier.Value.Kind == V6ValueKind.List)
+                {
+                    var left = carrier.Children[0];
+                    if (ListLength(left) is not int length)
+                        return null;
+                    if (index<=length)
+                        carrier=left;
+                    else
+                    {
+                        index-=length;
+                        carrier=carrier.Children[1];
+                    }
+                    if (carrier.Value.Kind != V6ValueKind.List)
+                        return index == 1 ? carrier : null;
+                    continue;
+                }
+                return null;
+            }
+            return null;
+        }
+
     }
 }

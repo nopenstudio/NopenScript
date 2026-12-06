@@ -34,7 +34,10 @@ internal static partial class V6StaticBinder
             internal string? BorrowFrameId { get; } = borrowFrameId;
         }
 
-        private readonly Dictionary<(V6SyntaxCandidate Node, int Scope, Frame? Frame), V6BoundNode> bound = [];
+        private readonly Dictionary<(V6SyntaxCandidate Node, int Scope, Frame? Frame, int Flow), V6BoundNode> bound = [];
+        private Dictionary<string,V6BoundValue> localFacts = new(StringComparer.Ordinal);
+        private int flow;
+        private int nextFlow;
 
         internal Analysis(V6ProgramSyntax syntax, V6DeclarationResult declarations,
             IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work)
@@ -80,14 +83,14 @@ internal static partial class V6StaticBinder
             }
         }
 
-        internal V6BoundNode Bind() => Node(syntax.Root, scopes[0], null, 0);
+        internal V6BoundNode Bind() => PropagateEffects(Node(syntax.Root, scopes[0], null, 0));
 
         private V6BoundNode Node(V6SyntaxCandidate node, Scope scope, Frame? frame, int depth)
         {
             work.Charge(node.Span);
             if (depth >= 192)
                 throw work.Error("binder", "E_RESOURCE", "Static binding semantic nesting limit exceeded.", node.Span);
-            var key = (node, scope.Id, frame);
+            var key = (node, scope.Id, frame, flow);
             if (bound.TryGetValue(key, out var cached))
                 return cached;
             if (node.Surface is { } surface)
@@ -141,7 +144,8 @@ internal static partial class V6StaticBinder
         {
             if (call.Call is not { Bare:true, Convention:V6CallConvention.Ordinary, Explicit.Count:0 } ||
                 call.Route is null || access.Kind != V6BoundKind.Evaluate ||
-                access.Children is not [{ Kind:V6BoundKind.Reference, Route:{ } referenced, Request:null }])
+                access.Children is not [{ Kind:V6BoundKind.Reference, Route:{ } referenced, OperatorSpan:null,
+                    Request:null or { Required:V6Rights.Access, Requested:V6Rights.Access } }])
                 return false;
             work.ChargeLength(call.Span, call.Route.SymbolId.Length);
             return call.Route.SymbolId == referenced.SymbolId;
@@ -175,9 +179,8 @@ internal static partial class V6StaticBinder
                     continue;
                 if (x.Value.Constant is string text)
                     work.ChargeLength(x.Span, text.Length);
-                var id = x.Route?.SymbolId;
-                if (id is not null)
-                    work.ChargeLength(x.Span, id.Length);
+                var routesEqual = RoutesEqual(x.Route,y.Route,x.Span);
+                work.ChargeLength(x.Span,x.BorrowFrameId?.Length ?? 0);
                 if (x.Call is { } call)
                     work.ChargeLength(x.Span, call.SignatureId.Length);
                 // A call's receiver and operands may diverge before its callable
@@ -190,19 +193,34 @@ internal static partial class V6StaticBinder
                     var ys = y.Children.OrderBy(c=>c.Span.Start.ByteOffset).ToArray();
                     for (var i = xs.Length - 1; i >= 0; i--)
                         pending.Push((xs[i],ys[i]));
-                    if (xc.SignatureId != yc.SignatureId)
+                    if (xc.SignatureId != yc.SignatureId || xc.Convention != yc.Convention ||
+                        xc.Bare != yc.Bare || !routesEqual || (xc.Receiver is null) != (yc.Receiver is null) ||
+                        (xc.Destination is null) != (yc.Destination is null) || xc.Explicit.Count != yc.Explicit.Count)
+                        distinctSignature ??= x.OperatorSpan ?? x.Span;
+                    continue;
+                }
+                if (x.Kind == y.Kind && x.Operator == y.Operator &&
+                    x.Kind is V6BoundKind.Binary or V6BoundKind.Unary &&
+                    x.Children.Count == y.Children.Count && x.Children.Count != 0)
+                {
+                    work.Charge(x.Span,x.Children.Count);
+                    for (var i=x.Children.Count-1;i>=0;i--)
+                        pending.Push((x.Children[i],y.Children[i]));
+                    if (x.Value.Kind != y.Value.Kind || !Equals(x.Value.Constant,y.Value.Constant))
                         distinctSignature ??= x.OperatorSpan ?? x.Span;
                     continue;
                 }
                 if (x.Kind != y.Kind || x.Value.Kind != y.Value.Kind || !Equals(x.Value.Constant, y.Value.Constant) ||
                     x.Operator != y.Operator ||
                     x.Call?.SignatureId != y.Call?.SignatureId || x.Requested != y.Requested || x.Required != y.Required ||
-                    id != y.Route?.SymbolId || x.Borrowed != y.Borrowed || !RequestsEqual(x.Request, y.Request) ||
+                    !routesEqual || x.Borrowed != y.Borrowed || x.BorrowFrameId != y.BorrowFrameId ||
+                    x.RequiresEscapeValidation != y.RequiresEscapeValidation || x.Ordinal != y.Ordinal ||
+                    !RequestsEqual(x.Request, y.Request) ||
                     x.Children.Count != y.Children.Count)
                 {
                     var left = x.OperandSpan ?? x.Span;
                     var right = y.OperandSpan ?? y.Span;
-                    return x.Route?.SymbolId != y.Route?.SymbolId
+                    return !routesEqual
                         ? FirstWord(left.Start.ByteOffset <= right.Start.ByteOffset ? left : right)
                         : x.OperatorSpan ?? x.Span;
                 }
@@ -228,14 +246,30 @@ internal static partial class V6StaticBinder
             { ByteOffset = span.Start.ByteOffset + offset, Column = span.Start.Column + scalars });
         }
 
+        private bool RoutesEqual(V6Route? left,V6Route? right,SourceSpan span)
+        {
+            if (ReferenceEquals(left,right))
+                return true;
+            if (left is null || right is null || left.ScopeId != right.ScopeId || left.Path.Count != right.Path.Count)
+                return false;
+            work.ChargeLength(span,left.SymbolId.Length);
+            work.ChargeLength(span,left.EntityId.Length);
+            if (left.SymbolId != right.SymbolId || left.EntityId != right.EntityId)
+                return false;
+            for (var i = 0; i < left.Path.Count; i++)
+            {
+                work.ChargeLength(span,left.Path[i].Length);
+                if (left.Path[i] != right.Path[i])
+                    return false;
+            }
+            return true;
+        }
+
         private bool RequestsEqual(V6PermissionRequest? left, V6PermissionRequest? right)
         {
             if (left is null || right is null)
                 return left is null && right is null;
-            work.ChargeLength(left.Span, left.Route.SymbolId.Length);
-            work.ChargeLength(left.Span, left.Route.EntityId.Length);
-            if (left.Route.ScopeId != right.Route.ScopeId || left.Route.SymbolId != right.Route.SymbolId ||
-                left.Route.EntityId != right.Route.EntityId || left.Requested != right.Requested ||
+            if (!RoutesEqual(left.Route,right.Route,left.Span) || left.Requested != right.Requested ||
                 left.Required != right.Required || left.Borrowed != right.Borrowed ||
                 left.ReceiverRebind != right.ReceiverRebind || left.Tuple?.Count != right.Tuple?.Count)
                 return false;
@@ -254,7 +288,42 @@ internal static partial class V6StaticBinder
             switch (node.Category)
             {
                 case "program":
-                    return Wrap(V6BoundKind.Program, children.Select(BindChild).ToArray());
+                {
+                    var saved = localFacts;
+                    var savedFlow = flow;
+                    localFacts = new(StringComparer.Ordinal);
+                    flow = ++nextFlow;
+                    try
+                    {
+                        var statements = new V6BoundNode[children.Length];
+                        for (var index = 0; index < children.Length; index++)
+                        {
+                            var statement = BindChild(children[index]);
+                            statements[index] = statement;
+                            if (statement.Bind is { } bind)
+                            {
+                                work.ChargeLength(statement.Span,bind.Target.SymbolId.Length);
+                                var value = statement.Children[1].Value;
+                                if (!bind.IsAlias && value.Constant is not null)
+                                    localFacts[bind.Target.SymbolId] = value;
+                                else
+                                    localFacts.Remove(bind.Target.SymbolId);
+                                flow = ++nextFlow;
+                            }
+                            else if (statement.Kind is V6BoundKind.Call or V6BoundKind.Body or V6BoundKind.Conditional or V6BoundKind.Repeat)
+                            {
+                                localFacts.Clear();
+                                flow = ++nextFlow;
+                            }
+                        }
+                        return Wrap(V6BoundKind.Program,statements);
+                    }
+                    finally
+                    {
+                        localFacts = saved;
+                        flow = savedFlow;
+                    }
+                }
                 case "body":
                     return Wrap(V6BoundKind.Body, Node(children[1], bodies[node.Span], frame, depth));
                 case "declaration":
@@ -268,7 +337,11 @@ internal static partial class V6StaticBinder
                     Frame? callee = symbol.Signatures.SingleOrDefault() is { } signature
                         ? new(signature, Receiver(symbol, signature, scope), conventions.GetValueOrDefault(symbol.SymbolId)?.BorrowFrameId) : null;
                     var body = Node(children[^1], scope, callee, depth);
-                    return Wrap(V6BoundKind.Declaration, body) with { Route = Route(scope, symbol, node.Span) };
+                    return Wrap(V6BoundKind.Declaration, body) with
+                    {
+                        Route = Route(scope, symbol, node.Span),
+                        DeclaredSignatures = symbol.Signatures.Count > 0 ? SourceSignatures(symbol) : null,
+                    };
                 }
                 case "bind":
                 {
@@ -287,14 +360,16 @@ internal static partial class V6StaticBinder
                     var targetRoute = target.Route!;
                     work.ChargeLength(target.Span, targetRoute.SymbolId.Length);
                     var imported = symbolById[targetRoute.SymbolId].EntityId is not null;
-                    var alias = rhs.Kind == V6BoundKind.Reference && rhs.Route is not null;
-                    if (alias && rhs.Request is null)
-                        rhs = rhs with { Request = new(rhs.Route!, V6Rights.Access, V6Rights.Access, rhs.Span, Borrowed:rhs.Borrowed) };
+                    var carrier = ReferenceCarrier(rhs);
+                    var alias = carrier?.Route is not null;
+                    if (alias && carrier!.Request is null)
+                        rhs = rhs with { Request = new(carrier.Route!, V6Rights.Access, V6Rights.Access,
+                            carrier.OperandSpan ?? carrier.Span, Borrowed:carrier.Borrowed) };
                     return Wrap(V6BoundKind.Bind, target, rhs) with
                     {
                         OperatorSpan = children[1].Span,
                         Route = targetRoute,
-                        Bind = new(targetRoute, alias ? rhs.Route : null, alias),
+                        Bind = new(targetRoute, alias ? carrier!.Route : null, alias),
                         Request = imported ? new(targetRoute,V6Rights.Bind,V6Rights.Bind,target.Span) : null,
                     };
                 }
@@ -310,25 +385,28 @@ internal static partial class V6StaticBinder
                 }
                 case "conditional":
                 {
-                    var test = BindAt(0);
-                    RequireBoolean(test, children[1].Span);
+                    var test = BindConstrained(children[0],scope,frame,depth,
+                        value => RequireBoolean(value,children[1].Span));
                     return Wrap(V6BoundKind.Conditional, test, BindAt(children.Length - 1));
                 }
                 case "repetition":
                     return Wrap(V6BoundKind.Repeat);
                 case "list_value":
-                    return new(V6BoundKind.List, node.Span, new(V6ValueKind.List),
-                        children.Where(c => c.Category == "expression").Select(BindChild).ToArray());
+                {
+                    var elements=children.Where(c=>c.Category=="expression").Select(BindChild).ToArray();
+                    return new(V6BoundKind.List,node.Span,new(V6ValueKind.List),elements,ListCount:elements.Length);
+                }
                 case "group":
                 {
                     var child = BindAt(1);
                     return new(V6BoundKind.Group, node.Span, child.Value, [child], Route: child.Route,
-                        Borrowed: child.Borrowed);
+                        Borrowed: child.Borrowed,ListCount:child.ListCount);
                 }
                 case "operand" when children.Length == 2 && RoleTerminal(children[1]) is not null:
                     return ApplyRole(BindAt(0), children[1]);
                 case "sum":
                 case "product":
+                    return FoldChain(children,scope,frame,depth);
                 case "grouping":
                 case "equality":
                 {
