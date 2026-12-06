@@ -21,6 +21,12 @@ if (args is ["--declaration-probes"])
     return;
 }
 
+if (args is ["--declaration-metadata-probes"])
+{
+    MetadataChecks.Measure();
+    return;
+}
+
 using var request = JsonDocument.Parse(Console.OpenStandardInput());
 var root = request.RootElement;
 var version = root.GetProperty("version").GetInt32();
@@ -30,6 +36,17 @@ var id = root.GetProperty("id").GetString();
 var stage = root.GetProperty("stage").GetString();
 var input = root.GetProperty("input");
 var sourceId = input.GetProperty("sourceId").GetString()!;
+void InvalidMetadata(string field, string message) => Reply(new
+{
+    version, language = "6.0", id, stage, targetStage = stage, status = "invalid-input",
+    error = new { kind = "invalid-declaration-metadata", field, message },
+});
+if (stage == "declaration" && string.IsNullOrWhiteSpace(sourceId))
+{
+    InvalidMetadata("sourceId", "A nonblank source identifier is required.");
+    return;
+}
+
 var phase = "source";
 try
 {
@@ -54,10 +71,25 @@ try
         phase = "parser";
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
-        var project = root.TryGetProperty("project", out var metadata)
-            ? metadata.Deserialize<V6DeclarationInput>(options)!
-            : new V6DeclarationInput(sourceId, false, [], []);
-        var result = V6DeclarationGate.Analyze(lexed, project);
+        V6DeclarationResult result;
+        try
+        {
+            var project = root.TryGetProperty("project", out var metadata)
+                ? metadata.Deserialize<V6DeclarationInput>(options)!
+                : new V6DeclarationInput(sourceId, false, [], []);
+            result = V6DeclarationGate.Analyze(lexed, project);
+        }
+        catch (V6DeclarationMetadataException error)
+        {
+            InvalidMetadata(error.ParamName!, error.Message);
+            return;
+        }
+        catch (JsonException)
+        {
+            InvalidMetadata("project", "Declaration metadata must match the typed project protocol.");
+            return;
+        }
+
         var diagnostics = result.Diagnostics.Select(d => new
         {
             languageVersion = "6.0", stage = "declaration", code = d.Code, severity = "error",
@@ -161,7 +193,8 @@ static object? DeclarationSpan(V6DeclarationLocation location) =>
     location.Span is { } span ? Span(location.SourceId!, span) : null;
 
 static object DeclarationLocator(V6DeclarationLocation location) =>
-    location.SourceId is { } sourceId ? new { kind = "source", sourceId } :
+    location.SourceId is { } sourceId ? location.ProviderRef is { } providerRef ?
+        new { kind = "source", sourceId, providerRef } : new { kind = "source", sourceId } :
         new { kind = "package", packageRef = location.PackageRef, stage = "declaration" };
 
 static void Reply(object value) => Console.WriteLine(JsonSerializer.Serialize(value));

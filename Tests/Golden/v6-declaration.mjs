@@ -34,7 +34,7 @@ function metadata(test) {
   };
 }
 
-function actual(test, project = metadata(test)) {
+function actual(test, project = metadata(test), rejection = false) {
   const [command, ...args] = config.v6;
   const input = {
     version: 1, language: '6.0', stage: 'declaration', id: test.id, project,
@@ -50,6 +50,13 @@ function actual(test, project = metadata(test)) {
   assert.equal(response.targetStage, 'declaration');
   assert.equal(response.id, test.id);
   assert.equal(response.language, '6.0');
+  if (rejection) {
+    assert.equal(response.status, 'invalid-input');
+    assert.equal(response.error.kind, 'invalid-declaration-metadata');
+    assert(!Object.hasOwn(response, 'scopes') && !Object.hasOwn(response, 'diagnostics'),
+      'Malformed metadata must not publish scopes or source diagnostics');
+    return response;
+  }
   assert(['ok', 'diagnostic'].includes(response.status), 'Mandatory declaration result unsupported');
   assert(Array.isArray(response.scopes), 'Real declaration stage must return the scope result');
   return response;
@@ -352,6 +359,136 @@ targeted('nested-built-in-reserved', '{ oluştur |F|: |Yazı| { } }', (r,t) => {
   assert.equal(r.diagnostics[0].related[0].span,null);
   assert.equal(r.diagnostics[0].related[0].locator.packageRef,'nopen:v6.0/builtins');
 });
+
+let r1Count = 0;
+const r1Source = '\uFEFFoluştur |Ü|.\r\noluştur |Araba|.';
+const pos = (byteOffset, line, column) => ({byteOffset,line,column});
+const sourceLocation = (sourceId, start, end, extra = {}) => ({sourceId,span: {start,end},...extra});
+const local = (start,end,extra) => sourceLocation('targeted.ns',start,end,extra);
+const small = [pos(13,1,10),pos(15,1,11)];
+const remote = (start,end,extra) => sourceLocation('remote.ns',start,end,{providerRef:'trusted/provider/map',...extra});
+const imported = (...imports) => ({imports});
+const firstImport = shared('Arab');
+const conflicting = source => fixture('R1.conflict', source);
+
+function r1Case(id, test, project, verify, rejected = false) {
+  assert(!seenIds.has(id), 'Duplicate R1 case ' + id);
+  seenIds.add(id);
+  r1Count++;
+  try {
+    const response = actual({...test,id}, project, rejected);
+    verify(response);
+    console.log(JSON.stringify({group:'r1-metadata',id,status:'PASS',
+      result:response.status, field:response.error?.field, workUnits:response.workUnits, workLimit:response.workLimit,
+      diagnostic: response.diagnostics?.[0]}));
+  } catch (error) {
+    failed++;
+    console.log(JSON.stringify({group:'r1-metadata',id,status:'FAIL',detail:error.message}));
+  }
+}
+
+function rejects(id, overrides, field, test = conflicting(r1Source)) {
+  const project = {...metadata(test),...overrides};
+  r1Case(id, test, project, r => assert.equal(r.error.field,field), true);
+}
+
+function rejectsImport(id, fields, field, test) {
+  rejects(id, imported({...firstImport,...fields}), 'project.imports[0].' + field, test);
+}
+
+for (const [label, entityId] of [['null',null],['empty',''],['whitespace',' \t']])
+  rejectsImport('R1.entity-id-' + label, {entityId}, 'entityId');
+for (const [label, moduleId] of [['null',null],['empty',''],['whitespace',' \t']])
+  rejects('R1.module-id-' + label, {moduleId}, 'project.moduleId');
+rejects('R1.null-import', {imports:[null]}, 'project.imports[0]');
+rejects('R1.null-alias', {aliases:[null]}, 'project.aliases[0]');
+rejects('R1.null-import-array', {imports:null}, 'project.imports');
+rejects('R1.null-alias-array', {aliases:null}, 'project.aliases');
+rejectsImport('R1.invalid-import-kind', {kind:'BindSlot'}, 'kind');
+rejectsImport('R1.null-import-origin', {origin:null}, 'origin');
+rejectsImport('R1.whitespace-local-name', {localName:' \n'}, 'localName');
+for (const [label, ownerPath, field] of [
+  ['null',null,'ownerPath'],['null-entry',[null],'ownerPath[0]'],
+  ['blank-entry',[' '],'ownerPath[0]'],['dotted-entry',['Sys.Nested'],'ownerPath[0]'],
+  ['bad-boundary',[' Sys'],'ownerPath[0]'],
+]) rejectsImport('R1.import-owner-' + label, {ownerPath}, field);
+rejects('R1.alias-owner-null-entry', {ntMode:true,aliases:[{...alias('artı'),ownerPath:[null]}]},
+  'project.aliases[0].ownerPath[0]');
+rejects('R1.alias-blank-terminal', {ntMode:true,aliases:[alias('artı',' ')]}, 'project.aliases[0].terminal');
+rejects('R1.alias-null-location', {ntMode:true,aliases:[{...alias('artı'),insertion:null}]},
+  'project.aliases[0].insertion');
+rejects('R1.alias-malformed-location', {ntMode:true,aliases:[{...alias('artı'),
+  insertion:local(pos(-3,0,0),pos(-1,0,0))}]}, 'project.aliases[0].insertion.span');
+rejectsImport('R1.import-malformed-insertion', {insertion:local(pos(13,1,0),small[1])}, 'insertion.span');
+rejectsImport('R1.malformed-nonconflicting', {origin:local(pos(-9,0,0),pos(-4,0,0))}, 'origin.span',
+  conflicting(''));
+for (const [label, origin, field] of [
+  ['byte-negative',local(pos(-9,0,0),pos(-4,0,0)),'origin.span'],
+  ['byte-reversed',local(small[1],small[0]),'origin.span'],
+  ['line-zero',local(pos(13,0,10),small[1]),'origin.span'],
+  ['column-zero',local(pos(13,1,0),small[1]),'origin.span'],
+  ['line-reversed',local(pos(13,2,1),small[1]),'origin.span'],
+  ['column-reversed',local(pos(13,1,12),small[1]),'origin.span'],
+  ['zero-width-inconsistent',local(small[0],pos(13,1,11)),'origin.span'],
+  ['empty-source',sourceLocation('',...small),'origin.sourceId'],
+  ['blank-source',sourceLocation(' \n',...small),'origin.sourceId'],
+  ['span-without-source',sourceLocation(null,...small),'origin'],
+  ['source-without-span',{sourceId:'targeted.ns'},'origin'],
+  ['mixed-fields',local(...small,{packageRef:'bundle'}),'origin'],
+  ['missing-fields',{},'origin.packageRef'],
+  ['blank-package',{packageRef:' \n'},'origin.packageRef'],
+  ['local-provider',local(...small,{providerRef:'unneeded'}),'origin.providerRef'],
+  ['local-out-of-bounds',local(small[0],pos(500,3,200)),'origin.span.end'],
+  ['local-inside-utf8',local(small[0],pos(14,1,11)),'origin.span.end'],
+  ['local-inside-bom',local(pos(1,1,1),small[0]),'origin.span.start'],
+  ['local-inside-crlf',local(pos(18,1,13),pos(19,2,1)),'origin.span.start'],
+  ['local-wrong-column',local(pos(13,1,9),small[1]),'origin.span.start'],
+  ['local-wrong-line',local(small[0],pos(15,2,1)),'origin.span.end'],
+  ['external-missing-provider',sourceLocation('remote.ns',...small),'origin.providerRef'],
+  ['external-blank-provider',remote(...small,{providerRef:' '}),'origin.providerRef'],
+  ['package-with-provider',{packageRef:'bundle',providerRef:'map'},'origin'],
+  ['external-impossible-line-width',remote(pos(8,1,2),pos(9,2,7)),'origin.span'],
+  ['external-impossible-column-width',remote(pos(8,1,2),pos(9,1,7)),'origin.span'],
+  ['external-inconsistent-same-coordinates',remote(pos(8,1,2),pos(9,1,2)),'origin.span'],
+]) rejectsImport('R1.locator-' + label, {origin}, field);
+
+const bom = [pos(0,1,1),pos(3,1,1)];
+const crlf = [pos(17,1,13),pos(19,2,1)];
+const localProject = test => ({...metadata(test), ...imported({...firstImport,
+  origin:local(...small),insertion:local(...crlf)})});
+const valid = conflicting(r1Source);
+r1Case('R1.local-bom-unicode-crlf-conflict', valid, localProject(valid), r => {
+  diagnostics(r,['E_OPERATOR_CONFLICT']);
+  const [detail] = r.diagnostics;
+  assert.deepEqual(detail.primarySpan,{sourceId:'targeted.ns',start:[29,2,10],end:[34,2,15]});
+  assert.deepEqual(detail.related[0].span,{sourceId:'targeted.ns',start:[13,1,10],end:[15,1,11]});
+  assert.deepEqual(detail.related[1].span,{sourceId:'targeted.ns',start:[17,1,13],end:[19,2,1]});
+});
+r1Case('R1.local-bom-verified-span', valid, {...metadata(valid),...imported({
+  ...firstImport,origin:local(...bom),insertion:local(pos(19,2,1),pos(19,2,1))})}, r => {
+  diagnostics(r,['E_OPERATOR_CONFLICT']);
+  assert.deepEqual(r.diagnostics[0].related[0].span,{sourceId:'targeted.ns',start:[0,1,1],end:[3,1,1]});
+  assert.deepEqual(r.diagnostics[0].related[1].span,{sourceId:'targeted.ns',start:[19,2,1],end:[19,2,1]});
+});
+r1Case('R1.external-provider-and-package', valid, {...metadata(valid),...imported({
+  ...firstImport,origin:remote(pos(57,3,8),pos(63,3,13)),insertion:packageLocation('manifest/import/Arab')})}, r => {
+  diagnostics(r,['E_OPERATOR_CONFLICT']);
+  const [external, insertion] = r.diagnostics[0].related;
+  assert.deepEqual(external.span,{sourceId:'remote.ns',start:[57,3,8],end:[63,3,13]});
+  assert.deepEqual(external.locator,{kind:'source',sourceId:'remote.ns',providerRef:'trusted/provider/map'});
+  assert.equal(insertion.span,null);
+  assert.equal(insertion.locator.packageRef,'manifest/import/Arab');
+});
+r1Case('R1.alias-valid-local-insertion', valid, {...metadata(valid),ntMode:true,
+  aliases:[{...alias('ile','>>'),insertion:local(...small)}]}, r => {
+  diagnostics(r,['E_ALIAS']);
+  assert.deepEqual(r.diagnostics[0].primarySpan,{sourceId:'targeted.ns',start:[13,1,10],end:[15,1,11]});
+});
+for (const [label, sourceId] of [['null',null],['empty',''],['whitespace',' \t']]) {
+  const test = {id:'source', input:{utf8:'.',sourceId}};
+  rejects('R1.primary-source-id-' + label, {}, 'sourceId', test);
+}
+assert.equal(r1Count, 58);
 
 assert.equal(targetedCount, 49);
 process.exitCode = failed ? 1 : 0;

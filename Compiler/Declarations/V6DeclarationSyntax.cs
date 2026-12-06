@@ -6,9 +6,18 @@ public enum V6DeclarationKind { Object, Callable, NominalType, BindSlot, BuiltIn
 
 public sealed record V6DeclarationLocation(string? SourceId, SourceSpan? Span, string? PackageRef)
 {
+    public string? ProviderRef { get; init; }
+
     public static V6DeclarationLocation Source(string sourceId, SourceSpan span) => new(sourceId, span, null);
+    /// <summary>A trusted host asserts the external source location and records its provenance.</summary>
+    public static V6DeclarationLocation TrustedExternalSource(string sourceId, SourceSpan span, string providerRef) =>
+        Source(sourceId, span) with { ProviderRef = providerRef };
+
     public static V6DeclarationLocation Package(string packageRef) => new(null, null, packageRef);
 }
+
+/// <summary>Invalid host input. No Nopen source diagnostic or scope result is produced.</summary>
+public sealed class V6DeclarationMetadataException(string message, string field) : ArgumentException(message, field);
 
 public sealed record V6ImportSurface(string LocalName, V6DeclarationKind Kind, string EntityId,
     IReadOnlyList<string> OwnerPath, V6DeclarationLocation Origin, V6DeclarationLocation? Insertion = null);

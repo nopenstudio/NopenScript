@@ -13,27 +13,25 @@ public static partial class V6DeclarationGate
             "oluştur", "ise", "değil", "tekrarla", "tut", "ile", "bu",
         };
 
-        private void RegisterMetadata()
+        private void RegisterMetadata(Metadata metadata)
         {
-            var ownerScopes = new Dictionary<string, Scope>(StringComparer.Ordinal);
+            var ownerScopes = new Dictionary<int, Scope>();
             foreach (var scope in scopes)
             {
                 Charge();
                 if (scope.Owner is { } owner)
-                    ownerScopes.TryAdd(owner.Symbol.SymbolId, scope);
+                    ownerScopes.TryAdd(owner.Index, scope);
             }
 
             Scope? ResolveOwner(IReadOnlyList<string> owner, V6DeclarationLocation location)
             {
                 var current = scopes[0];
-                foreach (var segment in owner)
+                foreach (var key in owner)
                 {
-                    var key = TryNameKey(segment, location);
-                    if (key is null)
-                        return null;
+                    ChargeLength(key.Length);
                     if (current.Names.TryGetValue(key, out var named) && named.Symbol.Kind == V6DeclarationKind.Object)
                     {
-                        if (!ownerScopes.TryGetValue(named.Symbol.SymbolId, out var child))
+                        if (!ownerScopes.TryGetValue(named.Index, out var child))
                         {
                             if (named.Symbol.EntityId is null)
                             {
@@ -45,7 +43,7 @@ public static partial class V6DeclarationGate
                             // and no original body span.
                             child = new Scope(scopes.Count, null, named, null);
                             scopes.Add(child);
-                            ownerScopes.Add(named.Symbol.SymbolId, child);
+                            ownerScopes.Add(named.Index, child);
                         }
                         current = child;
                         continue;
@@ -57,13 +55,10 @@ public static partial class V6DeclarationGate
                 return current;
             }
 
-            ChargeOrdering(project.Imports.Count);
-            foreach (var import in project.Imports.OrderBy(i => i.OwnerPath.Count))
+            ChargeOrdering(metadata.Imports.Length);
+            foreach (var (import, owner) in metadata.Imports.OrderBy(i => i.OwnerPath.Length))
             {
-                ValidateLocation(import.Origin);
-                if (import.Insertion is { } location)
-                    ValidateLocation(location);
-                var scope = ResolveOwner(import.OwnerPath, import.Insertion ?? import.Origin);
+                var scope = ResolveOwner(owner, import.Insertion ?? import.Origin);
                 if (scope is null)
                     continue;
                 var key = TryNameKey(import.LocalName, import.Insertion ?? import.Origin);
@@ -72,18 +67,18 @@ public static partial class V6DeclarationGate
                 Add(scope, MakeEntry(scope, import.LocalName, key, import.Kind, import.Origin,
                     import.Insertion ?? import.Origin, import.EntityId, import.Insertion));
             }
-            foreach (var alias in project.Aliases)
+            foreach (var (alias, owner) in metadata.Aliases)
             {
-                ValidateLocation(alias.Insertion);
-                var scope = ResolveOwner(alias.OwnerPath, alias.Insertion);
+                var scope = ResolveOwner(owner, alias.Insertion);
                 if (scope is null)
                     continue;
                 var key = TryNameKey(alias.Name, alias.Insertion);
                 if (key is null)
                     continue;
-                ChargeLength(alias.Terminal.Length);
+                ChargeLength(key.Length);
                 if (!scope.Aliases.TryAdd(key, alias))
                 {
+                    ChargeLength(key.Length);
                     var previous = scope.Aliases[key];
                     diagnostics.Add(new("E_ALIAS", "Duplicate .nt alias.", key, alias.Insertion,
                         [new("previous alias", key, previous.Insertion)]));
@@ -113,14 +108,6 @@ public static partial class V6DeclarationGate
             return key;
         }
 
-        private static void ValidateLocation(V6DeclarationLocation location)
-        {
-            if (location.SourceId is not null && location.Span is not null && location.PackageRef is null ||
-                location.SourceId is null && location.Span is null && !string.IsNullOrEmpty(location.PackageRef))
-                return;
-            throw new ArgumentException("Expected a source span or a named package locator.");
-        }
-
         private void ValidateAliases(Scope scope)
         {
             foreach (var (key, alias) in scope.Aliases)
@@ -137,6 +124,7 @@ public static partial class V6DeclarationGate
                         AddAliasDiagnostic(key, alias, entry);
                         break;
                     }
+                    ChargeLength(key.Length);
                     if (outer.Names.ContainsKey(key))
                         break;
                 }
@@ -146,6 +134,8 @@ public static partial class V6DeclarationGate
         private void CheckAlias(Scope scope, string key, V6ProjectAlias alias)
         {
             var named = Find(scope, key);
+            ChargeLength(alias.Terminal.Length);
+            ChargeLength(key.Length);
             if (!project.NtMode || !AliasTerminals.Contains(alias.Terminal) || AliasTerminals.Contains(key) ||
                 SourceCategories.Operators.Any(group => Array.IndexOf(group.Words, key) >= 0) || named is not null)
             {
@@ -220,7 +210,7 @@ public static partial class V6DeclarationGate
 
         private void ValidateRoles(Scope scope)
         {
-            var seen = new HashSet<(V6DeclaredSymbol Expanded, V6DeclaredSymbol Base, string Role)>();
+            var seen = new HashSet<(int Expanded, int Base, string Role)>();
             foreach (var symbol in scope.Names.Values)
             {
                 if (symbol.Symbol.Kind is V6DeclarationKind.BuiltInType or V6DeclarationKind.NominalType)
@@ -233,7 +223,7 @@ public static partial class V6DeclarationGate
                 if (basis is null || expanded is null || basis.Symbol.Kind is V6DeclarationKind.NominalType or V6DeclarationKind.BuiltInType ||
                     expanded.Symbol.Kind is V6DeclarationKind.NominalType or V6DeclarationKind.BuiltInType ||
                     role == SuffixRole.Explicit && basis.Symbol.Kind != V6DeclarationKind.Callable ||
-                    !seen.Add((expanded.Symbol, basis.Symbol, spelling)))
+                    !seen.Add((expanded.Index, basis.Index, spelling)))
                     return;
                 var related = new List<V6RelatedDeclaration> { Related("base", basis.Symbol) };
                 if (basis.Symbol.Insertion is { } baseInsertion)

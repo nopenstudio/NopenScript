@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using System.Numerics;
 using System.Text;
 
 namespace Nopen.Compiler.Syntax;
@@ -68,10 +69,22 @@ public sealed class SourceText
     }
 
     /// <summary>Resolves a scalar boundary in the original input. A CRLF is a single newline.</summary>
-    public SourcePosition GetPosition(int byteOffset)
+    public SourcePosition GetPosition(int byteOffset) => GetPosition(byteOffset, null, false);
+
+    internal SourcePosition GetVerifiedMetadataPosition(int byteOffset, Action<int> chargeLength, bool chargeIndex)
+    {
+        if (byteOffset > 0 && byteOffset < bytes.Length &&
+            bytes[byteOffset - 1] == (byte)'\r' && bytes[byteOffset] == (byte)'\n')
+            throw new ArgumentException("Offset is inside a CRLF newline.", nameof(byteOffset));
+        return GetPosition(byteOffset, chargeLength, chargeIndex);
+    }
+
+    private SourcePosition GetPosition(int byteOffset, Action<int>? chargeLength, bool chargeIndex)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(byteOffset);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(byteOffset, bytes.Length);
+        if (chargeIndex)
+            chargeLength!(bytes.Length);
         if (byteOffset < BomLength)
         {
             if (byteOffset != 0)
@@ -82,10 +95,12 @@ public sealed class SourceText
             throw new ArgumentException("Offset must be at a UTF-8 scalar boundary.", nameof(byteOffset));
 
         var starts = lineStarts.Value;
+        chargeLength?.Invoke(1 + BitOperations.Log2((uint)starts.Length));
         var line = starts.BinarySearch(byteOffset);
         if (line < 0)
             line = ~line - 1;
         int offset = starts[line], column = 1;
+        chargeLength?.Invoke(byteOffset - offset);
         while (offset < byteOffset && bytes[offset] != '\r' && bytes[offset] != '\n')
         {
             if (Rune.DecodeFromUtf8(bytes.AsSpan(offset), out _, out var consumed) != OperationStatus.Done)
