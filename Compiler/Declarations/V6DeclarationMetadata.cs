@@ -113,9 +113,25 @@ public static partial class V6DeclarationGate
             }
             else if (start.ByteOffset != end.ByteOffset)
             {
-                var minBytes = start.Line == end.Line ? end.Column - start.Column :
-                    (long)end.Line - start.Line + end.Column - 1;
-                if (positionOrder == 0 || minBytes > span.ByteLength)
+                var byteWidth = (long)end.ByteOffset - start.ByteOffset;
+                bool feasible;
+                if (start.Line == end.Line)
+                {
+                    var scalars = (long)end.Column - start.Column;
+                    // A host may include the complete initial BOM without
+                    // advancing the scalar column. No partial BOM is feasible.
+                    var mayIncludeBom = start == new SourcePosition(0, 1, 1);
+                    feasible = FitsScalars(byteWidth) || mayIncludeBom && FitsScalars(byteWidth - 3);
+
+                    bool FitsScalars(long bytes) => bytes >= scalars && bytes <= 4 * scalars;
+                }
+                else
+                {
+                    var minBytes = (long)end.Line - start.Line + end.Column - 1;
+                    feasible = byteWidth >= minBytes;
+                }
+
+                if (!feasible)
                     throw Invalid(field + ".span", "External byte and scalar ranges are inconsistent.");
             }
         }

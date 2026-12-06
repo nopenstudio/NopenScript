@@ -490,5 +490,73 @@ for (const [label, sourceId] of [['null',null],['empty',''],['whitespace',' \t']
 }
 assert.equal(r1Count, 58);
 
+const r2Test = fixture('R2', 'oluştur |Araba|.');
+const r2Base = metadata(r2Test);
+const r2Locator = { kind:'source', sourceId:'remote.ns', providerRef:'trusted/provider/map' };
+const positionTuple = p => [p.byteOffset,p.line,p.column];
+let r2Count = 0;
+function externalRange(id, start, end, accepted, field = 'origin') {
+  const testsAlias = field === 'alias';
+  const location = remote(start,end);
+  const project = testsAlias
+    ? {...r2Base,ntMode:true,aliases:[{...alias('ile','>>'),insertion:location}]}
+    : {...r2Base,...imported({...firstImport,[field]:location})};
+  const fieldPath = testsAlias ? 'project.aliases[0].insertion.span' : 'project.imports[0].' + field + '.span';
+  const caseId = 'R2.external-' + id;
+  assert(!seenIds.has(caseId), 'Duplicate R2 case ' + caseId);
+  seenIds.add(caseId);
+  r2Count++;
+  try {
+    const response = actual({...r2Test,id:caseId},project,!accepted);
+    if (accepted) {
+      diagnostics(response,[testsAlias ? 'E_ALIAS' : 'E_OPERATOR_CONFLICT']);
+      const [d] = response.diagnostics;
+      const item = testsAlias ? {...d,span:d.primarySpan} : d.related[field === 'origin' ? 0 : 1];
+      assert.deepEqual(item.locator,r2Locator);
+      assert.deepEqual(item.span,{sourceId:'remote.ns',start:positionTuple(start),end:positionTuple(end)});
+    } else assert.equal(response.error.field,fieldPath);
+    console.log(JSON.stringify({group:'r2-external',id:caseId,status:'PASS',
+      result:response.status,field:response.error?.field,diagnostic:response.diagnostics?.[0]}));
+  } catch (error) {
+    failed++;
+    console.log(JSON.stringify({group:'r2-external',id:caseId,status:'FAIL',detail:error.message}));
+  }
+}
+const away = pos(57,3,8);
+const initial = pos(0,1,1);
+for (let width=1; width<=5; width++)
+  externalRange('one-scalar-' + width + '-bytes',away,pos(57+width,3,9),width<=4);
+for (const [id,start,end,ok] of [
+  ['1000-bytes-one-scalar',away,pos(1057,3,9),false],
+  ['zero-width',away,away,true],
+  ['multiscalar-below-min',away,pos(59,3,11),false],
+  ['multiscalar-min',away,pos(60,3,11),true],
+  ['multiscalar-mixed',away,pos(64,3,11),true],
+  ['multiscalar-max',away,pos(69,3,11),true],
+  ['multiscalar-over-max',away,pos(70,3,11),false],
+  ['complete-initial-bom',initial,pos(3,1,1),true],
+  ['partial-initial-bom',initial,pos(2,1,1),false],
+  ['over-width-initial-bom',initial,pos(4,1,1),false],
+  ['bom-away-from-zero',pos(1,1,1),pos(4,1,1),false],
+  ['bom-beyond-first-line',pos(0,2,1),pos(3,2,1),false],
+  ['bom-beyond-first-column',pos(0,1,2),pos(3,1,2),false],
+  ['bom-plus-scalar-min',initial,pos(4,1,2),true],
+  ['bom-plus-scalar-mixed',initial,pos(5,1,2),true],
+  ['bom-plus-scalar-max',initial,pos(7,1,2),true],
+  ['bom-plus-scalar-over-max',initial,pos(8,1,2),false],
+  ['large-feasible-scalar-width',initial,pos(2147483647,1,2147483647),true],
+  ['large-endpoint-valid-four-bytes',pos(2147483643,1,2147483646),pos(2147483647,1,2147483647),true],
+  ['large-width-one-scalar-invalid',away,pos(2147483647,3,9),false],
+  ['multiline-min',away,pos(61,5,3),true],
+  ['multiline-larger-than-same-line-max',away,pos(1057,5,3),true],
+  ['multiline-below-min',away,pos(60,5,3),false],
+  ['multiline-min-overflow-invalid',initial,pos(2147483647,2147483647,2147483647),false],
+]) externalRange(id,start,end,ok);
+externalRange('import-insertion-complete-bom',initial,pos(3,1,1),true,'insertion');
+externalRange('import-insertion-over-width',away,pos(62,3,9),false,'insertion');
+externalRange('alias-insertion-complete-bom',initial,pos(3,1,1),true,'alias');
+externalRange('alias-insertion-over-width',away,pos(62,3,9),false,'alias');
+assert.equal(r2Count, 33);
+
 assert.equal(targetedCount, 49);
 process.exitCode = failed ? 1 : 0;
