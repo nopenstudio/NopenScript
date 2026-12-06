@@ -18,7 +18,7 @@ public sealed class V6SyntaxContext
 
     internal static string CanonicalWord(ReadOnlySpan<char> word) => Unicode15.Canonicalize(word.ToString());
 
-    private static string CanonicalSpelling(string spelling)
+    internal static string CanonicalSpelling(string spelling)
     {
         ArgumentNullException.ThrowIfNull(spelling);
         var text = spelling.AsSpan();

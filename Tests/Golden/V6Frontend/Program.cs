@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
 if (args is ["--self-test"])
@@ -10,6 +12,12 @@ if (args is ["--self-test"])
 if (args is ["--r2-resource"])
 {
     FrontendChecks.ResourceAndCatalogue();
+    return;
+}
+
+if (args is ["--declaration-probes"])
+{
+    DeclarationChecks.Run();
     return;
 }
 
@@ -39,6 +47,33 @@ try
             .Select(t => new { kind = t.Kind.ToString(), raw = source.GetText(t.Span),
                 canonical = t.CanonicalName, decoded = t.Literal?.DecodedText, span = Span(sourceId, t.Span) });
         Reply(new { version, language = "6.0", id, stage, status = "ok", tokens });
+        return;
+    }
+    if (stage == "declaration")
+    {
+        phase = "parser";
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        var project = root.TryGetProperty("project", out var metadata)
+            ? metadata.Deserialize<V6DeclarationInput>(options)!
+            : new V6DeclarationInput(sourceId, false, [], []);
+        var result = V6DeclarationGate.Analyze(lexed, project);
+        var diagnostics = result.Diagnostics.Select(d => new
+        {
+            languageVersion = "6.0", stage = "declaration", code = d.Code, severity = "error",
+            message = d.Message, canonicalKey = d.CanonicalKey, @base = d.Base, @operator = d.Operator, path = d.OwnerPath,
+            primarySpan = DeclarationSpan(d.Primary), locator = DeclarationLocator(d.Primary),
+            related = d.Related.Select(r => new
+            {
+                label = r.Label, canonicalKey = r.CanonicalName, span = DeclarationSpan(r.Location),
+                locator = DeclarationLocator(r.Location),
+            }),
+        }).ToArray();
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            version, language = "6.0", id, stage, status = diagnostics.Length == 0 ? "ok" : "diagnostic",
+            diagnostics, scopes = result.Scopes, workUnits = result.WorkUnits, workLimit = result.WorkLimit,
+        }, options));
         return;
     }
     if (stage != "parser")
@@ -97,4 +132,11 @@ static object Span(string sourceId, SourceSpan span) => new
     sourceId, start = new[] { span.Start.ByteOffset, span.Start.Line, span.Start.Column },
     end = new[] { span.End.ByteOffset, span.End.Line, span.End.Column }
 };
+static object? DeclarationSpan(V6DeclarationLocation location) =>
+    location.Span is { } span ? Span(location.SourceId!, span) : null;
+
+static object DeclarationLocator(V6DeclarationLocation location) =>
+    location.SourceId is { } sourceId ? new { kind = "source", sourceId } :
+        new { kind = "package", packageRef = location.PackageRef, stage = "declaration" };
+
 static void Reply(object value) => Console.WriteLine(JsonSerializer.Serialize(value));
