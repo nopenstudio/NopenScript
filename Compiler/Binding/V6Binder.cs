@@ -1,0 +1,61 @@
+using Nopen.Compiler.Declarations;
+using Nopen.Compiler.Syntax;
+
+namespace Nopen.Compiler.Binding;
+
+/// <summary>Compiles through the available v6 declaration, static and permission gates.</summary>
+public static class V6Binder
+{
+    public static V6BindingResult Bind(SourceText source, V6BindingInput input) =>
+        Run(source, input, verifyPermissions: true);
+
+    public static V6BindingResult ProjectStatic(SourceText source, V6BindingInput input) =>
+        Run(source, input, verifyPermissions: false);
+
+    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.Frames);
+        ArgumentNullException.ThrowIfNull(input.Capabilities);
+        ArgumentNullException.ThrowIfNull(input.Hosts);
+        var phase = "token";
+        V6BindingWork? work = null;
+        try
+        {
+            var tokens = Lexer.Lex(source, SourceDialect.V60);
+            work = new(tokens.Tokens.Length, source);
+            phase = "parser";
+            var syntax = V6Parser.Parse(tokens);
+            phase = "declaration";
+            var declarations = V6DeclarationGate.Analyze(tokens, input.Project, syntax);
+            if (declarations.Diagnostics.Count != 0)
+                return new(phase, null, declarations.Diagnostics.Select(d =>
+                    new V6BindingDiagnostic(phase, d.Code, d.Message, d.Primary, d.Related)).ToArray(), [],
+                    work.Used, work.Limit);
+            var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work);
+            if (!verifyPermissions)
+                return new("binder", root, [], [], work.Used, work.Limit);
+            var operations = V6SemanticProgram.FromSelected(root, work);
+            var summaries = V6CallableAnalysis.Build(operations, declarations, work);
+            var captures = V6CaptureSubstitution.Build(operations, summaries, work);
+            V6CaptureSubstitution.RefineEscapes(operations, captures, work);
+            var obligations = V6PermissionGate.Verify(root.Span, operations, captures, input.Capabilities, input.DenyUnlistedCapabilities, work);
+            return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
+            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures };
+        }
+        catch (SourceException error)
+        {
+            var diagnostic = error.Diagnostic;
+            return Failed(new(phase, diagnostic.Code, diagnostic.Message,
+                V6DeclarationLocation.Source(diagnostic.SourceName, diagnostic.Span), []));
+        }
+        catch (V6BindFailure error)
+        {
+            return Failed(error.Diagnostic);
+        }
+
+        V6BindingResult Failed(V6BindingDiagnostic diagnostic) =>
+            new(diagnostic.Stage, null, [diagnostic], [], work?.Used ?? 0, work?.Limit ?? 0);
+    }
+}

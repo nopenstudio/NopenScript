@@ -11,8 +11,9 @@ const candidates = JSON.parse(frozenCandidates).vectors;
 const config = read('v6-frontend.config.json');
 const applicable = new Set(['source', 'token', 'parser']);
 const args = process.argv.slice(2);
-assert(args.length === 0 || (args.length === 1 && ['--parser-only', '--r2'].includes(args[0])));
-const parserOnly = args[0] === '--parser-only';
+assert(args.length === 0 || (args.length === 1 && ['--parser-only', '--r2', '--self-bind'].includes(args[0])));
+const selfBindOnly = args[0] === '--self-bind';
+const parserOnly = args[0] === '--parser-only' || selfBindOnly;
 const focused = args[0] === '--r2';
 
 function invoke(command, payload) {
@@ -454,6 +455,110 @@ if (focused) {
   qualifiedControls();
   catalogueControls();
   assert.equal(results.filter(r => r.group === 'r2-control').length, 22);
+}
+
+function selfBindChecks() {
+  const id = 'BIND.INNER-BORROW-BIND';
+  const fixture = historic.find(test => test.id === id);
+  const entry = migration.find(test => test.historicalId === id);
+  assert.equal(entry.disposition, 'retained');
+  assert.equal(entry.producingStage, 'permission');
+  assert.equal(fixture.expected.diagnostic.code, 'E_PERMISSION');
+  assert.equal(fixture.setup.convention, 'external');
+  const input = entry.input ?? fixture.input;
+
+  const colon = term('COLON', ':');
+  const empty = branch('list_value', term('LS', '['), term('RS', ']'));
+  const self = term('SELF', 'bu');
+  const bind = (target, rhs) => statement(branch('bind', target, colon, branch('expression', rhs), dot));
+  const body = (...statements) => branch('body', term('LB', '{'), ...statements, term('RB', '}'));
+  const signature = branch('signature', term('NAME', 'Konsol'));
+  const callable = (...statements) => branch('declaration', term('CREATE'), term('MACRO', '|F|'),
+    colon, signature, body(...statements));
+  const historicalSpan = {sourceId: input.sourceId, start: [23, 1, 23], end: [25, 1, 25]};
+  const colonSpan = {sourceId: input.sourceId, start: [25, 1, 25], end: [26, 1, 26]};
+  const sameSpan = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+  const projected = {names: ['Konsol', 'bu'], verbs: ['F']};
+
+  function request(test, stage, context) {
+    return invoke(config.v6, {
+      version: 1, language: '6.0', stage, id: test.id, context,
+      input: {sourceId: test.input.sourceId, bytesBase64: Buffer.from(test.input.utf8).toString('base64')},
+    });
+  }
+
+  function checkCase(suffix, source, pattern, scopes, context = null, sourceId = 'self-bind.ns') {
+    const test = {id: 'SELF-BIND.' + suffix, stage: 'parser', input: {sourceId, utf8: source}};
+    results.push(run('self-bind', test, false, context, (_, response) => {
+      if (!pattern) {
+        assert.equal(response.status, 'diagnostic');
+        subset(response.diagnostic, {stage: 'parser', code: 'E_PARSE'});
+        return ['PASS', 'parser E_PARSE ' + JSON.stringify(response.diagnostic.span)];
+      }
+      assert.equal(response.status, 'ok');
+      assert(syntaxGraph(response.ast, source).matches(pattern), 'Missing connected ordered derivation');
+      assert(!response.ast.some(n => ['NAME', 'TARGET'].includes(n.category) && n.surface?.raw === 'bu'));
+      const declaration = request(test, 'declaration', null);
+      assert.equal(declaration.status, 'ok');
+      assert.deepEqual(declaration.diagnostics, []);
+      assert.equal(declaration.scopes.length, scopes.length);
+      const byId = new Map(declaration.scopes.map(s => [s.scopeId, s]));
+      const allSymbols = declaration.scopes.flatMap(s => s.symbols);
+      assert.equal(new Set(allSymbols.map(s => s.symbolId)).size, allSymbols.length);
+      assert(!allSymbols.some(s => s.canonicalName === 'bu' || s.rawName === 'bu'));
+      for (const [index, scope] of declaration.scopes.entries()) {
+        const {parent, slots, call} = scopes[index];
+        assert.equal(scope.parentScopeId === null ? null : declaration.scopes.indexOf(byId.get(scope.parentScopeId)), parent);
+        assert.deepEqual(scope.symbols.filter(s => s.kind === 'BindSlot').map(s => s.rawName), slots);
+        if (call) {
+          const f = scope.symbols.find(s => s.rawName === 'F');
+          assert.equal(f.kind, 'Callable');
+          assert.equal(f.signatures.length, 1);
+          assert.deepEqual(f.signatures[0].parameters.map(p => p.typeText), ['Konsol']);
+          assert.deepEqual(f.signatures[0].bodySpan, declaration.scopes[index + 1].span);
+        }
+      }
+      if (source === input.utf8) {
+        const lex = request(test, 'token', context);
+        assert.equal(lex.status, 'ok');
+        const token = lex.tokens.find(t => t.raw === 'bu');
+        assert.equal(token.kind, 'Keyword');
+        assert.deepEqual(token.span, historicalSpan);
+        return ['PASS', 'Keyword and connected SELF [23,25), colon [25,26), [] RHS, DOT and B1 without slot'];
+      }
+      return ['PASS', 'connected production Parser and B1 scopes'];
+    }));
+  }
+
+  const root = (slots = [], call = false) => ({parent: null, slots, call});
+  const inner = (parent, slots = []) => ({parent, slots});
+  const historicalBind = statement(branch('bind',
+    term('SELF', 'bu', n => sameSpan(n.span, historicalSpan)),
+    term('COLON', ':', n => sameSpan(n.span, colonSpan)),
+    branch('expression', empty), dot));
+  for (const [suffix, context] of [['HISTORICAL-DEFAULT', null], ['HISTORICAL-CATALOGUE', projected]])
+    checkCase(suffix, input.utf8, [callable(historicalBind)], [root([], true), inner(0)], context, input.sourceId);
+  checkCase('ORDINARY-SLOT-REUSE', 'X: []. X: [].', [bind(term('TARGET', 'X'), empty), bind(term('TARGET', 'X'), empty)], [root(['X'])]);
+  checkCase('RHS-SELF', 'X: bu.', [bind(term('TARGET', 'X'), self)], [root(['X'])], {names:['X', 'bu'], verbs:[]});
+  checkCase('RHS-SELF-REFERENCE', 'X: budaki Yenile.',
+    [bind(term('TARGET', 'X'), branch('reference', term('ENTER', 'budaki'), term('NAME', 'Yenile')))], [root(['X'])]);
+  checkCase('ROOT-SELF', 'bu: [].', [bind(self, empty)], [root()], projected);
+  checkCase('NESTED-AND-REPEATED-SELF', 'oluştur |F|: Konsol { bu: []. { bu: []. bu: []. } }',
+    [callable(bind(self, empty), statement(body(bind(self, empty), bind(self, empty))))],
+    [root([], true), inner(0), inner(1)]);
+  checkCase('RHS-BODY-SLOTS', 'X: ({ Y: []. bu: []. }).',
+    [bind(term('TARGET', 'X'), branch('group', term('LP'), body(bind(term('TARGET', 'Y'), empty), bind(self, empty)), term('RP')))],
+    [root(['X']), inner(0, ['Y'])]);
+
+  for (const [suffix, source] of [
+    ['MISSING-RHS', 'bu: .'], ['MISSING-COLON', 'bu [].'], ['MISSING-DOT', 'bu: []'],
+    ['ROLE-TARGET', 'bu nun: [].'], ['INDEX-TARGET', 'bu_1_: [].'], ['DOTTED-TARGET', 'bu.X: [].'],
+  ]) checkCase(suffix, source, null, [], projected);
+}
+
+if (selfBindOnly) {
+  selfBindChecks();
+  assert.equal(results.filter(r => r.group === 'self-bind').length, 14);
 }
 
 const totals = {};

@@ -32,6 +32,7 @@ statement command
 statement body
 statement expression DOT
 bind TARGET COLON expression DOT
+bind SELF COLON expression DOT
 @6
 @6 COLON
 @7 body

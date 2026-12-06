@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nopen.Compiler.Binding;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
@@ -24,6 +25,23 @@ if (args is ["--declaration-probes"])
 if (args is ["--declaration-metadata-probes"])
 {
     MetadataChecks.Measure();
+    return;
+}
+
+if (args is ["--binder-probes"])
+{
+    BinderChecks.Run();
+    return;
+}
+
+if (args is ["--binder-core-measurements"])
+{
+    BinderR2Measurements.Run(result => result.Root is null ? null : JsonSerializer.Serialize(BoundGraph(result.Root, result.Operations)));
+    return;
+}
+if (args is ["--binder-r2-measurements"])
+{
+    BinderR2Measurements.Run();
     return;
 }
 
@@ -54,6 +72,58 @@ try
     if (stage == "source")
     {
         Reply(new { version, language = "6.0", id, stage, status = "ok" });
+        return;
+    }
+    if (stage == "binder")
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        try
+        {
+            var bindingInput = root.GetProperty("bindingInput").Deserialize<V6BindingInput>(options)
+                ?? throw new JsonException("Binding input is required.");
+            if (bindingInput.Hosts is not null)
+                bindingInput = bindingInput with
+                {
+                    Hosts = bindingInput.Hosts.Select(host => host?.Value is { } value
+                        ? host with { Value = HostPayload(value) } : host!).ToArray()
+                };
+            var result = root.TryGetProperty("staticOnly", out var projection) && projection.GetBoolean()
+                ? V6Binder.ProjectStatic(source, bindingInput) : V6Binder.Bind(source, bindingInput);
+            var graph = result.Root is null ? null : BoundGraph(result.Root, result.Operations);
+            if (result.Root is not null && graph is null)
+            {
+                Reply(new { version, language = "6.0", id, stage, status = "unsupported", reason = "bound-graph-projection-budget" });
+                return;
+            }
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                version, language = "6.0", id, stage,
+                status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
+                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.Callables, result.Invocations, result.WorkUnits, result.WorkLimit,
+                diagnostics = result.Diagnostics.Select(d => new
+                {
+                    d.Stage, d.Code, d.Message, d.Permission, d.Alternatives,
+                    primarySpan = DeclarationSpan(d.Location), locator = DeclarationLocator(d.Location),
+                    related = d.Related.Select(r => new
+                    {
+                        r.Label, r.CanonicalName, span = DeclarationSpan(r.Location), locator = DeclarationLocator(r.Location)
+                    }),
+                }),
+            }, options));
+        }
+        catch (V6DeclarationMetadataException error)
+        {
+            InvalidMetadata(error.ParamName!, error.Message);
+        }
+        catch (ArgumentException error)
+        {
+            InvalidMetadata(error.ParamName ?? "bindingInput", error.Message);
+        }
+        catch (JsonException error)
+        {
+            InvalidMetadata("bindingInput", error.Message);
+        }
         return;
     }
     phase = "token";
@@ -180,6 +250,69 @@ catch (SourceException ex)
         }
     });
 }
+
+static object? BoundGraph(V6BoundNode root, IReadOnlyList<V6SemanticOperation> operations)
+{
+    const int projectionLimit = 25_000;
+    var remaining = projectionLimit;
+    var nodes = new List<V6BoundNode> { root };
+    var ids = new Dictionary<V6BoundNode, int>(ReferenceEqualityComparer.Instance) { [root] = 0 };
+    var segments = new Dictionary<IReadOnlyList<V6BoundNode>, int>(ReferenceEqualityComparer.Instance);
+    var operationIds = operations.ToDictionary(operation => operation.Value, operation => operation,
+        (IEqualityComparer<V6BoundNode>)ReferenceEqualityComparer.Instance);
+    for (var i = 0; i < nodes.Count; i++)
+    {
+        var node = nodes[i];
+        var localCoordinates = node.Coordinates is V6Coordinates segment ? segment.Axes.Skip(1) :
+            node.Coordinates ?? [];
+        if (node.Coordinates is { } coordinates)
+            segments.TryAdd(coordinates, i);
+        remaining -= 1 + node.Children.Count +
+            (node.Coordinates is V6Coordinates suffix ? suffix.Axes.Count : node.Coordinates?.Count ?? 0);
+        if (remaining < 0)
+            return null;
+        foreach (var item in node.Children.Concat(localCoordinates))
+            if (ids.TryAdd(item, nodes.Count))
+                nodes.Add(item);
+    }
+    return nodes.Select(node => new
+    {
+        node.Kind, node.Span, node.Value, node.Operator, node.OperatorSpan,
+        node.OperandSpan, node.SelectorSpan, node.TerminalNameSpan, node.Placement, node.Ordinal,
+        node.Route, node.Request, node.Requested, node.Required, node.Borrowed, node.BorrowFrameId,
+        node.WholePathRole, node.NominalType, node.Bind, node.RequiresEscapeValidation, node.DeclaredSignatures,
+        semanticId = operationIds.TryGetValue(node, out var operation) ? operation.Id : (int?)null,
+        selectionCheck = operation?.Selection,
+        node.CarrierProof,
+        coordinatePrefix = node.Coordinates is V6Coordinates { Prior: { } prefix } &&
+            segments.TryGetValue(prefix, out var previous) ? previous : (int?)null,
+        coordinates = (node.Coordinates is V6Coordinates segment ? segment.Axes.Skip(1) :
+            node.Coordinates)?.Select(coordinate => ids[coordinate]),
+        children = node.Children.Select(child => ids[child]),
+        call = node.Call is { } call ? new
+        {
+            call.SignatureId, call.Signature, call.Convention, call.Callable, call.Bare,
+            receiver = call.Receiver is { } receiver ? ids[receiver] : (int?)null,
+            destination = call.Destination is { } destination ? ids[destination] : (int?)null,
+            @explicit = call.Explicit.Select(arg => ids[arg])
+        } : null,
+    });
+}
+
+static V6BoundValue HostPayload(V6BoundValue value) => value with
+{
+    Constant = value.Constant is JsonElement element ? HostConstant(value.Kind, element) : value.Constant,
+    Items = value.Items?.Select(HostPayload).ToArray(),
+};
+
+static object? HostConstant(V6ValueKind kind, JsonElement value) => kind switch
+{
+    V6ValueKind.Int when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) => n,
+    V6ValueKind.Decimal when value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) => d,
+    V6ValueKind.Byte when value.ValueKind == JsonValueKind.Number && value.TryGetByte(out var b) => b,
+    V6ValueKind.Character or V6ValueKind.Text when value.ValueKind == JsonValueKind.String => value.GetString(),
+    _ => throw new JsonException("Host constant has the wrong JSON scalar kind or range."),
+};
 
 static object Span(string sourceId, SourceSpan span) => new
 {

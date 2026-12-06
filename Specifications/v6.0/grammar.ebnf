@@ -4,7 +4,7 @@ signature: "LP" "RP" | type_ref ("COMMA" type_ref)*
 type_ref: "MACRO" | "NAME"
 body: "LB" program "RB"
 statement: bind | conditional | repetition | emit | command | body | expression "DOT"
-bind: "TARGET" "COLON" expression "DOT"
+bind: "TARGET" "COLON" expression "DOT" | "SELF" "COLON" expression "DOT"
 conditional: expression "IF" "COLON"? (body | statement)
 repetition: "REPEAT" "DOT"
 emit: (expression role? | prefixed_named) "KEEP" "DOT"
