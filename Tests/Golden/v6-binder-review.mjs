@@ -151,9 +151,10 @@ const cases = [
   ['dynamic selection publishes escape check',()=>{
     const text='X: [F]_I_.';
     const out=bind(text,[borrowedCmd,host(['I'],'index',kind('Int'))]);
-    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
-    assert.equal(out.escapeObligations.length,1);
-    assert.equal(out.escapeObligations[0].carrierSpan.start.byteOffset,3);
+    denial(out,'permission','E_PERMISSION',text,'F');
+    assert.deepEqual(out.diagnostics[0].primarySpan.start,[4,1,5]);
+    assert.deepEqual(out.diagnostics[0].primarySpan.end,[5,1,6]);
+    assert.deepEqual(out.escapeObligations,[]);
   }],
   ['host aggregate element without provenance carries dynamic obligation',()=>{
     const out=bind('X: (Panel)_1_.',[host(['Panel'],'panel',{kind:'List',items:[kind('Reference')]})]);
@@ -300,8 +301,81 @@ const coreCases = [
     }
   }],
 ];
+const continuationCases = [
+  ['non-escaping dynamic borrowed selection and earlier static index diagnostics',()=>{
+    const inputs=[borrowedCmd,host(['I'],'index',kind('Int'))];
+    const temporary=bind('[F]_I_.',inputs);
+    assert.equal(temporary.status,'ok',JSON.stringify(temporary.diagnostics));
+    assert.deepEqual(temporary.escapeObligations,[]);
+    for(const [coordinate,code,span] of [['2','E_INDEX','2'],['"n"','E_TYPE','"n"']]) {
+      const text='X: [F]_'+coordinate+'_.';
+      denial(bind(text,inputs),'binder',code,text,span);
+    }
+  }],
+  ['source capture substitutes an exact binding and preserves the consumer request',()=>{
+    const text='oluştur |F|: Tam Sayı { X in tut. } X: 7. (1)u F.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const invocation=out.invocations.find(item=>item.captures.some(capture=>capture.route.path[0]==='x'));
+    assert(invocation);
+    const capture=invocation.captures.find(item=>item.route.path[0]==='x');
+    assert.equal(capture.valueKind,'Int');
+    assert.equal(capture.requiresRuntimeBinding,false);
+    assert(out.obligations.some(fact=>fact.operationId===invocation.operationId &&
+      fact.templateOperationId===capture.templateOperationId && fact.request.required==='Read'));
+  }],
+  ['source capture checks the actual alias ceiling',()=>{
+    const text='oluştur |F|: Tam Sayı { X in tut. } X: Panel. (1)u F.';
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const out=bind(text,inputs,(r,p)=>({capabilities:[p(r('panel'),1)]}));
+    denial(out,'permission','E_PERMISSION',text,'in');
+    assert.deepEqual(out.escapeObligations,[]);
+  }],
+  ['source capture requirements propagate through a recursive call graph',()=>{
+    const text='oluştur |F|: Tam Sayı { (1)u G. } oluştur |G|: Tam Sayı { (1)u F. X in tut. } X: 7. (1)u F.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const calls=out.invocations.filter(invocation=>invocation.captures.some(capture=>capture.route.path[0]==='x'));
+    assert.equal(calls.length,3);
+    assert(calls.some(invocation=>invocation.captures.some(capture=>capture.requiresRuntimeBinding)));
+    assert(calls.some(invocation=>invocation.captures.some(capture=>!capture.requiresRuntimeBinding)));
+  }],
+  ['alias retains old entity after slot rebind and loop recovers definite facts',()=>{
+    const text='X: 7. Y: X. X: 0. 1/Y tut. tekrarla.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(node=>node.operator==='SLASH'&&node.value.constant===0));
+    const read=out.root.find(node=>node.kind==='Read'&&node.route.path[0]==='y');
+    assert.equal(read.value.constant,7);
+  }],
+  ['known source Result length gives the selector its static diagnostic',()=>{
+    const text='oluştur |F|: Tam Sayı { 7 tut. } ((1)u F)_2_ tut.';
+    denial(bind(text),'binder','E_INDEX',text,'2');
+  }],
+  ['branch joins retain stable slots and discard possible rebindings',()=>{
+    const text='X: 7. Y: 9. 1 ise { X: 0. } 1/X tut. Y+1 tut.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(node=>node.operator==='SLASH' && node.value.constant===null));
+    assert(out.root.some(node=>node.operator==='PLUS' && node.value.constant===10));
+  }],
+  ['repeat header hides mutable host payload reachable from the back edge',()=>{
+    const fx=host(['F'],'callable',kind('Command'),{signatures:[{id:'f',convention:'Ordinary',
+      receiver:null,destination:null,explicit:[]}]});
+    const text='1/Panel tut. F. tekrarla.';
+    const out=bind(text,[fx,host(['Panel'],'panel',kind('Int',0))]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(node=>node.operator==='SLASH' && node.value.constant===null));
+  }],
+  ['a later operand never folds with a stale value across nested effects',()=>{
+    const text='X: 0. ({ X: 2. 1 tut. })_1_ / X tut.';
+    const out=bind(text);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.root.some(node=>node.operator==='SLASH'&&node.value.constant===null));
+  }],
+];
 let failed=0;
-for(const [name,test] of process.argv.includes('--core') ? coreCases : cases) {
+for(const [name,test] of process.argv.includes('--continuation') ? continuationCases : process.argv.includes('--core') ? coreCases : cases) {
   try {test(); console.log(JSON.stringify({name,status:'PASS'}));}
   catch(error) {failed++;console.log(JSON.stringify({name,status:'FAIL',detail:error.message.slice(0,4000)}));}
 }

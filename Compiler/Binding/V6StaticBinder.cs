@@ -37,6 +37,7 @@ internal static partial class V6StaticBinder
         private readonly Dictionary<(V6SyntaxCandidate Node, int Scope, Frame? Frame, int Flow), V6BoundNode> bound = [];
         private int flow;
         private int nextFlow;
+        private readonly Dictionary<string,int> resultLengths = new(StringComparer.Ordinal);
 
         internal Analysis(V6ProgramSyntax syntax, V6DeclarationResult declarations,
             IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work)
@@ -94,7 +95,7 @@ internal static partial class V6StaticBinder
                 return cached;
             if (node.Surface is { } surface)
             {
-                var terminal = Surface(node, surface, scope, frame);
+                var terminal = AnnotateEffects(Surface(node, surface, scope, frame));
                 bound.Add(key, terminal);
                 return terminal;
             }
@@ -111,6 +112,7 @@ internal static partial class V6StaticBinder
                     continue;
                 }
 
+                value = AnnotateEffects(value);
                 if (selected is not null && node.Category == "statement")
                 {
                     if (PreferBare(selected,value))
@@ -137,6 +139,14 @@ internal static partial class V6StaticBinder
                     $"No supported production for {node.Category}.", node.Span);
             bound.Add(key, selected);
             return selected;
+        }
+
+        private static V6BoundNode AnnotateEffects(V6BoundNode node)
+        {
+            if (node.HasFlowEffects || node.DeclaredSignatures is not null)
+                return node;
+            return node.Bind is not null || node.Call is not null || node.Children.Any(child => child.HasFlowEffects) ||
+                node.Kind == V6BoundKind.SelfBind ? node with { HasFlowEffects = true } : node;
         }
 
         private bool PreferBare(V6BoundNode call, V6BoundNode access)
@@ -329,8 +339,8 @@ internal static partial class V6StaticBinder
                 {
                     var saved = flowState;
                     var savedFlow = flow;
-                    flowState = new() { UnknownEntityEffects = saved.UnknownEntityEffects };
                     flow = ++nextFlow;
+                    ApplyLoopHeader(children, scope, node.Span);
                     try
                     {
                         var statements = new V6BoundNode[children.Length];
@@ -343,19 +353,22 @@ internal static partial class V6StaticBinder
                             {
                                 work.ChargeLength(statement.Span,bind.Target.SymbolId.Length);
                                 var value = statement.Children[1].Value;
-                                flow = ++nextFlow;
                                 if (symbolById[bind.Target.SymbolId].EntityId is not null)
-                                    flowState.UnknownEntityEffects = true;
+                                    Transfer(new(bind.Target, null, false), mutation: true);
                                 else if (bind.Source is { } alias)
                                 {
                                     var producer = ReferenceCarrier(statement.Children[1])!;
-                                    flowState.Slots[bind.Target.SymbolId] = new(bind.Target, new(V6ValueKind.Unknown), flow,
-                                        new(alias, producer.AliasCeilings));
+                                    var payload = ReadValue(alias, V6ValueKind.Unknown, producer.Span);
+                                    var existing = flowState.Slots.GetValueOrDefault(alias.SymbolId);
+                                    var storage = existing?.Storage ?? new(alias.EntityId, 0);
+                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
+                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch)) });
                                 }
                                 else if (value.Constant is not null)
-                                    flowState.Slots[bind.Target.SymbolId] = new(bind.Target, value, flow);
+                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
+                                        new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1), PayloadEpoch: flowState.PayloadEpoch)) });
                                 else
-                                    flowState.Slots.Remove(bind.Target.SymbolId);
+                                    Transfer(new(bind.Target, null, false));
                             }
                         }
                         return Wrap(V6BoundKind.Program,statements);
@@ -393,7 +406,18 @@ internal static partial class V6StaticBinder
                         throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Callable declaration has packed signature alternatives.", node.Span);
                     Frame? callee = symbol.Signatures.SingleOrDefault() is { } signature
                         ? new(signature, Receiver(symbol, signature, scope), conventions.GetValueOrDefault(symbol.SymbolId)?.BorrowFrameId) : null;
-                    var body = Node(children[^1], scope, callee, depth);
+                    var saved = flowState;
+                    var savedVersion = flow;
+                    if (callee is not null)
+                        ChangeFlow(FlowState.Empty with { UnknownEntityEffects = true });
+                    V6BoundNode body;
+                    try { body = Node(children[^1], scope, callee, depth); }
+                    finally { flowState = saved; flow = savedVersion; }
+                    if (callee is not null && body.ListCount is int contributions)
+                    {
+                        work.ChargeLength(node.Span, symbol.SymbolId.Length);
+                        resultLengths[symbol.SymbolId] = contributions;
+                    }
                     return Wrap(V6BoundKind.Declaration, body) with
                     {
                         Route = Route(scope, symbol, node.Span),
@@ -469,7 +493,7 @@ internal static partial class V6StaticBinder
                 {
                     var result = BindAt(0);
                     for (var i = 1; i < children.Length; i += 2)
-                        result = Binary(result, children[i], BindAt(i + 1));
+                        result = Binary(result, children[i], Following(result, () => BindAt(i + 1)));
                     return result;
                 }
                 case "unary" when children.Length == 2:

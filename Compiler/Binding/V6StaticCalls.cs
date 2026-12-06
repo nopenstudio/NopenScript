@@ -369,6 +369,8 @@ internal static partial class V6StaticBinder
                 foreach (var signature in signatures)
                 {
                     work.Charge(target.Span);
+                    var savedFlow = flowState;
+                    var savedVersion = flow;
                     try
                     {
                         V6BoundNode built;
@@ -388,10 +390,15 @@ internal static partial class V6StaticBinder
                                     !Fits(signature.Receiver, receiver) ? receiver!.Span : destination!.Span);
                             work.Charge(target.Span, operands.Length);
                             var ordered = new V6BoundNode[operands.Length];
+                            if (receiver is not null)
+                                ApplyEffects(receiver, true);
+                            if (destination is not null)
+                                ApplyEffects(destination, true);
                             SourceSpan? firstDivergence = null;
                             for (var i = 0; i < ordered.Length; i++)
                             {
                                 var slot = signature.Explicit[i];
+                                List<V6BoundNode>? effects = null;
                                 ordered[i] = SolveOperand(operands[i], candidate =>
                                     Fits(slot, candidate) ? candidate : throw work.Error("binder", "E_TYPE",
                                         "Argument does not match the callable slot.", candidate.Span),
@@ -399,10 +406,19 @@ internal static partial class V6StaticBinder
                                     {
                                         if (firstDivergence is null || span.Start.ByteOffset < firstDivergence.Value.Start.ByteOffset)
                                             firstDivergence = span;
+                                    }, candidate =>
+                                    {
+                                        if (MayWrite(candidate))
+                                            (effects ??= []).Add(candidate);
                                     });
+                                if (effects is not null)
+                                    foreach (var effect in effects)
+                                        ApplyEffects(effect, true);
                             }
                             if (firstDivergence is { } different)
                                 throw work.Error("binder", "E_AMBIG", "Distinct typed arguments match.", different);
+                            flowState = savedFlow;
+                            flow = savedVersion;
                             built = BindCall(ordered, signature);
                         }
 
@@ -415,19 +431,24 @@ internal static partial class V6StaticBinder
                         if (rejected is null || Compare(failure, rejected) < 0)
                             rejected = failure;
                     }
+                    finally { flowState = savedFlow; flow = savedVersion; }
                 }
                 return best ?? throw rejected ?? work.Error("binder", "E_ARITY", "No signature accepts the arguments.",
                     target.Surface?.RoleSpan ?? target.Span);
             }
 
             V6BoundNode SolveOperand(V6SyntaxCandidate source, Func<V6BoundNode,V6BoundNode> constrain,
-                Action<SourceSpan>? recordDivergence = null)
+                Action<SourceSpan>? recordDivergence = null, Action<V6BoundNode>? accept = null)
             {
                 V6BoundNode? unique;
                 try { unique = Node(source, scope, frame, depth); }
                 catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_AMBIG") { unique = null; }
                 if (unique is not null)
-                    return constrain(unique);
+                {
+                    var candidate = constrain(unique);
+                    accept?.Invoke(candidate);
+                    return candidate;
+                }
                 V6BoundNode? best = null;
                 V6BindFailure? rejected = null;
                 SourceSpan? first = null;
@@ -441,6 +462,7 @@ internal static partial class V6StaticBinder
                             rejected = failure;
                         continue;
                     }
+                    accept?.Invoke(candidate);
                     if (best is not null && Divergence(best, candidate) is { } difference &&
                         (first is null || difference.Start.ByteOffset < first.Value.Start.ByteOffset))
                         first = difference;
@@ -580,8 +602,10 @@ internal static partial class V6StaticBinder
             parts.AddRange(args);
             parts.Add(reference);
             return new(V6BoundKind.Call, fullSpan ?? target.Span, new(V6ValueKind.Result), parts.ToArray(),
-                OperatorSpan: callSpan, Route: route, Call: new(accepted.Id, convention, route, receiver, destination, args, accepted, target.Category == "BARE"),
-                RequiresEscapeValidation:true);
+                OperatorSpan: callSpan, Route: route, Call: new V6BoundCall(accepted.Id, convention, route, receiver, destination, args, accepted, target.Category == "BARE")
+                { CaptureEnvironment = symbolById[route.SymbolId].Signatures.Count > 0 ? CapturesAfter(parts) : null },
+                RequiresEscapeValidation:true,
+                ListCount: resultLengths.TryGetValue(route.SymbolId, out var length) ? length : null);
         }
 
         private V6BoundNode[] SplitGrouped(V6BoundNode group, SourceSpan span)

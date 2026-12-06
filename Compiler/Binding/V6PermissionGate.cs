@@ -19,6 +19,7 @@ internal static class V6PermissionGate
     internal sealed record Verified(IReadOnlyList<V6PermissionFact> Permissions,IReadOnlyList<V6EscapeObligation> Escapes);
 
     internal static Verified Verify(SourceSpan rootSpan, IReadOnlyList<V6SemanticOperation> operations,
+        IReadOnlyList<V6InvocationCaptures> invocations,
         IReadOnlyList<V6Capability> capabilities, bool denyUnlisted, V6BindingWork work)
     {
         // A route may have a general policy and narrower tuple policies.
@@ -59,14 +60,26 @@ internal static class V6PermissionGate
         var results = new List<V6PermissionFact>();
         var escapes = new List<V6EscapeObligation>();
         V6BindingDiagnostic? denied = null;
+        var invocationIndex = 0;
         foreach (var operation in operations)
         {
             var node = operation.Value;
             work.Charge(node.Span);
             try
             {
+                if (invocationIndex < invocations.Count && invocations[invocationIndex].OperationId == operation.Id)
+                {
+                    var invocation = invocations[invocationIndex++];
+                    foreach (var capture in invocation.Captures)
+                    {
+                        work.Charge(node.Span);
+                        if (capture.Permission is { } captureRequest)
+                            results.Add(Check(captureRequest) with
+                            { OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId });
+                    }
+                }
                 if (operation.Permission is { } request)
-                    results.Add(Check(request));
+                    results.Add(Check(request) with { OperationId = operation.Id });
                 else if ((operation.Required & operation.Requested) != operation.Required)
                     throw work.Error("permission", "E_PERMISSION", "Operand does not request the manifest rights.", node.OperatorSpan ?? node.Span);
                 if (operation.Escape is { } escape)

@@ -214,7 +214,9 @@ internal static partial class V6StaticBinder
             for (var index = 1; index < children.Length; index += 2)
             {
                 var op = children[index];
-                var right = Node(children[index + 1], scope, frame, depth);
+                var right = MayWrite(result)
+                    ? Following(result, () => Consume(Node(children[index + 1], scope, frame, depth)))
+                    : Node(children[index + 1], scope, frame, depth);
                 if (op.Category == "PLUS" && right.Value is { Kind:V6ValueKind.Text, Constant:string suffix } &&
                     (text is not null || result.Value is { Kind:V6ValueKind.Text, Constant:string }))
                 {
@@ -230,7 +232,8 @@ internal static partial class V6StaticBinder
                     length += suffix.Length;
                     text.Add(suffix);
                     result = new(V6BoundKind.Binary,new(result.Span.Start,right.Span.End),
-                        new(V6ValueKind.Text),[result,right],op.Category,op.Span);
+                        new(V6ValueKind.Text),[result,right],op.Category,op.Span)
+                    { HasFlowEffects = result.HasFlowEffects || right.HasFlowEffects };
                     continue;
                 }
                 Finish();
@@ -253,7 +256,7 @@ internal static partial class V6StaticBinder
         private static V6BoundNode Group(SourceSpan span, V6BoundNode child) =>
             new(V6BoundKind.Group, span, child.Value, [child], Route: child.Route,
                 Borrowed: child.Borrowed, ListCount: child.ListCount, BorrowFrameId: child.BorrowFrameId)
-            { Provenance = child.CarrierProof, AliasCeilings = child.AliasCeilings };
+            { Provenance = child.CarrierProof, AliasCeilings = child.AliasCeilings, HasFlowEffects = child.HasFlowEffects };
 
         private V6BoundNode Binary(V6BoundNode left, V6SyntaxCandidate op, V6BoundNode right)
         {
@@ -265,11 +268,12 @@ internal static partial class V6StaticBinder
                 right = Consume(right);
             }
             var children = new[] { left, right };
-            V6BoundNode Make(V6BoundValue value) => new(V6BoundKind.Binary, span, value, children, kind, op.Span);
+            V6BoundNode Make(V6BoundValue value) => new(V6BoundKind.Binary, span, value, children, kind, op.Span)
+            { HasFlowEffects = left.HasFlowEffects || right.HasFlowEffects };
             if (kind == "WITH")
                 return new V6BoundNode(V6BoundKind.GroupedResult, span, new(V6ValueKind.List), children, kind, op.Span,
                     ListCount: children.Length)
-                { Provenance = V6CarrierProof.Aggregate(children, span, work) };
+                { Provenance = V6CarrierProof.Aggregate(children, span, work), HasFlowEffects = left.HasFlowEffects || right.HasFlowEffects };
             var a = left.Value;
             var b = right.Value;
             if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
@@ -493,6 +497,7 @@ internal static partial class V6StaticBinder
                 SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
                 TerminalNameSpan: basis.TerminalNameSpan)
             {
+                HasFlowEffects = coordinates.Any(static input => input.HasFlowEffects),
                 LocatorRoute = basis.LocatorRoute ?? basis.Route,
                 AliasCeilings = carrier?.AliasCeilings ?? basis.AliasCeilings,
                 Provenance = carrier?.CarrierProof ?? choice ?? V6CarrierProof.ForSnapshot(value,

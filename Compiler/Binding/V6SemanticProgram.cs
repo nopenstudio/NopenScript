@@ -4,7 +4,7 @@ namespace Nopen.Compiler.Binding;
 
 public enum V6CarrierSafety { KnownSafe, KnownBorrowed, Unknown }
 
-public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, V6Route? Route, string? Frame)
+public readonly record struct V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, V6Route? Route, string? Frame)
 {
     internal static V6CarrierProof ForValue(V6BoundValue value, SourceSpan span, V6Route? route = null) =>
         new(value.Kind is V6ValueKind.Int or V6ValueKind.Decimal or V6ValueKind.Byte or
@@ -77,7 +77,7 @@ public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, 
     }
 }
 
-public enum V6ExecutionShape { Value, Sequence, Frame, Branch, RepeatMarker, CallableBody, Invocation, Write, Contribution }
+public enum V6ExecutionShape { Value, Transparent, Sequence, Frame, Branch, RepeatMarker, CallableBody, Invocation, Write, Contribution }
 
 public sealed record V6SemanticPlace(V6Route Route, V6Route? TupleOwner, string? BorrowFrame,
     IReadOnlyList<long>? StaticTuple, bool RequiresLiveGeneration);
@@ -92,7 +92,7 @@ public sealed record V6SemanticOperation(int Id, V6BoundNode Value, V6Permission
 
 internal static class V6SemanticProgram
 {
-    internal static IReadOnlyList<V6SemanticOperation> FromSelected(V6BoundNode root, V6BindingWork work)
+    internal static List<V6SemanticOperation> FromSelected(V6BoundNode root, V6BindingWork work)
     {
         var operations = new List<V6SemanticOperation>();
         var ids = new Dictionary<V6BoundNode, int>(ReferenceEqualityComparer.Instance);
@@ -129,6 +129,7 @@ internal static class V6SemanticProgram
                 : null;
             var execution = node.Kind switch
             {
+                V6BoundKind.Group => V6ExecutionShape.Transparent,
                 V6BoundKind.Program => V6ExecutionShape.Sequence,
                 V6BoundKind.Body => V6ExecutionShape.Frame,
                 V6BoundKind.Conditional => V6ExecutionShape.Branch,
@@ -139,7 +140,10 @@ internal static class V6SemanticProgram
                 V6BoundKind.Emit => V6ExecutionShape.Contribution,
                 _ => V6ExecutionShape.Value,
             };
-            operations.Add(new(id, node, node.Request, node.Children.Select(child => ids[child]).ToArray(),
+            var inputs = node.Children.Count == 0 ? Array.Empty<int>() : new int[node.Children.Count];
+            for (var i = 0; i < inputs.Length; i++)
+                inputs[i] = ids[node.Children[i]];
+            operations.Add(new(id, node, node.Request, inputs,
                 node.Required, node.Requested, operandId, escape, execution, place));
         }
         return operations;

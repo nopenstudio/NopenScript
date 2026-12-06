@@ -38,9 +38,11 @@ public static class V6Binder
                 return new("binder", root, [], [], work.Used, work.Limit);
             var operations = V6SemanticProgram.FromSelected(root, work);
             var summaries = V6CallableAnalysis.Build(operations, declarations, work);
-            var obligations = V6PermissionGate.Verify(root.Span, operations, input.Capabilities, input.DenyUnlistedCapabilities, work);
+            var captures = V6CaptureSubstitution.Build(operations, summaries, work);
+            V6CaptureSubstitution.RefineEscapes(operations, captures, work);
+            var obligations = V6PermissionGate.Verify(root.Span, operations, captures, input.Capabilities, input.DenyUnlistedCapabilities, work);
             return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
-            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries };
+            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures };
         }
         catch (SourceException error)
         {

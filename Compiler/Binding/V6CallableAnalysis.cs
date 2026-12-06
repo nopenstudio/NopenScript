@@ -20,13 +20,16 @@ internal static class V6CallableAnalysis
         internal V6SemanticOperation Declaration { get; } = declaration;
         internal V6CallableEffects Effects { get; set; }
         internal List<int> Contributions { get; } = [];
-        internal List<int> Captures { get; } = [];
+        internal HashSet<int> Captures { get; } = [];
+        internal int? BodyScope { get; set; }
         internal HashSet<Entry> Callers { get; } = [];
     }
 
     internal static IReadOnlyList<V6CallableSummary> Build(IReadOnlyList<V6SemanticOperation> plan,
         V6DeclarationResult declarations, V6BindingWork work)
     {
+        if (!declarations.Scopes.Any(static scope => scope.Symbols.Any(static symbol => symbol.Signatures.Count > 0)))
+            return [];
         var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
         foreach (var operation in plan)
         {
@@ -41,12 +44,14 @@ internal static class V6CallableAnalysis
             return [];
 
         var scopes = declarations.Scopes.ToDictionary(scope => scope.ScopeId);
-        var owners = declarations.Scopes.Where(scope => scope.OwnerSymbolId is not null)
-            .ToLookup(scope => scope.OwnerSymbolId!, StringComparer.Ordinal);
-        foreach (var (symbol, entry) in entries)
+        var bodies = declarations.Scopes.Where(scope => scope.ParentScopeId is not null && scope.Span is not null)
+            .ToLookup(scope => scope.Span!.Value);
+        foreach (var entry in entries.Values)
         {
             var declaration = entry.Declaration;
-            var bodyScope = owners[symbol].FirstOrDefault()?.ScopeId;
+            var bodyScope = declaration.Inputs.Count == 1
+                ? bodies[plan[declaration.Inputs[0]].Value.Span].FirstOrDefault()?.ScopeId : null;
+            entry.BodyScope = bodyScope;
             var pending = new Stack<(int Id, bool OwnFrame)>();
             var seen = new HashSet<(int, bool)>();
             foreach (var id in declaration.Inputs)
@@ -84,30 +89,31 @@ internal static class V6CallableAnalysis
                     else
                         entry.Effects |= V6CallableEffects.External;
                 }
-                if (operation.Place is { } place && bodyScope is int root && !IsInside(place.Route.ScopeId, root))
+                if (operation.Place is { } place && bodyScope is int root && !IsInside(place.Route.ScopeId, root, operation))
                 {
                     entry.Effects |= V6CallableEffects.Capture;
                     entry.Captures.Add(operation.Id);
                 }
                 work.Charge(span, operation.Inputs.Count);
-                var ownFrame = item.OwnFrame && operation.Execution != V6ExecutionShape.Branch &&
+                var ownFrame = item.OwnFrame &&
                     (operation.Execution != V6ExecutionShape.Frame || declaration.Inputs.Contains(operation.Id));
                 for (var i = operation.Inputs.Count - 1; i >= 0; i--)
                     pending.Push((operation.Inputs[i], ownFrame));
 
-                bool IsInside(int scope, int owner)
-                {
-                    int? current = scope;
-                    while (current is int id)
-                    {
-                        work.Charge(span);
-                        if (id == owner)
-                            return true;
-                        current = scopes[id].ParentScopeId;
-                    }
-                    return false;
-                }
             }
+        }
+
+        bool IsInside(int scope, int owner, V6SemanticOperation operation)
+        {
+            int? current = scope;
+            while (current is int id)
+            {
+                work.Charge(operation.Value.Span);
+                if (id == owner)
+                    return true;
+                current = scopes[id].ParentScopeId;
+            }
+            return false;
         }
 
         var queue = new Queue<Entry>(entries.Values);
@@ -116,17 +122,24 @@ internal static class V6CallableAnalysis
             {
                 work.Charge(caller.Declaration.Value.Span);
                 var joined = caller.Effects | callee.Effects;
-                if (joined == caller.Effects)
-                    continue;
+                var changed = joined != caller.Effects;
                 caller.Effects = joined;
-                queue.Enqueue(caller);
+                foreach (var id in callee.Captures)
+                {
+                    var captured = plan[id];
+                    work.Charge(captured.Value.Span);
+                    if (caller.BodyScope is int owner && !IsInside(captured.Place!.Route.ScopeId, owner, captured))
+                        changed |= caller.Captures.Add(id);
+                }
+                if (changed)
+                    queue.Enqueue(caller);
             }
         return entries.Select(pair =>
         {
             var entry = pair.Value;
             var signatures = entry.Declaration.Value.DeclaredSignatures!;
             return new V6CallableSummary(pair.Key, signatures[0].Id, entry.Declaration.Id, entry.Effects,
-                signatures, entry.Contributions, entry.Captures);
+                signatures, entry.Contributions, entry.Captures.Order().ToArray());
         }).ToArray();
     }
 }

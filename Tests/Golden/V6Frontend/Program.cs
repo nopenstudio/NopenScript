@@ -100,7 +100,7 @@ try
             {
                 version, language = "6.0", id, stage,
                 status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
-                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.Callables, result.WorkUnits, result.WorkLimit,
+                producingStage = result.Stage, root = graph, result.Obligations, result.EscapeObligations, result.Callables, result.Invocations, result.WorkUnits, result.WorkLimit,
                 diagnostics = result.Diagnostics.Select(d => new
                 {
                     d.Stage, d.Code, d.Message, d.Permission, d.Alternatives,

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
@@ -23,13 +24,15 @@ public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null, IRe
 public sealed record V6Route(int ScopeId, string SymbolId, string EntityId, IReadOnlyList<string> Path);
 public sealed class V6RouteCeiling
 {
-    internal V6RouteCeiling(V6Route route, V6RouteCeiling? previous)
+    internal V6RouteCeiling(V6Route route, V6RouteCeiling? previous, V6StorageIdentity? entity = null)
     {
         Route = route;
         Previous = previous;
+        Entity = entity ?? previous?.Entity ?? new(route.EntityId, 0);
     }
 
     public V6Route Route { get; }
+    internal V6StorageIdentity Entity { get; }
     internal V6RouteCeiling? Previous { get; }
 }
 public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Rights Required, SourceSpan Span,
@@ -49,6 +52,7 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     public V6CarrierProof CarrierProof => Provenance ?? V6CarrierProof.ForValue(Value, Span, Route);
     internal V6CarrierProof? Provenance { get; init; }
     internal int? PersistenceOperand { get; init; }
+    internal bool HasFlowEffects { get; init; }
     public V6Route? LocatorRoute { get; init; }
     internal V6RouteCeiling? AliasCeilings { get; init; }
     public IReadOnlyList<V6BoundNode>? ResultContributions { get; init; }
@@ -75,6 +79,8 @@ public enum V6RuntimeChecks
 public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Effective,
     bool RequiresRuntimeValidation)
 {
+    public int OperationId { get; init; }
+    public int? TemplateOperationId { get; init; }
     public V6RuntimeChecks RuntimeChecks { get; init; } =
         V6RuntimeChecks.ExactBinding | V6RuntimeChecks.LiveGeneration | V6RuntimeChecks.CurrentGrant;
 }
@@ -86,7 +92,25 @@ public sealed record V6ManifestSignature(string Id, V6CallConvention Convention,
 public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
     string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false, string? NominalModule = null);
 public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention, V6Route Callable,
-    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare);
+    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare)
+{
+    internal V6CaptureEnvironment? CaptureEnvironment { get; init; }
+}
+internal readonly record struct V6StorageIdentity(string Entity, int Version);
+internal sealed record V6CaptureValue(V6Route Route, V6BoundValue Value, V6StorageIdentity Storage,
+    V6RouteCeiling? Alias = null, int PayloadEpoch = 0);
+
+internal sealed record V6CaptureEnvironment(ImmutableDictionary<string, V6CaptureValue> Slots,
+    ImmutableHashSet<V6StorageIdentity> Mutated, int PayloadEpoch)
+{
+    internal V6CaptureValue? Resolve(string slot)
+    {
+        if (!Slots.TryGetValue(slot, out var fact))
+            return null;
+        return fact.PayloadEpoch == PayloadEpoch && !Mutated.Contains(fact.Storage)
+            ? fact : fact with { Value = new(fact.Value.Kind) };
+    }
+}
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
     IReadOnlyList<V6Capability> Capabilities)
 {
@@ -99,6 +123,7 @@ public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
 {
     public IReadOnlyList<V6SemanticOperation> Operations { get; init; } = [];
     public IReadOnlyList<V6CallableSummary> Callables { get; init; } = [];
+    public IReadOnlyList<V6InvocationCaptures> Invocations { get; init; } = [];
     public IReadOnlyList<V6EscapeObligation> EscapeObligations { get; init; } = [];
 }
 

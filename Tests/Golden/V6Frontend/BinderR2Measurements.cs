@@ -24,6 +24,14 @@ internal static class BinderR2Measurements
                 Probe("selector-projection",count,"A"+string.Concat(Enumerable.Repeat("_1_",count))+" tut.",
                     new(project with {Imports=[new("A",V6DeclarationKind.Object,"array",[],
                         V6DeclarationLocation.Package("scale/array"))]},[],[]),projection);
+            foreach (var count in new[]{16,64})
+            {
+                Probe("alias-loop",count,
+                    string.Concat(Enumerable.Repeat("X: 7. Y: X. X: 2. Y+1 tut. ",count))+"tekrarla.",input);
+                Probe("capture-calls",count,
+                    "oluştur |F|: Tam Sayı { X in tut. } "+
+                    string.Concat(Enumerable.Repeat("X: 7. (1)u F. ",count)),input);
+            }
             foreach (var count in new[]{4,8,16})
             {
                 var imports = new V6ImportSurface[]
