@@ -6,7 +6,11 @@ namespace Nopen.Compiler.Declarations;
 /// <summary>Registers and checks v6 declaration surfaces before any name use is bound.</summary>
 public static partial class V6DeclarationGate
 {
-    public static V6DeclarationResult Analyze(LexedSource input, V6DeclarationInput project)
+    public static V6DeclarationResult Analyze(LexedSource input, V6DeclarationInput project) =>
+        Analyze(input, project, null);
+
+    internal static V6DeclarationResult Analyze(LexedSource input, V6DeclarationInput project,
+        V6ProgramSyntax? parsed)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.Source);
@@ -19,7 +23,7 @@ public static partial class V6DeclarationGate
             throw new V6DeclarationMetadataException("An import array is required.", "project.imports");
         if (project.Aliases is null)
             throw new V6DeclarationMetadataException("An alias array is required.", "project.aliases");
-        return new Analysis(input, project).Run();
+        return new Analysis(input, project, parsed).Run();
     }
 
     private sealed class ResourceLimit : Exception
@@ -42,7 +46,7 @@ public static partial class V6DeclarationGate
         public IReadOnlyList<string> OwnerPath { get; } = owner?.Symbol.Path ?? parent?.OwnerPath ?? [];
     }
 
-    private sealed partial class Analysis(LexedSource input, V6DeclarationInput project)
+    private sealed partial class Analysis(LexedSource input, V6DeclarationInput project, V6ProgramSyntax? parsed)
     {
         private const int MinWork = 4096;
         private const int MaxWork = 16_000_000;
@@ -144,7 +148,7 @@ public static partial class V6DeclarationGate
             try
             {
                 var metadata = ValidateMetadata();
-                program = V6Parser.Parse(input);
+                program = parsed ?? V6Parser.Parse(input);
                 Collect();
                 RegisterMetadata(metadata);
                 foreach (var scope in scopes)

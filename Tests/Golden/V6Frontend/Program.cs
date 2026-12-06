@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nopen.Compiler.Binding;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
@@ -54,6 +55,45 @@ try
     if (stage == "source")
     {
         Reply(new { version, language = "6.0", id, stage, status = "ok" });
+        return;
+    }
+    if (stage == "binder")
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        try
+        {
+            var bindingInput = root.GetProperty("bindingInput").Deserialize<V6BindingInput>(options)
+                ?? throw new JsonException("Binding input is required.");
+            var result = V6Binder.Bind(source, bindingInput);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                version, language = "6.0", id, stage,
+                status = result.Diagnostics.Count != 0 ? "diagnostic" : "ok",
+                producingStage = result.Stage, result.Root, result.Obligations, result.WorkUnits, result.WorkLimit,
+                diagnostics = result.Diagnostics.Select(d => new
+                {
+                    d.Stage, d.Code, d.Message,
+                    primarySpan = DeclarationSpan(d.Location), locator = DeclarationLocator(d.Location),
+                    related = d.Related.Select(r => new
+                    {
+                        r.Label, r.CanonicalName, span = DeclarationSpan(r.Location), locator = DeclarationLocator(r.Location)
+                    }),
+                }),
+            }, options));
+        }
+        catch (V6DeclarationMetadataException error)
+        {
+            InvalidMetadata(error.ParamName!, error.Message);
+        }
+        catch (ArgumentException error)
+        {
+            InvalidMetadata(error.ParamName ?? "bindingInput", error.Message);
+        }
+        catch (JsonException error)
+        {
+            InvalidMetadata("bindingInput", error.Message);
+        }
         return;
     }
     phase = "token";

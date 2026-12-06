@@ -1,0 +1,57 @@
+using Nopen.Compiler.Declarations;
+using Nopen.Compiler.Syntax;
+
+namespace Nopen.Compiler.Binding;
+
+[Flags]
+public enum V6Rights : ushort
+{
+    None = 0, Access = 1, Read = 2, Transfer = 4, Configure = 8, Enter = 16,
+    Inner = 32, Call = 64, Bind = 128, Destroy = 256, Row = 512
+}
+
+public enum V6BoundKind
+{
+    Program, Body, Declaration, Bind, SelfBind, Emit, Evaluate, Conditional, Repeat,
+    Literal, List, Group, GroupedResult, Unary, Binary, Reference, Read, Selection,
+    Parameter, Call
+}
+
+public enum V6ValueKind { Unknown, Int, Decimal, Byte, Character, Text, List, Result, Reference, Command, Null }
+
+public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null);
+public sealed record V6Route(int ScopeId, string SymbolId, string EntityId, IReadOnlyList<string> Path);
+public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Rights Required, SourceSpan Span,
+    IReadOnlyList<long>? Tuple = null, bool Borrowed = false, bool ReceiverRebind = false);
+public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
+    IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,
+    V6Route? Route = null, V6PermissionRequest? Request = null, V6BoundCall? Call = null, V6Rights Requested = V6Rights.None, V6Rights Required = V6Rights.None,
+    bool Borrowed = false);
+public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
+    IReadOnlyList<V6RelatedDeclaration> Related);
+
+public enum V6CallConvention { Ordinary, External, Inner }
+public sealed record V6CallableFrame(string CallableSymbolId, V6CallConvention Convention);
+public sealed record V6Capability(
+    V6Route Route, V6Rights Path, V6Rights Entity, V6Rights Host, V6Rights Inherited,
+    IReadOnlyList<long>? Tuple = null, V6Rights? TupleMask = null, bool? BorrowActive = null);
+public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Effective,
+    bool RequiresRuntimeValidation);
+public enum V6ArgumentMode { Value, Ref, Row }
+public sealed record V6ManifestParameter(V6ArgumentMode Mode, V6ValueKind Type, V6Rights Required,
+    string? NominalName = null);
+public sealed record V6ManifestSignature(string Id, V6CallConvention Convention, V6ManifestParameter? Receiver,
+    V6ManifestParameter? Destination, IReadOnlyList<V6ManifestParameter> Explicit);
+public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
+    string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false);
+public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention, V6Route Callable,
+    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit);
+public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
+    IReadOnlyList<V6Capability> Capabilities)
+{
+    public IReadOnlyList<V6HostBinding> Hosts { get; init; } = [];
+    public bool DenyUnlistedCapabilities { get; init; }
+}
+public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
+    IReadOnlyList<V6BindingDiagnostic> Diagnostics, IReadOnlyList<V6PermissionFact> Obligations,
+    int WorkUnits, int WorkLimit);
