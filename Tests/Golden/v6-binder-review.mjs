@@ -312,6 +312,21 @@ const continuationCases = [
       denial(bind(text,inputs),'binder',code,text,span);
     }
   }],
+  ['mixed selection links distinct bounds and persistence guards with exact spans',()=>{
+    const out=bind('X: [1,F]_I_.',[borrowedCmd,host(['I'],'index',kind('Int'))]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const [guard]=out.escapeObligations;
+    const selection=out.root.find(node=>node.semanticId===guard.operandId);
+    const sink=out.root.find(node=>node.semanticId===guard.sinkId);
+    assert.equal(sink.kind,'Bind');
+    assert.equal(guard.checkPoint,'BeforePersistence');
+    assert.equal(guard.carrierSpan.start.byteOffset,3);
+    assert.equal(guard.carrierSpan.end.byteOffset,11);
+    assert.equal(selection.selectionCheck.checkPoint,'BeforeSelection');
+    assert.equal(selection.selectionCheck.operationId,selection.semanticId);
+    assert.equal(selection.selectionCheck.axisIds.length,1);
+    assert(out.root.some(node=>node.semanticId===selection.selectionCheck.axisIds[0]));
+  }],
   ['source capture substitutes an exact binding and preserves the consumer request',()=>{
     const text='oluştur |F|: Tam Sayı { X in tut. } X: 7. (1)u F.';
     const out=bind(text);

@@ -4,12 +4,13 @@ namespace Nopen.Compiler.Binding;
 
 public enum V6CarrierSafety { KnownSafe, KnownBorrowed, Unknown }
 
-public readonly record struct V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, V6Route? Route, string? Frame)
+public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, V6Route? Route, string? Frame)
 {
     internal static V6CarrierProof ForValue(V6BoundValue value, SourceSpan span, V6Route? route = null) =>
-        new(value.Kind is V6ValueKind.Int or V6ValueKind.Decimal or V6ValueKind.Byte or
-            V6ValueKind.Character or V6ValueKind.Text or V6ValueKind.Null
-            ? V6CarrierSafety.KnownSafe : V6CarrierSafety.Unknown, span, route, null);
+        new(IsScalar(value.Kind) ? V6CarrierSafety.KnownSafe : V6CarrierSafety.Unknown, span, route, null);
+
+    internal static bool IsScalar(V6ValueKind kind) => kind is V6ValueKind.Int or V6ValueKind.Decimal or
+        V6ValueKind.Byte or V6ValueKind.Character or V6ValueKind.Text or V6ValueKind.Null;
 
     internal static V6CarrierProof ForReference(SourceSpan span, V6Route route, bool borrowed, string? frame, bool exactNonBorrowed = false) =>
         new(borrowed ? V6CarrierSafety.KnownBorrowed :
@@ -34,7 +35,7 @@ public readonly record struct V6CarrierProof(V6CarrierSafety Safety, SourceSpan 
                 foreach (var child in children)
                     pending.Push(child);
             }
-            else if (ForValue(item, span, route).Safety != V6CarrierSafety.KnownSafe)
+            else if (!IsScalar(item.Kind))
                 return new(V6CarrierSafety.Unknown, span, route, null);
         }
         return new(V6CarrierSafety.KnownSafe, span, route, null);
@@ -82,10 +83,20 @@ public enum V6ExecutionShape { Value, Transparent, Sequence, Frame, Branch, Repe
 public sealed record V6SemanticPlace(V6Route Route, V6Route? TupleOwner, string? BorrowFrame,
     IReadOnlyList<long>? StaticTuple, bool RequiresLiveGeneration);
 
-public sealed record V6SemanticOperation(int Id, V6BoundNode Value, V6PermissionRequest? Permission,
-    IReadOnlyList<int> Inputs, V6Rights Required, V6Rights Requested,
+public sealed record V6SelectionCheck(int OperationId, int BaseId, ArraySegment<int> AxisIds,
+    SourceSpan Span, bool RevalidateLiveGeneration)
+{
+    public V6CheckPoint CheckPoint => V6CheckPoint.BeforeSelection;
+}
+
+public sealed record V6SemanticOperation(int Id, V6BoundNode Value,
+    IReadOnlyList<int> Inputs,
     int? PersistentOperandId, V6CarrierProof? Escape, V6ExecutionShape Execution, V6SemanticPlace? Place)
 {
+    public V6PermissionRequest? Permission => Value.Request;
+    public V6Rights Required => Value.Required;
+    public V6Rights Requested => Value.Requested;
+    public V6SelectionCheck? Selection { get; init; }
     public V6Rights? CarrierExportCeiling => Execution == V6ExecutionShape.Contribution
         ? V6Rights.Access | V6Rights.Read : null;
 }
@@ -119,7 +130,8 @@ internal static class V6SemanticProgram
             {
                 var operand = node.Children[operandIndex];
                 operandId = ids[operand];
-                escape = operand.CarrierProof;
+                escape = operand.Provenance ?? (V6CarrierProof.IsScalar(operand.Value.Kind)
+                    ? null : operand.CarrierProof);
             }
             work.Charge(node.Span, 2 + node.Children.Count);
             var id = operations.Count;
@@ -143,8 +155,16 @@ internal static class V6SemanticProgram
             var inputs = node.Children.Count == 0 ? Array.Empty<int>() : new int[node.Children.Count];
             for (var i = 0; i < inputs.Length; i++)
                 inputs[i] = ids[node.Children[i]];
-            operations.Add(new(id, node, node.Request, inputs,
-                node.Required, node.Requested, operandId, escape, execution, place));
+            V6SelectionCheck? selection = null;
+            if (node.Coordinates is V6Coordinates coordinates)
+            {
+                var count = coordinates.Axes.Count - 1;
+                work.Charge(node.Span);
+                var baseIndex = inputs.Length - coordinates.Axes.Count;
+                selection = new(id, inputs[baseIndex], new(inputs, baseIndex + 1, count),
+                    node.SelectorSpan ?? node.Span, RevalidateLiveGeneration: node.LocatorRoute is not null);
+            }
+            operations.Add(new(id, node, inputs, operandId, escape, execution, place) { Selection = selection });
         }
         return operations;
     }

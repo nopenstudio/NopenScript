@@ -73,7 +73,7 @@ public sealed record V6Capability(
 public enum V6RuntimeChecks
 {
     ExactBinding = 1, LiveGeneration = 2, CurrentGrant = 4, BorrowFrame = 8,
-    TupleBoundsAndGrant = 16, CallableShape = 32
+    TupleBoundsAndGrant = 16, CallableShape = 32, CaptureBinding = 64
 }
 
 public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Effective,
@@ -127,7 +127,7 @@ public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
     public IReadOnlyList<V6EscapeObligation> EscapeObligations { get; init; } = [];
 }
 
-public enum V6CheckPoint { BeforePersistence }
+public enum V6CheckPoint { BeforePersistence, BeforeSelection }
 
 public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan CarrierSpan,V6Route? Route)
 {

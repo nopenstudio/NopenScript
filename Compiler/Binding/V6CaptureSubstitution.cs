@@ -1,7 +1,12 @@
 namespace Nopen.Compiler.Binding;
 
 public sealed record V6CaptureBinding(int TemplateOperationId, V6Route Route, V6ValueKind ValueKind,
-    V6RouteCeiling? SourceCeilings, bool RequiresRuntimeBinding, V6PermissionRequest? Permission);
+    V6RouteCeiling? SourceCeilings, bool RequiresRuntimeBinding, V6PermissionRequest? Permission)
+{
+    public V6RuntimeChecks RuntimeChecks => V6RuntimeChecks.ExactBinding | V6RuntimeChecks.LiveGeneration |
+        V6RuntimeChecks.CurrentGrant | V6RuntimeChecks.CaptureBinding |
+        (RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default);
+}
 
 public sealed record V6InvocationContribution(int TemplateOperationId, V6CarrierProof Carrier);
 

@@ -258,7 +258,7 @@ static object? BoundGraph(V6BoundNode root, IReadOnlyList<V6SemanticOperation> o
     var nodes = new List<V6BoundNode> { root };
     var ids = new Dictionary<V6BoundNode, int>(ReferenceEqualityComparer.Instance) { [root] = 0 };
     var segments = new Dictionary<IReadOnlyList<V6BoundNode>, int>(ReferenceEqualityComparer.Instance);
-    var operationIds = operations.ToDictionary(operation => operation.Value, operation => operation.Id,
+    var operationIds = operations.ToDictionary(operation => operation.Value, operation => operation,
         (IEqualityComparer<V6BoundNode>)ReferenceEqualityComparer.Instance);
     for (var i = 0; i < nodes.Count; i++)
     {
@@ -281,7 +281,8 @@ static object? BoundGraph(V6BoundNode root, IReadOnlyList<V6SemanticOperation> o
         node.OperandSpan, node.SelectorSpan, node.TerminalNameSpan, node.Placement, node.Ordinal,
         node.Route, node.Request, node.Requested, node.Required, node.Borrowed, node.BorrowFrameId,
         node.WholePathRole, node.NominalType, node.Bind, node.RequiresEscapeValidation, node.DeclaredSignatures,
-        semanticId = operationIds.TryGetValue(node, out var semanticId) ? semanticId : (int?)null,
+        semanticId = operationIds.TryGetValue(node, out var operation) ? operation.Id : (int?)null,
+        selectionCheck = operation?.Selection,
         node.CarrierProof,
         coordinatePrefix = node.Coordinates is V6Coordinates { Prior: { } prefix } &&
             segments.TryGetValue(prefix, out var previous) ? previous : (int?)null,

@@ -74,8 +74,15 @@ internal static class V6PermissionGate
                     {
                         work.Charge(node.Span);
                         if (capture.Permission is { } captureRequest)
-                            results.Add(Check(captureRequest) with
-                            { OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId });
+                        {
+                            var fact = Check(captureRequest);
+                            results.Add(fact with
+                            {
+                                OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId,
+                                RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding |
+                                    (capture.RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default),
+                            });
+                        }
                     }
                 }
                 if (operation.Permission is { } request)
