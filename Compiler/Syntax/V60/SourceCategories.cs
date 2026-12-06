@@ -16,7 +16,8 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
     private void Charge(Cursor cursor, int length = 1) =>
         charge(cursor, 1 + (length - 1) / 32);
 
-    private static readonly (SuffixRole Role, string[] Words)[] Operators =
+    internal const int MaximumRoleSpelling = 6;
+    internal static readonly (SuffixRole Role, string[] Words)[] Operators =
     [
         (SuffixRole.Read, ["ın", "in", "un", "ün", "nın", "nin", "nun", "nün"]),
         (SuffixRole.Transfer, ["a", "e", "ya", "ye"]),
@@ -122,7 +123,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
             // A detached role never gets swallowed by a partial-name candidate.
             if (fragments && Token(current).Kind == TokenKind.Identifier)
             {
-                for (var cut = Math.Max(current.Offset + 1, raw.Length - 6); cut < raw.Length; cut++)
+                for (var cut = Math.Max(current.Offset + 1, raw.Length - MaximumRoleSpelling); cut < raw.Length; cut++)
                 {
                     if (!ValidNameStart(raw, cut))
                         continue;
@@ -181,7 +182,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
         if (Token(start).Kind != TokenKind.Identifier)
             yield break;
         var raw = Raw(start.Token);
-        for (var length = 1; length <= Math.Min(6, raw.Length - start.Offset); length++)
+        for (var length = 1; length <= Math.Min(MaximumRoleSpelling, raw.Length - start.Offset); length++)
         {
             var end = start.Offset + length;
             if (end < raw.Length && (char.IsLowSurrogate(raw[end]) || !prefix))

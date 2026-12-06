@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
 if (args is ["--self-test"])
@@ -13,6 +15,18 @@ if (args is ["--r2-resource"])
     return;
 }
 
+if (args is ["--declaration-probes"])
+{
+    DeclarationChecks.Run();
+    return;
+}
+
+if (args is ["--declaration-metadata-probes"])
+{
+    MetadataChecks.Measure();
+    return;
+}
+
 using var request = JsonDocument.Parse(Console.OpenStandardInput());
 var root = request.RootElement;
 var version = root.GetProperty("version").GetInt32();
@@ -22,6 +36,17 @@ var id = root.GetProperty("id").GetString();
 var stage = root.GetProperty("stage").GetString();
 var input = root.GetProperty("input");
 var sourceId = input.GetProperty("sourceId").GetString()!;
+void InvalidMetadata(string field, string message) => Reply(new
+{
+    version, language = "6.0", id, stage, targetStage = stage, status = "invalid-input",
+    error = new { kind = "invalid-declaration-metadata", field, message },
+});
+if (stage == "declaration" && string.IsNullOrWhiteSpace(sourceId))
+{
+    InvalidMetadata("sourceId", "A nonblank source identifier is required.");
+    return;
+}
+
 var phase = "source";
 try
 {
@@ -39,6 +64,70 @@ try
             .Select(t => new { kind = t.Kind.ToString(), raw = source.GetText(t.Span),
                 canonical = t.CanonicalName, decoded = t.Literal?.DecodedText, span = Span(sourceId, t.Span) });
         Reply(new { version, language = "6.0", id, stage, status = "ok", tokens });
+        return;
+    }
+    if (stage == "declaration")
+    {
+        phase = "parser";
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        V6DeclarationResult result;
+        try
+        {
+            var project = root.TryGetProperty("project", out var metadata)
+                ? metadata.Deserialize<V6DeclarationInput>(options)!
+                : new V6DeclarationInput(sourceId, false, [], []);
+            result = V6DeclarationGate.Analyze(lexed, project);
+        }
+        catch (V6DeclarationMetadataException error)
+        {
+            InvalidMetadata(error.ParamName!, error.Message);
+            return;
+        }
+        catch (JsonException)
+        {
+            InvalidMetadata("project", "Declaration metadata must match the typed project protocol.");
+            return;
+        }
+
+        var diagnostics = result.Diagnostics.Select(d => new
+        {
+            languageVersion = "6.0", stage = "declaration", code = d.Code, severity = "error",
+            message = d.Message, canonicalKey = d.CanonicalKey, @base = d.Base, @operator = d.Operator, path = d.OwnerPath,
+            primarySpan = DeclarationSpan(d.Primary), locator = DeclarationLocator(d.Primary),
+            related = d.Related.Select(r => new
+            {
+                label = r.Label, canonicalKey = r.CanonicalName, span = DeclarationSpan(r.Location),
+                locator = DeclarationLocator(r.Location),
+            }),
+        }).ToArray();
+        var scopes = result.Scopes.Select(scope => new
+        {
+            scope.ModuleId, scope.ScopeId, scope.ParentScopeId, scope.OwnerSymbolId,
+            span = scope.Span is { } scopeSpan ? Span(sourceId, scopeSpan) : null,
+            symbols = scope.Symbols.Select(symbol => new
+            {
+                symbol.SymbolId, symbol.CanonicalName, symbol.RawName, symbol.Path, symbol.Kind,
+                symbol.Visibility, symbol.EntityId, symbol.SignatureId,
+                declarationSpan = DeclarationSpan(symbol.Declaration),
+                declaration = ProjectLocation(symbol.Declaration),
+                insertion = symbol.Insertion is { } insertion ? ProjectLocation(insertion) : null,
+                signatures = symbol.Signatures.Select(signature => new
+                {
+                    signature.Id, span = Span(sourceId, signature.Span),
+                    bodySpan = Span(sourceId, signature.BodySpan),
+                    parameters = signature.Parameters.Select(parameter => new
+                    {
+                        parameter.TypeText, parameter.DeclaredNominalType, span = Span(sourceId, parameter.Span),
+                    }),
+                }),
+            }),
+        });
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            version, language = "6.0", id, stage, targetStage = stage, status = diagnostics.Length == 0 ? "ok" : "diagnostic",
+            diagnostics, scopes, workUnits = result.WorkUnits, workLimit = result.WorkLimit,
+        }, options));
         return;
     }
     if (stage != "parser")
@@ -97,4 +186,15 @@ static object Span(string sourceId, SourceSpan span) => new
     sourceId, start = new[] { span.Start.ByteOffset, span.Start.Line, span.Start.Column },
     end = new[] { span.End.ByteOffset, span.End.Line, span.End.Column }
 };
+static object ProjectLocation(V6DeclarationLocation location) =>
+    new { span = DeclarationSpan(location), locator = DeclarationLocator(location) };
+
+static object? DeclarationSpan(V6DeclarationLocation location) =>
+    location.Span is { } span ? Span(location.SourceId!, span) : null;
+
+static object DeclarationLocator(V6DeclarationLocation location) =>
+    location.SourceId is { } sourceId ? location.ProviderRef is { } providerRef ?
+        new { kind = "source", sourceId, providerRef } : new { kind = "source", sourceId } :
+        new { kind = "package", packageRef = location.PackageRef, stage = "declaration" };
+
 static void Reply(object value) => Console.WriteLine(JsonSerializer.Serialize(value));
