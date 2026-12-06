@@ -11,6 +11,7 @@ internal static class BinderChecks
         CheckSeparateGates();
         CheckGroupedOverloads();
         CheckBareCallBoundaries();
+        CheckSourceSignatureEffects();
         var project = new V6DeclarationInput("probe", false, [], []);
         var input = new V6BindingInput(project, [], []);
         Probe("warmup", "1+2 tut.", input);
@@ -133,6 +134,27 @@ internal static class BinderChecks
         if (data.Root?.Children[^1] is not { Kind:V6BoundKind.Evaluate, Children:[{ Kind:V6BoundKind.Reference }] })
             throw new InvalidOperationException("A bare object must remain ordinary access.");
         Console.WriteLine("PASS bare callable preference and ordinary object access");
+    }
+
+    private static void CheckSourceSignatureEffects()
+    {
+        const string declaration = "oluştur |F|: Tam Sayı { 1. Parametreyi tut. } ";
+        var input = new V6BindingInput(new("source-signature",false,[],[]),[],[]);
+        V6BindingResult Run(string statement) => V6Binder.Bind(
+            SourceText.FromUtf8(Encoding.UTF8.GetBytes(declaration+statement),"source-signature.ns"),input);
+        var accepted = Run("(9)u F.");
+        var call = accepted.Root?.Children[^1].Call;
+        if (call?.Signature.Explicit is not [{Type:V6ValueKind.Int, Mode:V6ArgumentMode.Value, Required:V6Rights.Configure}])
+            throw new InvalidOperationException("Declared signature and Configure effect must bind from source.");
+        var denied = Run("9 >> F.");
+        if (denied.Root is not null || denied.Diagnostics.Single().Stage != "permission" ||
+            denied.Diagnostics.Single().Code != "E_PERMISSION")
+            throw new InvalidOperationException("A source signature must retain the body-derived role.");
+        var bad = Run("('x')i F.");
+        if (bad.Root is not null || bad.Diagnostics.Single().Stage != "binder" ||
+            bad.Diagnostics.Single().Code != "E_TYPE")
+            throw new InvalidOperationException("Source signature static type must precede permission.");
+        Console.WriteLine("PASS source-declared parameter type and inferred Configure effect");
     }
 
     private static V6BindingResult Probe(string label, string text, V6BindingInput input, string? code = null)

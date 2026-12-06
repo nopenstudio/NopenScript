@@ -10,6 +10,7 @@ internal static partial class V6StaticBinder
         private readonly Dictionary<string, V6HostBinding> hostBySymbol = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Scope> ownerBySymbol = new(StringComparer.Ordinal);
         private readonly Dictionary<string, V6DeclaredSymbol> symbolById = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Scope> scopeBySymbol = new(StringComparer.Ordinal);
 
         private void RegisterHosts(IReadOnlyList<V6HostBinding> hosts)
         {
@@ -19,6 +20,7 @@ internal static partial class V6StaticBinder
                 {
                     work.ChargeLength(span, symbol.SymbolId.Length);
                     symbolById.Add(symbol.SymbolId, symbol);
+                    scopeBySymbol.Add(symbol.SymbolId, scope);
                 }
 
             // B1 owner's canonical path and immutable symbol identity are the authoritative route.
@@ -144,7 +146,7 @@ internal static partial class V6StaticBinder
             void Slot(V6ManifestParameter slot)
             {
                 work.Charge(span);
-                if (slot is null || !Enum.IsDefined(slot.Mode) || !Enum.IsDefined(slot.Type) ||
+                if (slot is null || slot.ExactOwnerSymbolId is not null || !Enum.IsDefined(slot.Mode) || !Enum.IsDefined(slot.Type) ||
                     ((int)slot.Required & ~1023) != 0 ||
                     (slot.Required & V6Rights.Destroy) != 0 && (slot.Required & V6Rights.Configure) == 0 ||
                     slot.Type is V6ValueKind.Unknown or V6ValueKind.Null ||
@@ -334,9 +336,8 @@ internal static partial class V6StaticBinder
             if (symbol.Kind != V6DeclarationKind.Callable)
                 throw work.Error("binder", "E_NOT_CALLABLE", "Selected entity is not callable.", callSpan);
             var signatures = hostBySymbol.TryGetValue(route.SymbolId, out var host) ? host.Signatures : [];
-            if (signatures.Count == 0 && convention == V6CallConvention.Ordinary &&
-                symbol.Signatures.Count == 1 && symbol.Signatures[0].Parameters.Count == 0)
-                signatures = [new(symbol.Signatures[0].Id, convention, null, null, [])];
+            if (signatures.Count == 0 && symbol.Signatures.Count != 0)
+                signatures = SourceSignatures(symbol);
             if (signatures.Count == 0)
                 throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Callable has no supported static signature.", callSpan);
 
@@ -495,6 +496,11 @@ internal static partial class V6StaticBinder
             {
                 if (value.Route is not { } route)
                     return false;
+                if (slot.ExactOwnerSymbolId is { } owner)
+                {
+                    work.ChargeLength(value.Span, owner.Length);
+                    return route.SymbolId == owner;
+                }
                 work.ChargeLength(value.Span, route.SymbolId.Length);
                 if (slot.NominalName is not { } nominal)
                     return slot.Type == V6ValueKind.Command && value.Value.Kind == V6ValueKind.Command;

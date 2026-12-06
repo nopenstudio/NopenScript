@@ -56,7 +56,7 @@ public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Eff
 }
 public enum V6ArgumentMode { Value, Ref, Row }
 public sealed record V6ManifestParameter(V6ArgumentMode Mode, V6ValueKind Type, V6Rights Required,
-    string? NominalName = null, string? NominalModule = null);
+    string? NominalName = null, string? NominalModule = null, string? ExactOwnerSymbolId = null);
 public sealed record V6ManifestSignature(string Id, V6CallConvention Convention, V6ManifestParameter? Receiver,
     V6ManifestParameter? Destination, IReadOnlyList<V6ManifestParameter> Explicit, V6ValueKind Result = V6ValueKind.Result);
 public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
