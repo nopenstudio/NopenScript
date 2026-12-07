@@ -479,6 +479,7 @@ internal static partial class V6StaticBinder
                 alternatives = ProjectAxis(alternatives, coordinate);
             }
             // A null leaf is a failed selection, not a successful safe alternative.
+            work.Charge(span, alternatives.Count);
             if (alternatives.Any(static option => option.Value.Kind == V6ValueKind.Null))
             {
                 work.Charge(span, alternatives.Count);
@@ -533,6 +534,33 @@ internal static partial class V6StaticBinder
         {
             var index = coordinate.Value.Constant as long?;
             var span = coordinate.Span;
+            // Common single-witness projection: avoid frontier containers for
+            // a known coordinate on a directly addressable aggregate.
+            // The same rules apply at every axis, including chained selectors.
+            if (index is long singleIndex && inputs.Count == 1)
+            {
+                var direct = inputs[0];
+                while (true)
+                {
+                    work.Charge(span);
+                    if (direct.SelectionAlternatives is { Count: 1 } one)
+                        direct = one[0];
+                    else if (direct.PayloadShape is { } shape)
+                        direct = shape;
+                    else if (direct.Kind == V6BoundKind.Group)
+                        direct = direct.Children[0];
+                    else
+                        break;
+                }
+                var directChildren = direct.ResultContributions ??
+                    (direct.Kind is V6BoundKind.List or V6BoundKind.GroupedResult ? direct.Children : null);
+                if (directChildren is not null)
+                {
+                    if (singleIndex > directChildren.Count)
+                        throw work.Error("binder", "E_INDEX", "Coordinate exceeds the verified list length.", span);
+                    return new[] { directChildren[(int)singleIndex - 1] };
+                }
+            }
             var result = new List<V6BoundNode>();
             var seen = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
             var expanded = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);

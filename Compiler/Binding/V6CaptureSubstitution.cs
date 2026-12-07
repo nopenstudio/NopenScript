@@ -65,7 +65,8 @@ internal static class V6CaptureSubstitution
                 // Alias-dependent facts still need entry substitution; do not
                 // silently treat a symbolic alias as a fresh entity.
                 var local = template.Value.OperationBinding;
-                var actual = local is { Alias: null, Storage.Version: > 0 }
+                var actual = local is { Alias: null, Storage.Version: > 0 } &&
+                    local.Route.SymbolId == route.SymbolId
                     ? local : call.CaptureEnvironment?.Resolve(route.SymbolId);
                 var alias = actual?.Alias;
                 var request = template.Permission;

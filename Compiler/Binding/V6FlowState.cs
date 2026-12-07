@@ -32,6 +32,15 @@ internal static partial class V6StaticBinder
             return new(fallback);
         }
 
+        private V6CaptureValue? OperationFact(V6Route route, SourceSpan span)
+        {
+            work.ChargeLength(span, route.SymbolId.Length);
+            if (!flowState.Slots.TryGetValue(route.SymbolId, out var fact))
+                return null;
+            return fact.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(fact.Storage)
+                ? fact : fact with { Value = new(fact.Value.Kind), Shape = null };
+        }
+
         private V6BoundNode? ReadShape(V6Route route, SourceSpan span)
         {
             work.ChargeLength(span, route.SymbolId.Length);

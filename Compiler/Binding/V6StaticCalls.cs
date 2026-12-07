@@ -211,7 +211,7 @@ internal static partial class V6StaticBinder
             var value = read ? ReadValue(route, V6ValueKind.Unknown, span) :
                 new(symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
-            var binding = flowState.Slots.GetValueOrDefault(route.SymbolId);
+            var binding = OperationFact(route, span);
             var alias = binding?.Alias;
             var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
                 node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
