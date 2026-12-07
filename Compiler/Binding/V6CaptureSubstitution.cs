@@ -61,12 +61,17 @@ internal static class V6CaptureSubstitution
                 var template = operations[summary.CaptureOperations[i]];
                 var route = template.Place!.Route;
                 work.ChargeLength(template.Value.Span, route.SymbolId.Length);
-                var actual = call.CaptureEnvironment?.Resolve(route.SymbolId);
+                // A fresh local binding is independent of the invocation entry.
+                // Alias-dependent facts still need entry substitution; do not
+                // silently treat a symbolic alias as a fresh entity.
+                var local = template.Value.OperationBinding;
+                var actual = local is { Alias: null, Storage.Version: > 0 }
+                    ? local : call.CaptureEnvironment?.Resolve(route.SymbolId);
                 var alias = actual?.Alias;
                 var request = template.Permission;
                 if (request is not null && actual is not null)
                     request = request with { Route = actual.Route, SourceCeilings = alias };
-                else if (actual is not null)
+                else if (actual is not null && !template.Value.IsBindingTarget && template.Value.Bind is null)
                     request = new(actual.Route, V6Rights.Access, V6Rights.Access, template.Value.Span)
                     { SourceCeilings = alias };
                 captures[i] = new(template.Id, actual?.Route ?? route, actual?.Value.Kind ?? V6ValueKind.Unknown,

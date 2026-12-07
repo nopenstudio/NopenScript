@@ -362,13 +362,18 @@ internal static partial class V6StaticBinder
                                     var existing = flowState.Slots.GetValueOrDefault(alias.SymbolId);
                                     var storage = existing?.Storage ?? new(alias.EntityId, 0);
                                     ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch)) });
+                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch, ReadShape(alias, producer.Span))) });
                                 }
-                                else if (value.Constant is not null)
-                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                        new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1), PayloadEpoch: flowState.PayloadEpoch)) });
                                 else
-                                    Transfer(new(bind.Target, null, false));
+                                {
+                                    // Binding identity and type do not depend on scalar folding.
+                                    var rhs = statement.Children[1];
+                                    var shape = value.Kind is V6ValueKind.List or V6ValueKind.Result
+                                        ? rhs : null;
+                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
+                                        new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1),
+                                            PayloadEpoch: flowState.PayloadEpoch, Shape: shape)) });
+                                }
                             }
                         }
                         return Wrap(V6BoundKind.Program,statements);
@@ -444,7 +449,7 @@ internal static partial class V6StaticBinder
                                 children[0].Span, Borrowed: true, ReceiverRebind: true)
                         };
                     }
-                    var target = BindAt(0);
+                    var target = BindAt(0) with { IsBindingTarget = true };
                     var rhs = BindAt(2);
                     var targetRoute = target.Route!;
                     work.ChargeLength(target.Span, targetRoute.SymbolId.Length);

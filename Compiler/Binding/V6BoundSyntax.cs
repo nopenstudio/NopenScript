@@ -51,6 +51,11 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
 {
     public V6CarrierProof CarrierProof => Provenance ?? V6CarrierProof.ForValue(Value, Span, Route);
     internal V6CarrierProof? Provenance { get; init; }
+    // Non-executable witnesses: never add these to Children (the operation graph).
+    internal V6BoundNode? PayloadShape { get; init; }
+    internal IReadOnlyList<V6BoundNode>? SelectionAlternatives { get; init; }
+    internal V6CaptureValue? OperationBinding { get; init; }
+    internal bool IsBindingTarget { get; init; }
     internal int? PersistenceOperand { get; init; }
     internal bool HasFlowEffects { get; init; }
     public V6Route? LocatorRoute { get; init; }
@@ -98,7 +103,7 @@ public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention
 }
 internal readonly record struct V6StorageIdentity(string Entity, int Version);
 internal sealed record V6CaptureValue(V6Route Route, V6BoundValue Value, V6StorageIdentity Storage,
-    V6RouteCeiling? Alias = null, int PayloadEpoch = 0);
+    V6RouteCeiling? Alias = null, int PayloadEpoch = 0, V6BoundNode? Shape = null);
 
 internal sealed record V6CaptureEnvironment(ImmutableDictionary<string, V6CaptureValue> Slots,
     ImmutableHashSet<V6StorageIdentity> Mutated, int PayloadEpoch)
@@ -108,7 +113,7 @@ internal sealed record V6CaptureEnvironment(ImmutableDictionary<string, V6Captur
         if (!Slots.TryGetValue(slot, out var fact))
             return null;
         return fact.PayloadEpoch == PayloadEpoch && !Mutated.Contains(fact.Storage)
-            ? fact : fact with { Value = new(fact.Value.Kind) };
+            ? fact : fact with { Value = new(fact.Value.Kind), Shape = null };
     }
 }
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,

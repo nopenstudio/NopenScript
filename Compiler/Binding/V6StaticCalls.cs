@@ -211,7 +211,8 @@ internal static partial class V6StaticBinder
             var value = read ? ReadValue(route, V6ValueKind.Unknown, span) :
                 new(symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
-            var alias = flowState.Slots.GetValueOrDefault(route.SymbolId)?.Alias;
+            var binding = flowState.Slots.GetValueOrDefault(route.SymbolId);
+            var alias = binding?.Alias;
             var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
                 node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
                     new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: host?.Borrowed == true) : null;
@@ -223,6 +224,8 @@ internal static partial class V6StaticBinder
                 Requested: rights, Borrowed: !read && host?.Borrowed == true, OperandSpan: span, Placement: surface.Placement, TerminalNameSpan: span)
             {
                 AliasCeilings = alias,
+                OperationBinding = binding,
+                PayloadShape = read ? ReadShape(route, span) : null,
                 Provenance = read ? V6CarrierProof.ForSnapshot(value, roleSpan, route, work) :
                     V6CarrierProof.ForReference(roleSpan, route, host?.Borrowed == true, null, exactNonBorrowed: host is not null)
             };

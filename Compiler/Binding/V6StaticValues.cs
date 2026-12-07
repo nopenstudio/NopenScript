@@ -262,7 +262,9 @@ internal static partial class V6StaticBinder
         private static V6BoundNode Group(SourceSpan span, V6BoundNode child) =>
             new(V6BoundKind.Group, span, child.Value, [child], Route: child.Route,
                 Borrowed: child.Borrowed, ListCount: child.ListCount, BorrowFrameId: child.BorrowFrameId)
-            { Provenance = child.CarrierProof, AliasCeilings = child.AliasCeilings, HasFlowEffects = child.HasFlowEffects };
+            { Provenance = child.CarrierProof, AliasCeilings = child.AliasCeilings, HasFlowEffects = child.HasFlowEffects,
+                PayloadShape = child.PayloadShape, SelectionAlternatives = child.SelectionAlternatives,
+                SelectedCarrier = child.SelectedCarrier, OperationBinding = child.OperationBinding };
 
         private V6BoundNode Binary(V6BoundNode left, V6SyntaxCandidate op, V6BoundNode right)
         {
@@ -362,6 +364,7 @@ internal static partial class V6StaticBinder
             return reference with
             {
                 Kind = V6BoundKind.Read, Value = value, Borrowed = false,
+                PayloadShape = ReadShape(route, reference.Span),
                 Provenance = V6CarrierProof.ForSnapshot(value, reference.Span, route, work),
                 Request = new V6PermissionRequest(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:carrier.Borrowed)
                 { SourceCeilings = carrier.AliasCeilings },
@@ -455,61 +458,209 @@ internal static partial class V6StaticBinder
                 return coordinate;
             }
             work.Charge(selector.Span, coordinates.Count);
-            var value = basis.Value;
-            if (basis.Kind == V6BoundKind.List)
-                value = value with { Items = basis.Children.Select(child => child.Value).ToArray() };
-            if (basis.Kind is V6BoundKind.Reference or V6BoundKind.Group && ReferenceCarrier(basis)?.Route is { } route)
+            var span = new SourceSpan(basis.Span.Start, selector.Span.End);
+            IReadOnlyList<V6BoundNode> alternatives = basis.SelectionAlternatives ??
+                new[] { basis.SelectedCarrier ?? basis };
+            var exact = basis.SelectionAlternatives is null || basis.SelectedCarrier is not null;
+            if (basis.Kind is V6BoundKind.Reference or V6BoundKind.Group &&
+                ReferenceCarrier(basis)?.Route is { } route)
             {
-                work.ChargeLength(selector.Span, route.SymbolId.Length);
-                value = ReadValue(route, value.Kind, selector.Span);
-                if (axes.Any(static axis => axis.HasFlowEffects))
+                var value = ReadValue(route, basis.Value.Kind, selector.Span);
+                // A later coordinate may write the underlying entity.
+                var effects = axes.Any(static axis => axis.HasFlowEffects);
+                var shape = effects ? null : ReadShape(route, selector.Span);
+                if (effects)
                     value = new(value.Kind);
+                alternatives = new[] { shape ?? Snapshot(value, basis.Span, route) };
             }
-            var carrier = basis.SelectedCarrier ?? basis;
-            var unknownCarrier = basis.RequiresEscapeValidation;
-            V6CarrierProof? choice = null;
-            if (coordinates is [_, { Value.Constant: null }] &&
-                ChoiceComponents(carrier) is { } alternatives)
-                choice = V6CarrierProof.ForChoice(alternatives, new(basis.Span.Start, selector.Span.End), basis.Route, work);
-            foreach (var coordinate in coordinates.Skip(1))
+            foreach (var coordinate in axes)
             {
-                if (carrier?.ListCount is int count && coordinate.Value.Constant is long known && known > count)
-                    throw work.Error("binder","E_INDEX","Coordinate exceeds the verified list length.",coordinate.Span);
-                carrier = SelectedElement(carrier, coordinate.Value.Constant as long?);
-                unknownCarrier |= carrier is null && (value.Items is null || coordinate.Value.Constant is null);
-                if (value.Kind == V6ValueKind.Null)
-                    throw work.Error("binder", "E_NULL", "The selected value is null.", coordinate.Span);
-                if (value.Items is not { } items || coordinate.Value.Constant is not long index)
-                {
-                    if (value.Kind is not (V6ValueKind.Unknown or V6ValueKind.List or V6ValueKind.Result or V6ValueKind.Reference))
-                        throw work.Error("binder", "E_TYPE", "Selection requires a list or result.", coordinate.Span);
-                    value = carrier?.Value ?? new(V6ValueKind.Unknown);
-                    continue;
-                }
-                if (index > items.Count)
-                    throw work.Error("binder", "E_INDEX", "Coordinate exceeds the verified list length.", coordinate.Span);
-                value = items[(int)index - 1];
+                exact &= coordinate.Value.Constant is long;
+                alternatives = ProjectAxis(alternatives, coordinate);
             }
-            if (value.Kind == V6ValueKind.Null)
-                throw work.Error("binder", "E_NULL", "The selected value is null.", coordinates[^1].Span);
-            return new V6BoundNode(V6BoundKind.Selection, new(basis.Span.Start, selector.Span.End),
-                value, coordinates, Route: ReferenceCarrier(carrier)?.Route ?? basis.Route,
-                Borrowed: carrier?.Borrowed == true || ReferenceEquals(carrier,basis) && basis.Borrowed,
+            // A null leaf is a failed selection, not a successful safe alternative.
+            if (alternatives.Any(static option => option.Value.Kind == V6ValueKind.Null))
+            {
+                work.Charge(span, alternatives.Count);
+                alternatives = alternatives.Where(static option => option.Value.Kind != V6ValueKind.Null).ToArray();
+                if (alternatives.Count == 0)
+                    throw work.Error("binder", "E_NULL", "The selected value is null.", axes[^1].Span);
+                exact = false;
+            }
+            work.Charge(span, alternatives.Count);
+            var carrier = exact && alternatives.Count == 1 ? alternatives[0] : null;
+            var resultValue = alternatives[0].Value;
+            if (alternatives.Count > 1)
+            {
+                // Do not fold a value from a genuinely ambiguous successful selection.
+                var kind = resultValue.Kind;
+                foreach (var option in alternatives)
+                    if (option.Value.Kind != kind)
+                    {
+                        kind = V6ValueKind.Unknown;
+                        break;
+                    }
+                resultValue = new(kind);
+            }
+            var proof = carrier?.CarrierProof ?? V6CarrierProof.ForChoice(alternatives, span, basis.Route, work);
+            return new V6BoundNode(V6BoundKind.Selection, span,
+                resultValue, coordinates, Route: ReferenceCarrier(carrier)?.Route ?? basis.Route,
+                Borrowed: carrier?.Borrowed == true,
                 BorrowFrameId: carrier?.BorrowFrameId ?? basis.BorrowFrameId,
-                SelectedCarrier: carrier, RequiresEscapeValidation: unknownCarrier ||
-                    carrier is null && value.Kind is (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command or V6ValueKind.List or V6ValueKind.Result),
+                SelectedCarrier: carrier, RequiresEscapeValidation: proof.Safety == V6CarrierSafety.Unknown,
                 Coordinates: new V6Coordinates(basis.Coordinates,coordinates),
                 OperandSpan: new(basis.OperandSpan?.Start ?? basis.Span.Start, selector.Span.End),
                 SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
-                TerminalNameSpan: basis.TerminalNameSpan)
+                TerminalNameSpan: basis.TerminalNameSpan,
+                ListCount: carrier?.ListCount ?? resultValue.Items?.Count)
             {
                 HasFlowEffects = coordinates.Any(static input => input.HasFlowEffects),
                 LocatorRoute = basis.LocatorRoute ?? basis.Route,
                 AliasCeilings = carrier?.AliasCeilings ?? basis.AliasCeilings,
-                Provenance = carrier?.CarrierProof ?? choice ?? V6CarrierProof.ForSnapshot(value,
-                    new(basis.Span.Start, selector.Span.End), basis.Route, work)
+                OperationBinding = carrier?.OperationBinding ?? basis.OperationBinding,
+                SelectionAlternatives = alternatives,
+                Provenance = proof
             };
         }
+
+        private V6BoundNode Snapshot(V6BoundValue value, SourceSpan span, V6Route? route = null) =>
+            new V6BoundNode(V6BoundKind.Literal, span, value, [])
+            { Provenance = V6CarrierProof.ForSnapshot(value, span, route, work) };
+
+        // Project the frontier of successful shapes, not the Cartesian product
+        // of coordinate histories. Shared nodes are visited once per axis.
+        private IReadOnlyList<V6BoundNode> ProjectAxis(IReadOnlyList<V6BoundNode> inputs, V6BoundNode coordinate)
+        {
+            var index = coordinate.Value.Constant as long?;
+            var span = coordinate.Span;
+            var result = new List<V6BoundNode>();
+            var seen = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            var expanded = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            V6BoundNode? unknown = null;
+            V6BindFailure? rejected = null;
+            work.Charge(span, inputs.Count);
+            var pending = new Stack<V6BoundNode>();
+            for (var i = inputs.Count - 1; i >= 0; i--)
+                pending.Push(inputs[i]);
+            while (pending.TryPop(out var node))
+            {
+                work.Charge(span);
+                if (!expanded.Add(node))
+                    continue;
+                if (node.SelectionAlternatives is { } choices)
+                {
+                    Push(choices);
+                    continue;
+                }
+                if (node.PayloadShape is { } payload)
+                {
+                    pending.Push(payload);
+                    continue;
+                }
+                if (node.Kind == V6BoundKind.Group)
+                {
+                    pending.Push(node.Children[0]);
+                    continue;
+                }
+                if (node.Value.Kind == V6ValueKind.Null)
+                {
+                    Reject("E_NULL", "The selected value is null.");
+                    continue;
+                }
+                if (node.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.List or V6ValueKind.Result or V6ValueKind.Reference))
+                {
+                    Reject("E_TYPE", "Selection requires a list or result.");
+                    continue;
+                }
+                var count = node.ListCount ?? node.Value.Items?.Count;
+                if (count is int length && (length == 0 || index is long known && known > length))
+                {
+                    Reject("E_INDEX", "Coordinate exceeds the verified list length.");
+                    continue;
+                }
+                if (node.ResultContributions is { } contributions)
+                    AddChildren(contributions);
+                else if (node.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)
+                    AddChildren(node.Children);
+                else if (node.Kind == V6BoundKind.Binary && node.Value.Kind == V6ValueKind.List)
+                {
+                    if (index is long fixedIndex)
+                    {
+                        if (SelectedElement(node, fixedIndex) is { } selected)
+                            Add(selected);
+                        else
+                            AddUnknown();
+                    }
+                    else
+                    {
+                        // Concat segments are a shared rope: visit list segments
+                        // as shapes and non-list segments as singleton elements.
+                        work.Charge(span, node.Children.Count);
+                        for (var i = node.Children.Count - 1; i >= 0; i--)
+                        {
+                            var child = node.Children[i];
+                            if (child.Value.Kind == V6ValueKind.List)
+                                pending.Push(child);
+                            else
+                                Add(child);
+                        }
+                    }
+                }
+                else if (node.Value.Items is { } items)
+                {
+                    if (index is long itemIndex)
+                        Add(Snapshot(items[(int)itemIndex - 1], node.Span, node.Route));
+                    else
+                    {
+                        work.Charge(span, items.Count);
+                        foreach (var item in items)
+                            Add(Snapshot(item, node.Span, node.Route));
+                    }
+                }
+                else
+                    AddUnknown();
+            }
+            if (result.Count == 0)
+                throw rejected ?? work.Error("binder", "E_INDEX", "No successful coordinate.", span);
+            return result.ToArray();
+
+            void Push(IReadOnlyList<V6BoundNode> children)
+            {
+                work.Charge(span, children.Count);
+                for (var i = children.Count - 1; i >= 0; i--)
+                    pending.Push(children[i]);
+            }
+            void Add(V6BoundNode value)
+            {
+                work.Charge(span);
+                if (seen.Add(value))
+                    result.Add(value);
+            }
+            void AddUnknown() => Add(unknown ??= Snapshot(new(V6ValueKind.Unknown), span));
+            void AddChildren(IReadOnlyList<V6BoundNode> children)
+            {
+                if (index is long known)
+                {
+                    if (known <= children.Count)
+                        Add(children[(int)known - 1]);
+                    else
+                        Reject("E_INDEX", "Coordinate exceeds the verified list length.");
+                    return;
+                }
+                work.Charge(span, children.Count);
+                foreach (var child in children)
+                    Add(child);
+                if (children.Count == 0)
+                    Reject("E_INDEX", "Coordinate exceeds the verified list length.");
+            }
+            void Reject(string code, string message)
+            {
+                var failure = work.Error("binder", code, message, span);
+                if (rejected is null || Compare(failure, rejected) < 0)
+                    rejected = failure;
+            }
+        }
+
         private void CheckCoordinate(V6BoundNode coordinate)
         {
             if (coordinate.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown))
@@ -552,11 +703,18 @@ internal static partial class V6StaticBinder
             while (carrier is not null)
             {
                 work.Charge(carrier.Span);
+                if (carrier.PayloadShape is { } payload)
+                {
+                    carrier = payload;
+                    continue;
+                }
                 if (carrier.Kind == V6BoundKind.Group)
                 {
                     carrier = carrier.Children[0];
                     continue;
                 }
+                if (carrier.Value.Items is { } items)
+                    return index <= items.Count ? Snapshot(items[(int)index - 1], carrier.Span, carrier.Route) : null;
                 if (carrier.ResultContributions is { } contributions)
                     return index <= contributions.Count ? contributions[(int)index - 1] : null;
                 if (carrier.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)

@@ -389,8 +389,68 @@ const continuationCases = [
     assert(out.root.some(node=>node.operator==='SLASH'&&node.value.constant===null));
   }],
 ];
+// Isolated R2 experiment controls; existing case sets and oracles are unchanged.
+const thinkingR2Cases = [
+  ['all successful multi-axis selections retain the borrowed leaf',()=>{
+    const inputs=[borrowedCmd,host(['I'],'index',kind('Int'))];
+    for(const axes of ['I,1','1,I','I__1','1__I','1,1']){
+      const text='X: [[F]]_'+axes+'_.';
+      const out=bind(text,inputs);
+      denial(out,'permission','E_PERMISSION',text,'F');
+      assert.deepEqual(out.escapeObligations,[]);
+      assert.equal(out.diagnostics[0].primarySpan.start[0],5);
+      assert.equal(out.diagnostics[0].primarySpan.end[0],6);
+    }
+    const text='[[F]]_I,1_ tut.';
+    denial(bind(text,inputs),'permission','E_PERMISSION',text,'F');
+    const temporary=bind('[[F]]_I,1_.',inputs);
+    assert.equal(temporary.status,'ok',JSON.stringify(temporary.diagnostics));
+    assert.deepEqual(temporary.escapeObligations,[]);
+  }],
+  ['mixed multi-axis leaves retain connected dynamic guard',()=>{
+    const out=bind('X: [[F],[7]]_I,1_.',[borrowedCmd,host(['I'],'index',kind('Int'))]);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const guard=out.escapeObligations.find(g=>out.root.some(n=>n.semanticId===g.sinkId&&n.kind==='Bind'));
+    assert(guard);
+    const selection=out.root.find(n=>n.semanticId===guard.operandId);
+    assert(selection?.selectionCheck);
+    assert.equal(selection.selectionCheck.axisIds.length,2);
+  }],
+  ['stable aggregate bounds through local and alias slots',()=>{
+    for(const [text,fragment] of [
+      ['X: [1,2]. X_3_ tut.','3'],
+      ['X: [1,[2,3]]. X_2,3_ tut.','3'],
+      ['X: [1,2]. (X)_3_ tut.','3'],
+      ['X: [1,2]. Y: X. X: [7,8,9]. Y_3_ tut.','3'],
+    ]) {
+      const out=bind(text);
+      denial(out,'binder','E_INDEX',text,fragment);
+      assert.deepEqual(out.escapeObligations,[]);
+    }
+    for(const text of ['X: [1,2]. X_2_ tut.','X: [1,[2,3]]. (X)_2,1_ tut.',
+      'X: [1,2]. Y: X. X: [7,8,9]. Y_2_ tut.']){
+      const out=bind(text);
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      assert(out.root.some(n=>n.kind==='Selection'&&n.value.kind==='Int'&&n.value.constant===2));
+      assert.deepEqual(out.escapeObligations,[]);
+    }
+  }],
+  ['capture read resolves the binding at its operation',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const model=(r,p)=>({capabilities:[p(r('panel'),1)]});
+    const text='oluştur |F|: Tam Sayı { X: 9. X in tut. } X: Panel. (1)u F.';
+    const out=bind(text,inputs,model);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const invocation=out.invocations.find(i=>i.captures.some(c=>c.route.path[0]==='x'));
+    assert(invocation);
+    assert(out.obligations.some(f=>f.operationId===invocation.operationId&&
+      f.templateOperationId!=null&&f.request.required==='Read'&&f.request.route.path[0]==='x'));
+    const reverse='oluştur |F|: Tam Sayı { X in tut. X: 9. } X: Panel. (1)u F.';
+    denial(bind(reverse,inputs,model),'permission','E_PERMISSION',reverse,'in');
+  }],
+];
 let failed=0;
-for(const [name,test] of process.argv.includes('--continuation') ? continuationCases : process.argv.includes('--core') ? coreCases : cases) {
+for(const [name,test] of process.argv.includes('--thinking-r2') ? thinkingR2Cases : process.argv.includes('--continuation') ? continuationCases : process.argv.includes('--core') ? coreCases : cases) {
   try {test(); console.log(JSON.stringify({name,status:'PASS'}));}
   catch(error) {failed++;console.log(JSON.stringify({name,status:'FAIL',detail:error.message.slice(0,4000)}));}
 }
