@@ -1122,7 +1122,7 @@ internal sealed class V6CaptureFlow
                 if (!V6CarrierProof.IsScalar(expected.Value.Kind) ||
                     shape.Value.Kind != expected.Value.Kind ||
                     !Equals(shape.Value.Constant, expected.Value.Constant) ||
-                    expected.Value.Constant is null && op.Value.Constant is not null)
+                    expected.Value.Constant is null && op.Value.Value.Constant is not null)
                     return false;
             }
         }
