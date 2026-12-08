@@ -853,6 +853,19 @@ internal sealed class V6CaptureFlow
                 return [Opaque(op.Id, new(V6ValueKind.Unknown), span, node.Route, "row-mutation")];
             return formal.Values;
         }
+        // A read wrapper may retain a selection check. Project first so the
+        // selected element's binding is consumed, never its owner's payload.
+        if (op.Selection is { } selection)
+        {
+            var selected = EvaluateSelection(op, selection, state, validate: false);
+            if (node.Kind == V6BoundKind.Read || node.Requested == V6Rights.Read)
+            {
+                work.Charge(span, selected.Length);
+                return selected.Select(value => value.Binding is { } fact ? Read(op.Id, node, fact) : value)
+                    .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
+            }
+            return selected;
+        }
         if (node.Kind is V6BoundKind.Reference or V6BoundKind.Read && node.Route is { } route)
         {
             var bindings = OperationFacts(op, state, route);
@@ -868,8 +881,6 @@ internal sealed class V6CaptureFlow
                     .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
             return child;
         }
-        if (op.Selection is { } selection)
-            return EvaluateSelection(op, selection, state, validate: false);
         if (node.Kind is V6BoundKind.List or V6BoundKind.GroupedResult ||
             node.Kind == V6BoundKind.Binary && node.Value.Kind == V6ValueKind.List)
         {
@@ -1191,7 +1202,7 @@ internal sealed class V6CaptureFlow
                     catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
                     {
                         var at = failure.Diagnostic.Location.Span!.Value.Start.ByteOffset;
-                        var before = rejected?.Diagnostic.Location.Span!.Value.Start.ByteOffset;
+                        var before = rejected is null ? (long?)null : rejected.Diagnostic.Location.Span!.Value.Start.ByteOffset;
                         if (before is null || at < before.Value || at == before.Value &&
                             StringComparer.Ordinal.Compare(failure.Diagnostic.Code, rejected!.Diagnostic.Code) < 0)
                             rejected = failure;
