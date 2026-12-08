@@ -40,6 +40,11 @@ public static class V6Binder
             var summaries = V6CallableAnalysis.Build(operations, declarations, work);
             var transfer = V6CaptureFlow.Build(operations, summaries, declarations, input.Hosts, work);
             V6CaptureSubstitution.RefineEscapes(operations, transfer.Escapes, work);
+            foreach (var pair in transfer.Bindings)
+            {
+                work.Charge(operations[pair.Key].Value.Span, pair.Value.Count);
+                operations[pair.Key] = operations[pair.Key] with { EvaluatedBindings = pair.Value };
+            }
             var captures = transfer.Invocations;
             var obligations = V6PermissionGate.Verify(root.Span, operations, captures, transfer.DirectPermissions,
                 input.Capabilities, input.DenyUnlistedCapabilities, work);

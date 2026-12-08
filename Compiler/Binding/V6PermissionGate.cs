@@ -28,6 +28,7 @@ internal static class V6PermissionGate
         foreach (var item in capabilities)
         {
             work.Charge(rootSpan);
+            work.Reserve(rootSpan, 4);
             if (item is null || item.Route is null || item.Route.ScopeId < 0 ||
                 item.Route.SymbolId is null || item.Route.EntityId is null || item.Route.Path is null)
                 throw new ArgumentException("Incomplete capability route.", nameof(capabilities));
@@ -67,6 +68,7 @@ internal static class V6PermissionGate
         {
             var node = operation.Value;
             work.Charge(node.Span);
+            var hasObservedRequest = false;
             while (directIndex < directPermissions.Count &&
                 directPermissions[directIndex].TemplateOperationId == operation.Id)
             {
@@ -74,6 +76,8 @@ internal static class V6PermissionGate
                 work.Charge(node.Span);
                 if (binding.Permission is not { } directRequest)
                     continue;
+                hasObservedRequest = true;
+                work.Reserve(node.Span, 4);
                 try
                 {
                     var fact = Check(directRequest);
@@ -97,6 +101,7 @@ internal static class V6PermissionGate
                     work.Charge(node.Span);
                     if (capture.Permission is not { } captureRequest)
                         continue;
+                    work.Reserve(node.Span, 4);
                     try
                     {
                         var fact = Check(captureRequest);
@@ -117,6 +122,7 @@ internal static class V6PermissionGate
                 foreach (var persistence in invocation.Persistence)
                 {
                     work.Charge(node.Span);
+                    work.Reserve(node.Span, 3);
                     var template = operations[persistence.TemplateSinkId];
                     // Generic unknown sinks already have their own linked
                     // guard. Only add a contextual guard when that generic
@@ -140,9 +146,10 @@ internal static class V6PermissionGate
                     }
                 }
             }
+            work.Reserve(node.Span, 4);
             try
             {
-                if (operation.Permission is { } request)
+                if (!hasObservedRequest && operation.Permission is { } request)
                     results.Add(Check(request) with { OperationId = operation.Id });
                 else if ((operation.Required & operation.Requested) != operation.Required)
                     throw work.Error("permission", "E_PERMISSION", "Operand does not request the manifest rights.", node.OperatorSpan ?? node.Span);
@@ -173,6 +180,7 @@ internal static class V6PermissionGate
             if (finding.Permission is { } policy)
             {
                 work.Charge(rootSpan, policy.Checked.Count);
+                work.Reserve(rootSpan, policy.Checked.Count);
                 results.AddRange(policy.Checked);
             }
             if (denied is null || finding.Location.Span!.Value.Start.ByteOffset < denied.Location.Span!.Value.Start.ByteOffset)
@@ -183,10 +191,13 @@ internal static class V6PermissionGate
             if (denied.Permission is { } policy)
             {
                 work.Charge(rootSpan,results.Count);
+                work.Reserve(rootSpan, results.Count);
                 denied = denied with { Permission = policy with { Checked = results.ToArray() } };
             }
             throw new V6BindFailure(denied);
         }
+        work.Charge(rootSpan, results.Count + escapes.Count);
+        work.Reserve(rootSpan, results.Count + (long)escapes.Count);
         return new(results.ToArray(),escapes.ToArray());
 
         V6PermissionFact Check(V6PermissionRequest req)
@@ -211,7 +222,7 @@ internal static class V6PermissionGate
                 if (tupleKey is not null)
                     bucket.Tuples.TryGetValue(tupleKey, out exactTuple);
             }
-            var effective = req.Requested;
+            var effective = req.Requested & req.AuthorityMask;
             if (basis is not null)
                 effective &= basis.Path & basis.Entity & basis.Host & basis.Inherited;
             if (exactTuple is not null)
@@ -221,6 +232,7 @@ internal static class V6PermissionGate
             for (var ceiling = req.SourceCeilings; ceiling is not null; ceiling = ceiling.Previous)
             {
                 work.Charge(req.Span);
+                effective &= ceiling.Mask;
                 ChargeRoute(ceiling.Route, req.Span);
                 if (!policies.TryGetValue((ceiling.Route.ScopeId, ceiling.Route.SymbolId), out var inherited) ||
                     !EqualRoute(inherited.Route, ceiling.Route, req.Span))

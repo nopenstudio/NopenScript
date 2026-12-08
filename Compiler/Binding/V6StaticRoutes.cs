@@ -24,8 +24,16 @@ internal static partial class V6StaticBinder
                 if (i + 1 == segments.Length)
                     return (symbol, scope ?? lexical, steps);
                 var route = Route(scope ?? lexical, symbol, span);
+                var binding = OperationFact(route, span);
+                hostBySymbol.TryGetValue(route.SymbolId, out var host);
                 steps.Add(new(V6BoundKind.Reference, span, new(V6ValueKind.Reference), [], Route: route,
-                    Request: new(route, V6Rights.Enter, V6Rights.Enter, span)));
+                    Request: new(route, V6Rights.Enter, V6Rights.Enter, span, Borrowed: host?.Borrowed == true)
+                        { SourceCeilings = binding?.Alias, AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023 }, Borrowed: host?.Borrowed == true)
+                {
+                    AliasCeilings = binding?.Alias, OperationBinding = binding,
+                    AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023,
+                    Provenance = ReferenceProof(route, span, host, binding)
+                });
                 scope = Owner(route, span);
             }
             throw new InvalidOperationException("A canonical name has at least one segment.");
@@ -88,7 +96,8 @@ internal static partial class V6StaticBinder
             var isBorrowedReference = basis.Kind == V6BoundKind.Reference && borrow is not null;
             var request = basis.Request;
             if (node.Category == "reference" && basis.Route is { } route)
-                request ??= new(route, V6Rights.Access, V6Rights.Access, basis.OperandSpan ?? basis.Span);
+                request ??= new(route, V6Rights.Access, V6Rights.Access, basis.OperandSpan ?? basis.Span,
+                    Borrowed: basis.Borrowed) { SourceCeilings = basis.AliasCeilings, AuthorityMask = basis.AuthorityMask };
             if (request is not null && borrow is not null)
                 request = request with { Borrowed = true };
             return basis with

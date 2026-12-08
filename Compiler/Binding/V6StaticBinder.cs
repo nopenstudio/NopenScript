@@ -197,14 +197,23 @@ internal static partial class V6StaticBinder
                     x.Requested != y.Requested || x.Required != y.Required || !routesEqual ||
                     x.Borrowed != y.Borrowed || x.BorrowFrameId != y.BorrowFrameId ||
                     x.Ordinal != y.Ordinal || x.NominalType != y.NominalType || x.ListCount != y.ListCount ||
-                    x.PersistenceOperand != y.PersistenceOperand ||
+                    x.PersistenceOperand != y.PersistenceOperand || x.ScalarOnly != y.ScalarOnly ||
+                    x.AuthorityMask != y.AuthorityMask || x.OwnerAuthorityMask != y.OwnerAuthorityMask ||
+                    x.EvaluatedReferenceInput != y.EvaluatedReferenceInput ||
+                    !CeilingsEqual(x.AliasCeilings, y.AliasCeilings, x.Span) ||
+                    !BindingsEqual(x.OperationBinding, y.OperationBinding, x.Span) ||
                     !RoutesEqual(x.LocatorRoute, y.LocatorRoute, x.Span) ||
+                    !RoutesEqual(x.SelectionOwnerRoute, y.SelectionOwnerRoute, x.Span) ||
                     proof.Safety != otherProof.Safety || proof.Frame != otherProof.Frame ||
                     !RoutesEqual(proof.Route, otherProof.Route, x.Span) ||
                     !RequestsEqual(x.Request, y.Request) ||
                     !Equals(x.Bind?.IsAlias,y.Bind?.IsAlias) ||
                     !RoutesEqual(x.Bind?.Source,y.Bind?.Source,x.Span) ||
-                    !CallsEqual(x.Call, y.Call) || x.Children.Count != y.Children.Count)
+                    !CallsEqual(x.Call, y.Call) || x.Children.Count != y.Children.Count ||
+                    x.SelectionAlternatives?.Count != y.SelectionAlternatives?.Count ||
+                    x.ResultContributions?.Count != y.ResultContributions?.Count ||
+                    (x.PayloadShape is null) != (y.PayloadShape is null) ||
+                    (x.SelectedCarrier is null) != (y.SelectedCarrier is null))
                 {
                     var left = x.OperandSpan ?? x.Span;
                     var right = y.OperandSpan ?? y.Span;
@@ -222,6 +231,25 @@ internal static partial class V6StaticBinder
                 work.Charge(x.Span, x.Children.Count);
                 for (var i = x.Children.Count - 1; i >= 0; i--)
                     pending.Push((x.Children[i], y.Children[i]));
+                PushShape(x.PayloadShape, y.PayloadShape);
+                PushShape(x.SelectedCarrier, y.SelectedCarrier);
+                PushShape(x.OperationBinding?.Shape, y.OperationBinding?.Shape);
+                PushShapes(x.SelectionAlternatives, y.SelectionAlternatives);
+                PushShapes(x.ResultContributions, y.ResultContributions);
+
+                void PushShape(V6BoundNode? left, V6BoundNode? right)
+                {
+                    if (left is not null && right is not null && !ReferenceEquals(left, right))
+                        pending.Push((left, right));
+                }
+                void PushShapes(IReadOnlyList<V6BoundNode>? left, IReadOnlyList<V6BoundNode>? right)
+                {
+                    if (left is null || right is null || left.Count != right.Count)
+                        return;
+                    work.Charge(x.Span, left.Count);
+                    for (var i = left.Count - 1; i >= 0; i--)
+                        PushShape(left[i], right[i]);
+                }
             }
             return earliest;
 
@@ -309,22 +337,40 @@ internal static partial class V6StaticBinder
                 return left is null && right is null;
             if (!RoutesEqual(left.Route,right.Route,left.Span) || left.Requested != right.Requested ||
                 left.Required != right.Required || left.Borrowed != right.Borrowed ||
+                left.AuthorityMask != right.AuthorityMask ||
                 left.ReceiverRebind != right.ReceiverRebind || left.Tuple?.Count != right.Tuple?.Count)
                 return false;
-            var x = left.SourceCeilings;
-            var y = right.SourceCeilings;
-            while (!ReferenceEquals(x,y))
-            {
-                work.Charge(left.Span);
-                if (x is null || y is null || !RoutesEqual(x.Route,y.Route,left.Span))
-                    return false;
-                x = x.Previous;
-                y = y.Previous;
-            }
+            if (!CeilingsEqual(left.SourceCeilings, right.SourceCeilings, left.Span))
+                return false;
             if (left.Tuple is null)
                 return true;
             work.Charge(left.Span, left.Tuple.Count);
             return left.Tuple.SequenceEqual(right.Tuple!);
+        }
+
+        private bool BindingsEqual(V6CaptureValue? left, V6CaptureValue? right, SourceSpan span)
+        {
+            if (ReferenceEquals(left, right))
+                return true;
+            return left is not null && right is not null && left.Storage == right.Storage &&
+                left.PayloadValid == right.PayloadValid && left.AuthorityMask == right.AuthorityMask &&
+                RoutesEqual(left.Route, right.Route, span) &&
+                ValuesEqual(left.Value, right.Value, span) && CeilingsEqual(left.Alias, right.Alias, span) &&
+                (left.Shape is null) == (right.Shape is null);
+        }
+
+        private bool CeilingsEqual(V6RouteCeiling? left, V6RouteCeiling? right, SourceSpan span)
+        {
+            while (!ReferenceEquals(left, right))
+            {
+                work.Charge(span);
+                if (left is null || right is null || left.Entity != right.Entity || left.Mask != right.Mask ||
+                    !RoutesEqual(left.Route, right.Route, span))
+                    return false;
+                left = left.Previous;
+                right = right.Previous;
+            }
+            return true;
         }
 
         private V6BoundNode Production(V6SyntaxCandidate node, V6SyntaxCandidate[] children, Scope scope, Frame? frame, int depth)
@@ -349,43 +395,8 @@ internal static partial class V6StaticBinder
                             var statement = BindChild(children[index]);
                             statements[index] = statement;
                             ApplyEffects(statement, statement.Bind is null);
-                            if (statement.Bind is { } bind)
-                            {
-                                work.ChargeLength(statement.Span,bind.Target.SymbolId.Length);
-                                var value = statement.Children[1].Value;
-                                if (symbolById[bind.Target.SymbolId].EntityId is not null)
-                                    Transfer(new(bind.Target, null, false), mutation: true);
-                                else if (bind.Source is { } alias)
-                                {
-                                    var producer = ReferenceCarrier(statement.Children[1])!;
-                                    var existing = producer.OperationBinding;
-                                    var current = OperationFact(alias, producer.Span);
-                                    var storage = existing?.Storage ?? current?.Storage ?? new(alias.EntityId, 0);
-                                    // The alias denotes the evaluated source, not a later occupant
-                                    // of its lexical slot. An intervening effect invalidates payload.
-                                    var same = existing is null || current?.Storage == existing.Storage;
-                                    var valid = same && (current?.PayloadValid ?? true) && !statement.Children[1].HasFlowEffects;
-                                    var payload = valid ? ReadValue(alias, V6ValueKind.Unknown, producer.Span)
-                                        : new V6BoundValue(V6ValueKind.Unknown);
-                                    var shape = valid ? current?.Shape : null;
-                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage),
-                                            flowState.PayloadEpoch, shape, valid)) });
-                                }
-                                else
-                                {
-                                    // Binding identity and type do not depend on scalar folding.
-                                    var rhs = statement.Children[1];
-                                    var shape = value.Kind is V6ValueKind.List or V6ValueKind.Result
-                                        ? rhs.PayloadShape ?? rhs : null;
-                                    if (value.Kind is V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command)
-                                        Transfer(new(bind.Target, null, false));
-                                    else
-                                        ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                            new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1),
-                                                PayloadEpoch: flowState.PayloadEpoch, Shape: shape)) });
-                                }
-                            }
+                            if (statement.Bind is not null)
+                                ApplyBinding(statement);
                         }
                         return Wrap(V6BoundKind.Program,statements);
                     }
@@ -405,7 +416,8 @@ internal static partial class V6StaticBinder
                     if (program.Children.Any(statement => statement.Kind is V6BoundKind.Conditional or V6BoundKind.Repeat))
                         return body;
                     var contributions = program.Children.Where(statement => statement.Kind == V6BoundKind.Emit)
-                        .Select(statement => statement.Children[statement.PersistenceOperand!.Value]).ToArray();
+                        .Select(statement => V6CarrierProjection.ExportShape(
+                            statement.Children[statement.PersistenceOperand!.Value], work)).ToArray();
                     return body with
                     {
                         ResultContributions = contributions, ListCount = contributions.Length,
@@ -469,7 +481,7 @@ internal static partial class V6StaticBinder
                     var alias = carrier?.Route is not null;
                     if (alias && carrier!.Request is null)
                         rhs = rhs with { Request = new(carrier.Route!, V6Rights.Access, V6Rights.Access,
-                            carrier.OperandSpan ?? carrier.Span, Borrowed:carrier.Borrowed) { SourceCeilings = carrier.AliasCeilings } };
+                            carrier.OperandSpan ?? carrier.Span, Borrowed:carrier.Borrowed) { SourceCeilings = carrier.AliasCeilings, AuthorityMask = carrier.AuthorityMask } };
                     return Wrap(V6BoundKind.Bind, target, rhs) with
                     {
                         OperatorSpan = children[1].Span,
@@ -513,12 +525,25 @@ internal static partial class V6StaticBinder
                 case "product":
                     return FoldChain(children,scope,frame,depth);
                 case "grouping":
+                {
+                    if (children.Length == 1)
+                        return BindAt(0);
+                    // The grammar exposes a flat WITH chain. An explicit
+                    // parenthesized group is one operand, never flattened.
+                    var parts = BindOrdered(children.Where((_, index) => index % 2 == 0), BindChild);
+                    work.Charge(node.Span, parts.Length);
+                    return new V6BoundNode(V6BoundKind.GroupedResult, node.Span,
+                        new(V6ValueKind.List), parts, "WITH", children[1].Span, ListCount: parts.Length)
+                    { Provenance = V6CarrierProof.Aggregate(parts, node.Span, work),
+                        HasFlowEffects = parts.Any(part => part.HasFlowEffects) };
+                }
                 case "equality":
                 {
-                    var result = BindAt(0);
-                    for (var i = 1; i < children.Length; i += 2)
-                        result = Binary(result, children[i], Following(result, () => BindAt(i + 1)));
-                    return result;
+                    if (children.Length == 1)
+                        return BindAt(0);
+                    var left = Consume(BindAt(0));
+                    var right = Following(left, () => Consume(BindAt(2)));
+                    return Binary(left, children[1], right);
                 }
                 case "unary" when children.Length == 2:
                     return Negate(node, children[0], children[1], scope, frame, depth);

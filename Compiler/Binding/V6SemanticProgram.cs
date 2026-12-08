@@ -101,6 +101,13 @@ public sealed record V6SelectionCheck(int OperationId, int BaseId, ArraySegment<
     public V6CheckPoint CheckPoint => V6CheckPoint.BeforeSelection;
 }
 
+// B2 Bind.Source is a static hint. These are the actual B3 alternatives at
+// the persistent operand, indexed by the root and site of evaluation.
+public sealed record V6EvaluatedBind(int RootInvocationOperationId, int InvocationOperationId,
+    int OperandId, V6Route? Source, string? StorageEntityId, int? StorageVersion,
+    V6RouteCeiling? SourceCeilings, V6Rights AuthorityMask, string? BorrowFrame,
+    bool RequiresRuntimeBinding);
+
 public sealed record V6SemanticOperation(int Id, V6BoundNode Value,
     IReadOnlyList<int> Inputs,
     int? PersistentOperandId, V6CarrierProof? Escape, V6ExecutionShape Execution, V6SemanticPlace? Place)
@@ -109,6 +116,7 @@ public sealed record V6SemanticOperation(int Id, V6BoundNode Value,
     public V6Rights Required => Value.Required;
     public V6Rights Requested => Value.Requested;
     public V6SelectionCheck? Selection { get; init; }
+    public IReadOnlyList<V6EvaluatedBind> EvaluatedBindings { get; init; } = [];
     public V6Rights? CarrierExportCeiling => Execution == V6ExecutionShape.Contribution
         ? V6Rights.Access | V6Rights.Read : null;
 }
@@ -142,14 +150,16 @@ internal static class V6SemanticProgram
             {
                 var operand = node.Children[operandIndex];
                 operandId = ids[operand];
-                escape = operand.Provenance ?? (V6CarrierProof.IsScalar(operand.Value.Kind)
-                    ? null : operand.CarrierProof);
+                // A scalar B2 tag is not a promise that a captured/rebound
+                // operand still has that tag at the operation. B3 refines all sinks.
+                escape = operand.CarrierProof;
             }
             work.Charge(node.Span, 2 + node.Children.Count);
+            work.Reserve(node.Span, 6L + node.Children.Count);
             var id = operations.Count;
             ids.Add(node, id);
             var place = node.Route is { } route
-                ? new V6SemanticPlace(route, node.LocatorRoute, node.BorrowFrameId, node.Request?.Tuple, true)
+                ? new V6SemanticPlace(route, node.SelectionOwnerRoute, node.BorrowFrameId, node.Request?.Tuple, true)
                 : null;
             var execution = node.Kind switch
             {
@@ -173,8 +183,13 @@ internal static class V6SemanticProgram
                 var count = coordinates.Axes.Count - 1;
                 work.Charge(node.Span);
                 var baseIndex = inputs.Length - coordinates.Axes.Count;
+                var references = node.SelectionAlternatives;
+                if (references is not null)
+                    work.Charge(node.Span, references.Count);
                 selection = new(id, inputs[baseIndex], new(inputs, baseIndex + 1, count),
-                    node.SelectorSpan ?? node.Span, RevalidateLiveGeneration: node.LocatorRoute is not null);
+                    node.SelectorSpan ?? node.Span, RevalidateLiveGeneration: node.LocatorRoute is not null ||
+                        node.Route is not null || references?.Any(value =>
+                            value.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command or V6ValueKind.Unknown) == true);
             }
             operations.Add(new(id, node, inputs, operandId, escape, execution, place) { Selection = selection });
         }

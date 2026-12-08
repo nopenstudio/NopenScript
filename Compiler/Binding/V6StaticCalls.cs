@@ -217,13 +217,16 @@ internal static partial class V6StaticBinder
                 node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
                     new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: host?.Borrowed == true) : null;
             if (request is not null)
-                request = request with { SourceCeilings = alias };
+                request = request with
+                { SourceCeilings = alias, AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023 };
             return new V6BoundNode(read ? V6BoundKind.Read : V6BoundKind.Reference, node.Span, value, traversed,
                 OperatorSpan: surface.RoleSpan, Route: route,
                 Request: request,
                 Requested: rights, Borrowed: !read && host?.Borrowed == true, OperandSpan: span, Placement: surface.Placement, TerminalNameSpan: span)
             {
                 AliasCeilings = alias,
+                AuthorityMask = read && V6CarrierProof.IsScalar(value.Kind) ? (V6Rights)1023 :
+                    binding?.AuthorityMask ?? (V6Rights)1023,
                 OperationBinding = binding,
                 PayloadShape = read ? binding?.Shape : null,
                 ListCount = read ? binding?.Shape?.ListCount ?? value.Items?.Count : null,
@@ -257,9 +260,8 @@ internal static partial class V6StaticBinder
             var read = role == V6Rights.Read;
             var consumed = read ? Consume(operand) : operand;
             var value = consumed.Value;
-            return operand with
+            return consumed with
             {
-                Kind = role == V6Rights.Read && operand.Kind == V6BoundKind.Reference ? V6BoundKind.Read : operand.Kind,
                 Value = value, OperatorSpan = span, Requested = role, OperandSpan = operand.OperandSpan ?? operand.Span,
                 PayloadShape = consumed.PayloadShape,
                 ListCount = consumed.ListCount,
@@ -268,9 +270,13 @@ internal static partial class V6StaticBinder
                 WholePathRole = operand.WholePathRole ||
                     operand.Children.Count > 0 && operand.Children[0].Request?.Requested == V6Rights.Enter &&
                     span.End.ByteOffset <= operand.Children[0].Span.Start.ByteOffset,
-                Request = (role == V6Rights.Configure ? operand.LocatorRoute ?? operand.Route : operand.Route) is { } route
+                Request = (role == V6Rights.Configure ? operand.SelectionOwnerRoute ?? operand.Route : consumed.Route) is { } route
                     ? new V6PermissionRequest(route, role, role, span, Borrowed: operand.Borrowed)
-                    { SourceCeilings = operand.AliasCeilings } : null,
+                    {
+                        SourceCeilings = consumed.AliasCeilings,
+                        AuthorityMask = role == V6Rights.Configure && operand.Kind == V6BoundKind.Selection
+                            ? operand.OwnerAuthorityMask : operand.AuthorityMask
+                    } : null,
             };
         }
 
@@ -318,7 +324,11 @@ internal static partial class V6StaticBinder
             {
                 receiver = Node(children.First(), scope, frame, depth);
                 var rights = V6Rights.Transfer | V6Rights.Configure;
-                receiver = receiver with { Request = new(receiver.Route!, rights, rights, receiver.Span), Requested = rights };
+                receiver = receiver with
+                {
+                    Request = new(receiver.Route!, rights, rights, receiver.Span, Borrowed: receiver.Borrowed)
+                        { SourceCeilings = receiver.AliasCeilings, AuthorityMask = receiver.AuthorityMask }, Requested = rights
+                };
                 singleOperand = children.Single(c => c.Category == "operand");
             }
             else if (node.Category == "pipeline")
@@ -589,9 +599,9 @@ internal static partial class V6StaticBinder
                     var needed = accepted.Receiver!.Required;
                     receiver = receiver with
                     {
-                        Children = [ownerGate], Requested = needed,
+                        Children = [ownerGate], Requested = needed, EvaluatedReferenceInput = true,
                         Request = new(receiverRoute, needed, needed, receiver.OperatorSpan ?? receiver.Span,
-                            Borrowed: receiver.Borrowed),
+                            Borrowed: receiver.Borrowed) { SourceCeilings = receiver.AliasCeilings, AuthorityMask = receiver.AuthorityMask },
                     };
                 }
                 else
@@ -600,7 +610,12 @@ internal static partial class V6StaticBinder
             if (destination is not null)
                 destination = Require(destination, accepted.Destination!);
             args = args.Select((arg, index) => Require(arg, accepted.Explicit[index])).ToArray();
-            reference = reference with { Request = new(route, V6Rights.Call, V6Rights.Call, callSpan), OperatorSpan = callSpan, Requested = V6Rights.Call };
+            reference = reference with
+            {
+                Request = new(route, V6Rights.Call, V6Rights.Call, callSpan, Borrowed: reference.Borrowed)
+                    { SourceCeilings = reference.AliasCeilings, AuthorityMask = reference.AuthorityMask },
+                OperatorSpan = callSpan, Requested = V6Rights.Call
+            };
             var parts = new List<V6BoundNode>();
             if (receiver is not null)
                 parts.Add(receiver);
@@ -624,8 +639,9 @@ internal static partial class V6StaticBinder
                 work.Charge(span);
                 if (next.Kind == V6BoundKind.GroupedResult)
                 {
-                    pending.Push(next.Children[1]);
-                    pending.Push(next.Children[0]);
+                    work.Charge(span, next.Children.Count);
+                    for (var i = next.Children.Count - 1; i >= 0; i--)
+                        pending.Push(next.Children[i]);
                 }
                 else
                 {
@@ -634,7 +650,7 @@ internal static partial class V6StaticBinder
                     {
                         Requested = group.Requested, OperatorSpan = at,
                         Request = next.Route is { } route ? new(route, group.Requested, group.Requested, at,
-                            Borrowed: next.Borrowed) : null,
+                            Borrowed: next.Borrowed) { SourceCeilings = next.AliasCeilings, AuthorityMask = next.AuthorityMask } : null,
                     });
                 }
             }
@@ -649,8 +665,9 @@ internal static partial class V6StaticBinder
                 if (parameter.Mode == V6ArgumentMode.Row)
                     requested |= V6Rights.Row | (parameter.Required & V6Rights.Destroy);
                 return operand with { Requested = requested, Request = request with
-                    { Route = parameter.Mode == V6ArgumentMode.Row ? operand.LocatorRoute ?? request.Route : request.Route,
+                    { Route = parameter.Mode == V6ArgumentMode.Row ? operand.SelectionOwnerRoute ?? request.Route : request.Route,
                         Requested = requested, Required = parameter.Required | request.Required,
+                        AuthorityMask = parameter.Mode == V6ArgumentMode.Row ? operand.OwnerAuthorityMask : request.AuthorityMask,
                         Tuple = parameter.Mode == V6ArgumentMode.Row ? KnownTuple(operand) : request.Tuple } };
             }
             if (parameter.Mode == V6ArgumentMode.Value && operand.Route is { } route)
@@ -659,7 +676,7 @@ internal static partial class V6StaticBinder
                 var combined = requested | V6Rights.Read;
                 return operand with { Requested = combined, Request = new(route, combined,
                     parameter.Required | V6Rights.Read, at, Borrowed: operand.Borrowed)
-                    { SourceCeilings = operand.AliasCeilings } };
+                    { SourceCeilings = operand.AliasCeilings, AuthorityMask = operand.AuthorityMask } };
             }
             return operand with { Requested = requested, Required = parameter.Required };
         }
@@ -670,39 +687,62 @@ internal static partial class V6StaticBinder
                 return slot is null && value is null;
             work.Charge(value.Span);
             if (slot.Mode == V6ArgumentMode.Row)
-                return value.Kind == V6BoundKind.Selection && (value.LocatorRoute ?? value.Route) is not null &&
+                return value.Kind == V6BoundKind.Selection && value.SelectionOwnerRoute is not null &&
                     (value.Value.Kind == V6ValueKind.Unknown || slot.Type == value.Value.Kind);
             if (slot.Mode == V6ArgumentMode.Ref)
             {
-                if (value.Route is not { } route)
+                if (value.Route is not null)
+                    return FitsReference(slot, value);
+                if (value.SelectionAlternatives is not { } alternatives || alternatives.Count == 0)
                     return false;
-                if (slot.ExactOwnerSymbolId is { } owner)
-                {
-                    work.ChargeLength(value.Span, owner.Length);
-                    return route.SymbolId == owner;
-                }
-                work.ChargeLength(value.Span, route.SymbolId.Length);
-                if (slot.NominalName is not { } nominal)
-                    return slot.Type == V6ValueKind.Command && value.Value.Kind == V6ValueKind.Command;
-                work.ChargeLength(value.Span, nominal.Length);
-                work.ChargeLength(value.Span, slot.NominalModule?.Length ?? 0);
-                if (value.NominalType is { } sourceType)
-                {
-                    work.ChargeLength(value.Span, sourceType.Length);
-                    return slot.NominalModule is null &&
-                        V6SyntaxContext.CanonicalSpelling(sourceType) == V6SyntaxContext.CanonicalSpelling(nominal);
-                }
-                return hostBySymbol.TryGetValue(route.SymbolId, out var host) && host.NominalName == nominal &&
-                    host.NominalModule == slot.NominalModule;
+                work.Charge(value.Span, alternatives.Count);
+                // Every successful alternative supplies its own reference
+                // identity. The common signature must fit without choosing
+                // a more privileged alternative.
+                return alternatives.All(option => ReferenceCarrier(option) is { } reference &&
+                    FitsReference(slot, reference));
             }
             var actual = value.Value.Kind;
             if (actual == V6ValueKind.Reference && value.Route is { } valueRoute)
             {
                 work.ChargeLength(value.Span, valueRoute.SymbolId.Length);
-                if (hostBySymbol.TryGetValue(valueRoute.SymbolId, out var host))
-                    actual = host.Value.Kind;
+                actual = value.OperationBinding?.Value.Kind ??
+                    ReadValue(valueRoute, V6ValueKind.Unknown, value.Span).Kind;
             }
             return actual == slot.Type || actual == V6ValueKind.Unknown;
+        }
+
+        private bool FitsReference(V6ManifestParameter slot, V6BoundNode value)
+        {
+            if (value.Route is not { } route)
+                return false;
+            if (slot.ExactOwnerSymbolId is { } owner)
+            {
+                work.ChargeLength(value.Span, owner.Length);
+                return route.SymbolId == owner;
+            }
+            work.ChargeLength(value.Span, route.SymbolId.Length);
+            if (slot.NominalName is not { } nominal)
+                return slot.Type == V6ValueKind.Command && (value.Value.Kind == V6ValueKind.Command ||
+                    value.OperationBinding?.Value.Kind == V6ValueKind.Command);
+            work.ChargeLength(value.Span, nominal.Length);
+            work.ChargeLength(value.Span, slot.NominalModule?.Length ?? 0);
+            if (value.NominalType is { } sourceType)
+            {
+                work.ChargeLength(value.Span, sourceType.Length);
+                return slot.NominalModule is null &&
+                    V6SyntaxContext.CanonicalSpelling(sourceType) == V6SyntaxContext.CanonicalSpelling(nominal);
+            }
+            if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
+                return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
+            for (var ceiling = value.AliasCeilings; ceiling is not null; ceiling = ceiling.Previous)
+            {
+                work.ChargeLength(value.Span, ceiling.Route.SymbolId.Length);
+                if (hostBySymbol.TryGetValue(ceiling.Route.SymbolId, out host) &&
+                    value.OperationBinding?.Storage.Entity == host.EntityId)
+                    return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
+            }
+            return false;
         }
     }
 }

@@ -22,13 +22,13 @@ internal static partial class V6StaticBinder
             work.ChargeLength(span, route.SymbolId.Length);
             if (flowState.Slots.TryGetValue(route.SymbolId, out var fact))
             {
-                if (fact.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(fact.Storage))
+                if (fact.PayloadValid && fact.PayloadEpoch == flowState.PayloadEpoch)
                     return fact.Value;
-                return new(fact.Value.Kind);
+                return new(V6ValueKind.Unknown);
             }
             if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
                 return (flowState.UnknownEntityEffects && !InReceiverSnapshot(route, span)) ||
-                    flowState.Mutated.Contains(new(route.EntityId, 0)) ? new(host.Value.Kind) : host.Value;
+                    flowState.Mutated.Contains(new(route.EntityId, 0)) ? new(V6ValueKind.Unknown) : host.Value;
             return new(fallback);
         }
 
@@ -36,9 +36,16 @@ internal static partial class V6StaticBinder
         {
             work.ChargeLength(span, route.SymbolId.Length);
             if (!flowState.Slots.TryGetValue(route.SymbolId, out var fact))
-                return null;
-            return fact.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(fact.Storage)
-                ? fact : fact with { Value = new(fact.Value.Kind), Shape = null, PayloadValid = false };
+            {
+                if (!hostBySymbol.TryGetValue(route.SymbolId, out var host))
+                    return null;
+                var valid = (!flowState.UnknownEntityEffects || InReceiverSnapshot(route, span)) &&
+                    !flowState.Mutated.Contains(new(route.EntityId, 0));
+                return new(route, valid ? host.Value : new(V6ValueKind.Unknown), new(route.EntityId, 0),
+                    PayloadEpoch: flowState.PayloadEpoch, PayloadValid: valid);
+            }
+            return fact.PayloadValid && fact.PayloadEpoch == flowState.PayloadEpoch
+                ? fact : fact with { Value = new(V6ValueKind.Unknown), Shape = null, PayloadValid = false };
         }
 
         private V6CarrierProof PayloadProof(V6BoundValue value, V6BoundNode? shape, SourceSpan span, V6Route route)
@@ -82,7 +89,7 @@ internal static partial class V6StaticBinder
         {
             work.ChargeLength(span, route.SymbolId.Length);
             return flowState.Slots.TryGetValue(route.SymbolId, out var fact) &&
-                fact.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(fact.Storage)
+                fact.PayloadValid && fact.PayloadEpoch == flowState.PayloadEpoch
                 ? fact.Shape : null;
         }
 
@@ -114,9 +121,8 @@ internal static partial class V6StaticBinder
         {
             if (!MayWrite(root))
                 return;
-            var pending = new Stack<(V6BoundNode Node, bool Exit)>();
-            pending.Push((includeRoot ? root : root.Children[^1], false));
-            var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            var pending = new Stack<(V6BoundNode Node, bool Exit, bool Weak)>();
+            pending.Push((includeRoot ? root : root.Children[^1], false, false));
             while (pending.TryPop(out var step))
             {
                 var node = step.Node;
@@ -125,18 +131,20 @@ internal static partial class V6StaticBinder
                     continue;
                 if (!step.Exit)
                 {
-                    if (!visited.Add(node))
-                        continue;
                     work.Charge(node.Span, node.Children.Count + 1);
-                    pending.Push((node, true));
+                    pending.Push((node, true, step.Weak));
+                    // Repeated frames and conditional arms cannot publish a strong
+                    // last-write fact at a join. Exact transfers are solved in B3.
+                    var repeat = node.Kind == V6BoundKind.Program &&
+                        node.Children.Any(child => child.Kind is V6BoundKind.Conditional or V6BoundKind.Repeat);
                     for (var i = node.Children.Count - 1; i >= 0; i--)
                         if (MayWrite(node.Children[i]))
-                            pending.Push((node.Children[i], false));
+                            pending.Push((node.Children[i], false, step.Weak || repeat ||
+                                node.Kind == V6BoundKind.Conditional && i > 0));
                     continue;
                 }
-                if (node.Bind is { } bind)
-                    Transfer(new(bind.Target, null, false),
-                        mutation: symbolById[bind.Target.SymbolId].EntityId is not null);
+                if (node.Bind is not null)
+                    ApplyBinding(node, step.Weak, retainPayload: false);
                 if (node.Kind == V6BoundKind.SelfBind)
                     Transfer(new(node.Route, null, false), mutation: true);
                 if (node.Call is { } call)
@@ -155,6 +163,81 @@ internal static partial class V6StaticBinder
                 }
                 // Children have already transferred in evaluation order.
             }
+        }
+
+        // Both an outer statement and an evaluated nested block use this
+        // transfer. Rebinding a slot never mutates its previously named entity.
+        private void ApplyBinding(V6BoundNode statement, bool weak = false, bool retainPayload = true)
+        {
+            var bind = statement.Bind!;
+            var rhs = statement.Children[1];
+            var value = rhs.Value;
+            var target = bind.Target;
+            work.ChargeLength(statement.Span, target.SymbolId.Length);
+            var fixedSlot = symbolById[target.SymbolId].EntityId is not null;
+            if (weak)
+            {
+                Transfer(new(target, null, false), mutation: fixedSlot);
+                return;
+            }
+            var producer = ReferenceCarrier(rhs);
+            if (fixedSlot)
+            {
+                Transfer(new(target, null, false), mutation: true);
+                if (!retainPayload)
+                    return;
+                // The host's initial payload tag is not its nominal contract.
+                // A proven direct replacement is a fresh payload of the same entity.
+                var shape = value.Kind is V6ValueKind.List or V6ValueKind.Result
+                    ? rhs.PayloadShape ?? rhs : null;
+                if (producer is not null)
+                {
+                    var source = producer.OperationBinding;
+                    value = source?.PayloadValid == true ? source.Value : new(V6ValueKind.Unknown);
+                    shape = source?.PayloadValid == true ? source.Shape : null;
+                }
+                ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
+                    new(target, value, new(target.EntityId, 0), PayloadEpoch: flowState.PayloadEpoch,
+                        Shape: shape, PayloadValid: value.Kind != V6ValueKind.Unknown || shape is not null)) });
+                return;
+            }
+            if (bind.Source is { } alias && producer is not null)
+            {
+                var evaluated = producer.OperationBinding;
+                var current = OperationFact(alias, producer.Span);
+                var storage = evaluated?.Storage ?? current?.Storage ?? new(alias.EntityId, 0);
+                var payload = evaluated ?? current;
+                var valid = retainPayload && payload?.PayloadValid == true &&
+                    payload.PayloadEpoch == flowState.PayloadEpoch &&
+                    (!rhs.HasFlowEffects || !flowState.Mutated.Contains(storage));
+                ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
+                    new(target, valid ? payload!.Value : new(V6ValueKind.Unknown), storage,
+                        new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch,
+                        valid ? payload!.Shape : null, valid,
+                        producer.AuthorityMask)) });
+                return;
+            }
+            var detachedShape = value.Kind is V6ValueKind.List or V6ValueKind.Result ||
+                rhs.SelectionAlternatives is not null ? rhs.PayloadShape ?? rhs : null;
+            if (value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
+                value.Kind == V6ValueKind.Unknown && detachedShape is null)
+            {
+                if (rhs.AuthorityMask == (V6Rights)1023)
+                    Transfer(new(target, null, false));
+                else
+                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
+                        new(target, new(V6ValueKind.Unknown), new(target.EntityId, 0),
+                            PayloadEpoch: flowState.PayloadEpoch, PayloadValid: false,
+                            AuthorityMask: rhs.AuthorityMask)) });
+            }
+            else
+                ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
+                    new(target, retainPayload ? value : new(V6ValueKind.Unknown),
+                        new(target.EntityId, checked((int)statement.Span.Start.ByteOffset + 1)),
+                        PayloadEpoch: flowState.PayloadEpoch, Shape: retainPayload ? detachedShape : null,
+                        PayloadValid: retainPayload,
+                        AuthorityMask: value.Kind == V6ValueKind.Unknown && !rhs.ScalarOnly
+                            ? rhs.AuthorityMask : (V6Rights)1023)) });
         }
 
         private static bool MayWrite(V6BoundNode node) => node.HasFlowEffects;
@@ -185,7 +268,12 @@ internal static partial class V6StaticBinder
             {
                 var entity = effect.Alias?.Entity ?? flowState.Slots.GetValueOrDefault(route.SymbolId)?.Storage ??
                     new(route.EntityId, 0);
-                ChangeFlow(flowState with { Mutated = flowState.Mutated.Add(entity) });
+                var slots = flowState.Slots;
+                work.Charge(syntax.Span, slots.Count);
+                foreach (var pair in flowState.Slots)
+                    if (pair.Value.Storage == entity && pair.Value.PayloadValid)
+                        slots = slots.SetItem(pair.Key, pair.Value with { PayloadValid = false, Shape = null });
+                ChangeFlow(flowState with { Slots = slots, Mutated = flowState.Mutated.Add(entity) });
             }
             else
                 ChangeFlow(flowState with { Slots = flowState.Slots.Remove(route.SymbolId) });
@@ -296,6 +384,10 @@ internal static partial class V6StaticBinder
                         pending.Push(child);
                 }
             }
+            work.Charge(span, slots.Count);
+            foreach (var pair in slots)
+                if (mutated.Contains(pair.Value.Storage))
+                    slots = slots.SetItem(pair.Key, pair.Value with { PayloadValid = false, Shape = null });
             ChangeFlow(new(slots, mutated, missingEffects, flowState.PayloadEpoch));
         }
     }

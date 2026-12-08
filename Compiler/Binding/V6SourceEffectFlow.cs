@@ -179,6 +179,14 @@ internal static partial class V6StaticBinder
                     pending.Push(child);
                 if (item.SelectedCarrier is { } selected)
                     pending.Push(selected);
+                if (item.SelectionAlternatives is { } alternatives)
+                {
+                    work.Charge(item.Span, alternatives.Count);
+                    foreach (var alternative in alternatives)
+                        pending.Push(alternative);
+                }
+                if (item.PayloadShape is { } payload)
+                    pending.Push(payload);
             }
         }
 

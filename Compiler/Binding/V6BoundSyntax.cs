@@ -23,21 +23,26 @@ public sealed record V6BoundValue(V6ValueKind Kind, object? Constant = null, IRe
 public sealed record V6Route(int ScopeId, string SymbolId, string EntityId, IReadOnlyList<string> Path);
 public sealed class V6RouteCeiling
 {
-    internal V6RouteCeiling(V6Route route, V6RouteCeiling? previous, V6StorageIdentity? entity = null)
+    internal V6RouteCeiling(V6Route route, V6RouteCeiling? previous, V6StorageIdentity? entity = null,
+        V6Rights mask = (V6Rights)1023)
     {
         Route = route;
         Previous = previous;
         Entity = entity ?? previous?.Entity ?? new(route.EntityId, 0);
+        Mask = mask;
     }
 
     public V6Route Route { get; }
     internal V6StorageIdentity Entity { get; }
+    internal V6Rights Mask { get; }
     internal V6RouteCeiling? Previous { get; }
 }
 public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Rights Required, SourceSpan Span,
     IReadOnlyList<long>? Tuple = null, bool Borrowed = false, bool ReceiverRebind = false)
 {
     public V6RouteCeiling? SourceCeilings { get; init; }
+    // A known restriction is independent of whether a route is known.
+    internal V6Rights AuthorityMask { get; init; } = (V6Rights)1023;
 }
 public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
     IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,
@@ -57,6 +62,14 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     internal bool IsBindingTarget { get; init; }
     internal int? PersistenceOperand { get; init; }
     internal bool HasFlowEffects { get; init; }
+    // An explicit read of a previously evaluated carrier, not a second lookup
+    // of its lexical slot. The child is an executable operand with its own ID.
+    internal bool EvaluatedReferenceInput { get; init; }
+    // Successful arithmetic of uncertain scalar type is never a list value.
+    internal bool ScalarOnly { get; init; }
+    internal V6Rights AuthorityMask { get; init; } = (V6Rights)1023;
+    internal V6Rights OwnerAuthorityMask { get; init; } = (V6Rights)1023;
+    internal V6Route? SelectionOwnerRoute { get; init; }
     public V6Route? LocatorRoute { get; init; }
     internal V6RouteCeiling? AliasCeilings { get; init; }
     public IReadOnlyList<V6BoundNode>? ResultContributions { get; init; }
@@ -100,7 +113,8 @@ public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention
     V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare);
 internal readonly record struct V6StorageIdentity(string Entity, int Version);
 internal sealed record V6CaptureValue(V6Route Route, V6BoundValue Value, V6StorageIdentity Storage,
-    V6RouteCeiling? Alias = null, int PayloadEpoch = 0, V6BoundNode? Shape = null, bool PayloadValid = true);
+    V6RouteCeiling? Alias = null, int PayloadEpoch = 0, V6BoundNode? Shape = null, bool PayloadValid = true,
+    V6Rights AuthorityMask = (V6Rights)1023);
 
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
     IReadOnlyList<V6Capability> Capabilities)

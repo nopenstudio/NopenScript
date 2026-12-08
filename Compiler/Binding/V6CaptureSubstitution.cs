@@ -37,11 +37,7 @@ internal static class V6CaptureSubstitution
         {
             var operation = operations[entry.Key];
             work.Charge(operation.Value.Span);
-            if (operation.Escape is not { } original ||
-                original.Safety == V6CarrierSafety.KnownBorrowed)
-                continue;
-            if (entry.Value.Safety == V6CarrierSafety.KnownBorrowed ||
-                original.Safety == V6CarrierSafety.Unknown && entry.Value.Safety == V6CarrierSafety.KnownSafe)
+            if (operation.Escape is not null)
                 operations[entry.Key] = operation with { Escape = entry.Value };
         }
     }

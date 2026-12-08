@@ -72,7 +72,10 @@ internal static class V6CallableAnalysis
                 {
                     entry.Effects |= V6CallableEffects.Contribution;
                     if (item.OwnFrame)
+                    {
+                        work.Reserve(span, 1);
                         entry.Contributions.Add(operation.Id);
+                    }
                 }
                 if (operation.Permission is { } request)
                 {
@@ -92,6 +95,7 @@ internal static class V6CallableAnalysis
                 if (operation.Place is { } place && bodyScope is int root && !IsInside(place.Route.ScopeId, root, operation))
                 {
                     entry.Effects |= V6CallableEffects.Capture;
+                    work.Reserve(span, 2);
                     entry.Captures.Add(operation.Id);
                 }
                 work.Charge(span, operation.Inputs.Count);
@@ -128,8 +132,12 @@ internal static class V6CallableAnalysis
                 {
                     var captured = plan[id];
                     work.Charge(captured.Value.Span);
-                    if (caller.BodyScope is int owner && !IsInside(captured.Place!.Route.ScopeId, owner, captured))
+                    if (caller.BodyScope is int owner && !IsInside(captured.Place!.Route.ScopeId, owner, captured) &&
+                        !caller.Captures.Contains(id))
+                    {
+                        work.Reserve(captured.Value.Span, 2);
                         changed |= caller.Captures.Add(id);
+                    }
                 }
                 if (changed)
                     queue.Enqueue(caller);
@@ -138,6 +146,10 @@ internal static class V6CallableAnalysis
         {
             var entry = pair.Value;
             var signatures = entry.Declaration.Value.DeclaredSignatures!;
+            var span = entry.Declaration.Value.Span;
+            work.Reserve(span, entry.Captures.Count * 2L + entry.Contributions.Count + 4);
+            if (entry.Captures.Count > 1)
+                work.ChargeProduct(span, entry.Captures.Count, System.Numerics.BitOperations.Log2((uint)entry.Captures.Count) + 1);
             return new V6CallableSummary(pair.Key, signatures[0].Id, entry.Declaration.Id, entry.Effects,
                 signatures, entry.Contributions, entry.Captures.Order().ToArray());
         }).ToArray();

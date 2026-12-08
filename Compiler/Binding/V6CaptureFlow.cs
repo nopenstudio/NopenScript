@@ -14,7 +14,8 @@ internal sealed class V6CaptureFlow
 {
     internal sealed record Result(IReadOnlyList<V6InvocationCaptures> Invocations,
         IReadOnlyDictionary<int, V6CarrierProof> Escapes,
-        IReadOnlyList<V6CaptureBinding> DirectPermissions);
+        IReadOnlyList<V6CaptureBinding> DirectPermissions,
+        IReadOnlyDictionary<int, List<V6EvaluatedBind>> Bindings);
 
     private readonly IReadOnlyList<V6SemanticOperation> plan;
     private readonly V6BindingWork work;
@@ -36,21 +37,26 @@ internal sealed class V6CaptureFlow
     // Alias ceilings are interned, with repeated intersections idempotent.
     private sealed record Ceiling(int Id, V6RouteCeiling Value, Ceiling? Previous);
     private sealed record Fact(int Id, V6Route Route, V6StorageIdentity Storage,
-        Ceiling? Alias, bool Exact, bool Borrowed, Witness Payload, bool Valid, bool HostDirect);
-    private sealed record Witness(int Id, V6BoundNode Shape, Fact? Binding, bool CarriesReference, int Depth = 0);
+        Ceiling? Alias, bool Exact, bool Borrowed, Witness Payload, bool Valid, bool HostDirect,
+        V6Rights AuthorityMask, string? BorrowFrame);
+    private sealed record Witness(int Id, V6BoundNode Shape, Fact? Binding, bool CarriesReference, int Depth = 0,
+        Fact[]? LocatorAuthority = null, long[]? Tuple = null);
     // VALUE payload and REF/ROW authority are distinct. A row's authority
     // names its owner; its snapshot is the selected element, not that owner.
     private sealed record Formal(V6ArgumentMode Mode, Witness[] Values, Fact[] Authority);
-    private readonly record struct FactKey(string Slot, V6StorageIdentity Storage, int Alias,
-        bool Exact, bool Borrowed, int Payload, bool Valid, bool HostDirect);
+    private readonly record struct FactKey(V6Route Route, V6StorageIdentity Storage, int Alias,
+        bool Exact, bool Borrowed, int Payload, bool Valid, bool HostDirect,
+        V6Rights AuthorityMask, string? BorrowFrame);
     private readonly record struct ProjectedKey(int Site, V6BoundValue Value, V6CarrierSafety Safety,
-        SourceSpan Span, string? ProofRoute, string? Locator, string? Frame);
+        SourceSpan Span, V6Route? ProofRoute, V6Route? Locator, string? Frame, bool ScalarOnly, int? ListCount,
+        V6Rights AuthorityMask);
     private readonly Dictionary<FactKey, Fact> facts = [];
-    private readonly Dictionary<(string Slot, int Previous, V6StorageIdentity Storage), Ceiling> ceilings = [];
+    private readonly Dictionary<(V6Route Route, int Previous, V6StorageIdentity Storage, V6Rights Mask), Ceiling> ceilings = [];
     private readonly Dictionary<string, Fact> defaults = new(StringComparer.Ordinal);
     private readonly Dictionary<(int Site, string Key), Witness> witnesses = [];
     private readonly Dictionary<V6BoundNode, Witness> byNode = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ProjectedKey, Witness> projected = [];
+    private readonly Dictionary<(int Site, int Witness), Witness> exported = [];
     private int nextWitness;
 
     private sealed record State(ImmutableDictionary<string, Fact[]> Slots,
@@ -68,7 +74,8 @@ internal sealed class V6CaptureFlow
 
     private enum StepKind { Operation, Branch, FrameExit, Repeat }
     private sealed record Step(int Operation, StepKind Kind, int Alternate = -1, int Frame = -1, int Scope = -1);
-    private sealed record Graph(int Root, int Owner, Step[] Steps, bool[] Retain, V6CallableSummary? Summary, bool Pure);
+    private sealed record Graph(int Root, int Owner, Step[] Steps, bool[] Retain, V6CallableSummary? Summary,
+        bool Pure, HashSet<int> ResultSites);
     private sealed class Context(int root, int site, Graph graph)
     {
         internal int Root { get; } = root;
@@ -83,8 +90,8 @@ internal sealed class V6CaptureFlow
         IReadOnlyList<V6CallableSummary> summaries, V6DeclarationResult declarations,
         IReadOnlyList<V6HostBinding> hostBindings, V6BindingWork work)
     {
-        if (summaries.Count == 0)
-            return new([], new Dictionary<int, V6CarrierProof>(), []);
+        // Root blocks, selections and aliases have the same transfer rules
+        // regardless of whether a source callable happens to be declared.
         return new V6CaptureFlow(plan, summaries, declarations, hostBindings, work).Solve();
     }
 
@@ -99,12 +106,14 @@ internal sealed class V6CaptureFlow
         foreach (var scope in declarations.Scopes)
         {
             work.Charge(scope.Span ?? sourceSpan);
+            work.Reserve(scope.Span ?? sourceSpan, 4);
             parents.Add(scope.ScopeId, scope.ParentScopeId);
             if (scope.Span is { } span)
                 bodyScopes.TryAdd(span, scope.ScopeId);
             foreach (var symbol in scope.Symbols)
             {
                 work.ChargeLength(sourceSpan, symbol.SymbolId.Length);
+                work.Reserve(sourceSpan, 6);
                 routes.Add(symbol.SymbolId, new(scope.ScopeId, symbol.SymbolId,
                     symbol.EntityId ?? symbol.SymbolId, symbol.Path));
                 if (symbol.EntityId is not null)
@@ -121,6 +130,7 @@ internal sealed class V6CaptureFlow
                 hosts.Add(slot, host);
         }
         work.Charge(sourceSpan, plan.Count);
+        work.Reserve(sourceSpan, plan.Count);
         needed = new bool[plan.Count];
         foreach (var op in plan)
         {
@@ -195,6 +205,7 @@ internal sealed class V6CaptureFlow
             var op = plan[task.Id];
             var span = op.Value.Span;
             work.Charge(span);
+            work.Reserve(span, 3);
             if (task.Phase == 1)
             {
                 steps.Add(new(op.Id, StepKind.Operation));
@@ -256,6 +267,7 @@ internal sealed class V6CaptureFlow
                     pending.Push((op.Inputs[i], 0, frameId));
         }
         work.Charge(sourceSpan, steps.Count);
+        work.Reserve(sourceSpan, steps.Count * 3L + 6);
         var pure = summary is not null &&
             (summary.Effects & (V6CallableEffects.Binding | V6CallableEffects.Mutation |
                 V6CallableEffects.Destruction | V6CallableEffects.External)) == 0 &&
@@ -273,11 +285,20 @@ internal sealed class V6CaptureFlow
             var op = plan[step.Operation];
             retain[pc] |= op.Permission is not null || op.Place is not null ||
                 op.Selection is not null || op.PersistentOperandId is not null ||
-                op.Execution == V6ExecutionShape.Invocation;
+                op.Execution == V6ExecutionShape.Invocation || op.Value.Operator == "PLUS" ||
+                op.Value.EvaluatedReferenceInput || op.Value.Required != V6Rights.None;
             if (step.Alternate >= 0 && step.Alternate < retain.Length)
                 retain[step.Alternate] = true;
         }
-        return new(root, owner, steps.ToArray(), retain, summary, pure);
+        var resultSites = new HashSet<int>();
+        if (summary is not null)
+        {
+            work.Charge(sourceSpan, summary.ResultOperations.Count);
+            work.Reserve(sourceSpan, summary.ResultOperations.Count * 3L);
+            foreach (var id in summary.ResultOperations)
+                resultSites.Add(id);
+        }
+        return new(root, owner, steps.ToArray(), retain, summary, pure, resultSites);
     }
 
     private int[] FrameEmits(int program)
@@ -294,6 +315,7 @@ internal sealed class V6CaptureFlow
                 continue;
             if (op.Execution == V6ExecutionShape.Contribution)
             {
+                work.Reserve(op.Value.Span, 1);
                 result.Add(id);
                 continue;
             }
@@ -331,17 +353,55 @@ internal sealed class V6CaptureFlow
     private Fact[] Authority(State state, int id, Witness[] values)
     {
         var node = plan[id].Value;
-        // A ROW request is on its locator even when the selected payload is a
-        // scalar or an opaque Reference. Never use that payload as the owner.
-        if (node.Request?.Required.HasFlag(V6Rights.Row) == true &&
-            (node.LocatorRoute ?? node.Route) is { } locator)
-            return Get(state, locator);
         work.Charge(node.Span, values.Length);
-        var bindings = values.Where(value => value.Binding is not null).Select(value => value.Binding!)
-            .DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
-        if (bindings.Length == 0 && (node.LocatorRoute ?? node.Route) is { } route)
-            return Get(state, route);
-        return bindings;
+        if (node.Request?.Required.HasFlag(V6Rights.Row) == true)
+            return OwnerFacts(values, node.Span);
+        return BindingFacts(values, node.Span, includeOwners: false);
+    }
+
+    private Fact[] OwnerFacts(Witness[] values, SourceSpan span)
+    {
+        var facts = new List<Fact>();
+        foreach (var value in values)
+        {
+            work.Charge(span);
+            if (value.LocatorAuthority is { } owners)
+            {
+                work.Charge(span, owners.Length);
+                work.Reserve(span, owners.Length);
+                facts.AddRange(owners);
+            }
+        }
+        return OrderedFacts(facts, span);
+    }
+
+    private Fact[] BindingFacts(Witness[] values, SourceSpan span, bool includeOwners)
+    {
+        var facts = new List<Fact>();
+        foreach (var value in values)
+        {
+            work.Charge(span);
+            if (value.Binding is { } binding)
+            {
+                work.Reserve(span, 1);
+                facts.Add(binding);
+            }
+            else if (includeOwners && value.LocatorAuthority is { } owners)
+            {
+                work.Charge(span, owners.Length);
+                work.Reserve(span, owners.Length);
+                facts.AddRange(owners);
+            }
+        }
+        return OrderedFacts(facts, span);
+    }
+
+    private Fact[] OrderedFacts(List<Fact> facts, SourceSpan span)
+    {
+        work.Reserve(span, facts.Count * 3L);
+        if (facts.Count > 1)
+            work.ChargeProduct(span, facts.Count, System.Numerics.BitOperations.Log2((uint)facts.Count) + 1);
+        return facts.DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
     }
 
     private ImmutableDictionary<int, Formal> Formals(V6SemanticOperation op, State state)
@@ -352,6 +412,8 @@ internal sealed class V6CaptureFlow
             var values = Values(state, argument.Id);
             var parameter = argument.Parameter;
             work.Charge(op.Value.Span, values.Length + 1);
+            work.Reserve(op.Value.Span, values.Length * 3L + 4);
+            work.ReserveMap(op.Value.Span, formals.Count, 2);
             Fact[] authority = parameter.Mode == V6ArgumentMode.Value ? [] : Authority(state, argument.Id, values);
             if (parameter.Mode == V6ArgumentMode.Value)
                 values = values.Select(value => value.Binding is { } fact ? Read(argument.Id, plan[argument.Id].Value, fact) : value)
@@ -364,21 +426,26 @@ internal sealed class V6CaptureFlow
         return formals;
     }
 
-    private Fact[] OperationFacts(V6SemanticOperation op, State state, V6Route route)
+    private Fact[] OperationFacts(V6SemanticOperation op, State state, V6Route? route)
     {
-        var ordinal = op.Value.Ordinal ?? (route.SymbolId.EndsWith(":receiver", StringComparison.Ordinal) ? 0 : -1);
+        var ordinal = op.Value.Ordinal ??
+            (route?.SymbolId.EndsWith(":receiver", StringComparison.Ordinal) == true ? 0 : -1);
         if (ordinal >= 0 && state.Formals.TryGetValue(ordinal, out var formal) && formal.Authority.Length != 0)
             return formal.Authority;
+        if (op.Value.EvaluatedReferenceInput && op.Inputs.Count == 1)
+            return BindingFacts(Values(state, op.Inputs[0]), op.Value.Span, includeOwners: false);
         if (op.Selection is { } selection)
         {
-            var basis = Values(state, selection.BaseId);
-            work.Charge(op.Value.Span, basis.Length);
-            var evaluated = basis.Where(value => value.Binding?.Route.SymbolId == route.SymbolId)
-                .Select(value => value.Binding!).DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
-            if (evaluated.Length != 0 && basis.All(value => value.Binding?.Route.SymbolId == route.SymbolId))
-                return evaluated;
+            var selected = EvaluateSelection(op, selection, state, validate: false);
+            return op.Permission?.Required.HasFlag(V6Rights.Row) == true
+                ? OwnerFacts(selected, op.Value.Span)
+                : BindingFacts(selected, op.Value.Span, includeOwners: true);
         }
-        return Get(state, route);
+        if (op.Value.Kind == V6BoundKind.Group && op.Inputs.Count == 1)
+            return BindingFacts(Values(state, op.Inputs[0]), op.Value.Span, includeOwners: true);
+        // Only a direct lexical operation may look up a lexical slot. An
+        // evaluated selection or wrapper with no exact binding stays unknown.
+        return route is null ? [] : Get(state, route);
     }
 
     private Context ContextFor(int root, int site, Graph graph)
@@ -386,6 +453,7 @@ internal sealed class V6CaptureFlow
         if (!contexts.TryGetValue((root, site), out var context))
         {
             work.Charge(sourceSpan);
+            work.Reserve(sourceSpan, 16);
             contexts.Add((root, site), context = new(root, site, graph));
         }
         return context;
@@ -394,8 +462,12 @@ internal sealed class V6CaptureFlow
     private void Schedule(Context context, int pc)
     {
         work.Charge(sourceSpan);
-        if (scheduled.Add((context, pc)))
+        if (!scheduled.Contains((context, pc)))
+        {
+            work.Reserve(sourceSpan, 3);
+            scheduled.Add((context, pc));
             queue.Enqueue((context, pc));
+        }
     }
 
     private void Send(Context context, int pc, State state)
@@ -417,6 +489,7 @@ internal sealed class V6CaptureFlow
             if (ReferenceEquals(state, prior))
                 return;
         }
+        work.Reserve(sourceSpan, 3);
         context.Inputs[pc] = state;
         Schedule(context, pc);
     }
@@ -474,7 +547,11 @@ internal sealed class V6CaptureFlow
                     {
                         var callee = ContextFor(context.Root < 0 ? op.Id : context.Root, op.Id, target);
                         work.Charge(op.Value.Span);
-                        callee.Waiters.Add((context, pc));
+                        if (!callee.Waiters.Contains((context, pc)))
+                        {
+                            work.Reserve(op.Value.Span, 3);
+                            callee.Waiters.Add((context, pc));
+                        }
                         var entry = DropScope(state, target.Owner) with
                         {
                             Values = State.Empty.Values, Repeat = State.Empty.Repeat,
@@ -514,7 +591,10 @@ internal sealed class V6CaptureFlow
         {
             work.Charge(sourceSpan);
             if (Inside(routes[pair.Key].ScopeId, owner))
+            {
+                work.ReserveMap(sourceSpan, slots.Count);
                 slots = slots.Remove(pair.Key);
+            }
         }
         return ReferenceEquals(slots, state.Slots) ? state : state with { Slots = slots };
     }
@@ -533,8 +613,13 @@ internal sealed class V6CaptureFlow
         {
             work.Charge(sourceSpan);
             if (Inside(routes[pair.Key].ScopeId, owner))
+            {
+                work.ReserveMap(sourceSpan, slots.Count);
                 slots = slots.SetItem(pair.Key, pair.Value);
+            }
         }
+        work.Charge(sourceSpan, exit.MutatedHosts.Count);
+        work.ReserveMap(sourceSpan, caller.MutatedHosts.Count, exit.MutatedHosts.Count);
         return caller with { Slots = slots, MutatedHosts = caller.MutatedHosts.Union(exit.MutatedHosts),
             UnknownHost = caller.UnknownHost || exit.UnknownHost };
     }
@@ -545,12 +630,16 @@ internal sealed class V6CaptureFlow
             return left;
         var slots = left.Slots;
         work.Charge(sourceSpan, left.Slots.Count + right.Slots.Count);
+        work.Reserve(sourceSpan, left.Slots.Count + (long)right.Slots.Count);
         foreach (var key in left.Slots.Keys.Concat(right.Slots.Keys).Distinct(StringComparer.Ordinal))
         {
             var route = routes[key];
             var merged = Merge(Get(left, route), Get(right, route), static fact => fact.Id);
             if (!left.Slots.TryGetValue(key, out var old) || !Same(old, merged, static fact => fact.Id))
+            {
+                work.ReserveMap(sourceSpan, slots.Count);
                 slots = slots.SetItem(key, merged);
+            }
         }
         var values = left.Values;
         work.Charge(sourceSpan, right.Values.Count);
@@ -559,9 +648,14 @@ internal sealed class V6CaptureFlow
             var old = left.Values.GetValueOrDefault(pair.Key);
             var merged = old is null ? pair.Value : Merge(old, pair.Value, static value => value.Id);
             if (old is null || !Same(old, merged, static value => value.Id))
+            {
+                work.ReserveMap(sourceSpan, values.Count);
                 values = values.SetItem(pair.Key, merged);
+            }
         }
         work.Charge(sourceSpan, right.Repeat.Count + right.MutatedHosts.Count);
+        work.ReserveMap(sourceSpan, left.Repeat.Count, right.Repeat.Count);
+        work.ReserveMap(sourceSpan, left.MutatedHosts.Count, right.MutatedHosts.Count);
         var repeat = left.Repeat.Union(right.Repeat);
         var mutated = left.MutatedHosts.Union(right.MutatedHosts);
         var unknown = left.UnknownHost || right.UnknownHost;
@@ -571,15 +665,20 @@ internal sealed class V6CaptureFlow
         {
             if (!formals.TryGetValue(pair.Key, out var old))
             {
+                work.ReserveMap(sourceSpan, formals.Count);
                 formals = formals.Add(pair.Key, pair.Value);
                 continue;
             }
             var supplied = Merge(old.Values, pair.Value.Values, static value => value.Id);
             var authority = Merge(old.Authority, pair.Value.Authority, static fact => fact.Id);
             if (!ReferenceEquals(supplied, old.Values) || !ReferenceEquals(authority, old.Authority))
+            {
+                work.ReserveMap(sourceSpan, formals.Count);
                 formals = formals.SetItem(pair.Key, old with { Values = supplied, Authority = authority });
+            }
         }
         work.Charge(sourceSpan, right.Mutations.Count);
+        work.ReserveMap(sourceSpan, left.Mutations.Count, right.Mutations.Count);
         var mutations = left.Mutations.Union(right.Mutations);
         var unknownMutation = left.UnknownMutation || right.UnknownMutation;
         var unknownRebind = left.UnknownRebind || right.UnknownRebind;
@@ -601,6 +700,7 @@ internal sealed class V6CaptureFlow
             return left;
         // Inputs are ordered, interned alternatives. Linear merge, no sort
         // or hash table at hot CFG joins.
+        work.Reserve(sourceSpan, 2L * (left.Length + (long)right.Length));
         var result = new T[left.Length + right.Length];
         var l = 0;
         var r = 0;
@@ -624,10 +724,13 @@ internal sealed class V6CaptureFlow
         return result;
     }
 
-    private static bool Same<T>(T[] left, T[] right, Func<T, int> id)
+    private bool Same<T>(T[] left, T[] right, Func<T, int> id)
     {
+        if (ReferenceEquals(left, right))
+            return true;
         if (left.Length != right.Length)
             return false;
+        work.Charge(sourceSpan, left.Length);
         for (var i = 0; i < left.Length; i++)
             if (id(left[i]) != id(right[i]))
                 return false;
@@ -661,28 +764,56 @@ internal sealed class V6CaptureFlow
     }
 
     private Fact InternFact(V6Route route, V6StorageIdentity storage, Ceiling? alias,
-        bool exact, bool borrowed, Witness payload, bool valid, bool hostDirect = false)
+        bool exact, bool borrowed, Witness payload, bool valid, bool hostDirect = false,
+        V6Rights authorityMask = (V6Rights)1023, string? borrowFrame = null)
     {
         work.ChargeLength(sourceSpan, route.SymbolId.Length + storage.Entity.Length);
-        var key = new FactKey(route.SymbolId, storage, alias?.Id ?? -1, exact, borrowed, payload.Id, valid, hostDirect);
+        var key = new FactKey(route, storage, alias?.Id ?? -1, exact, borrowed, payload.Id, valid, hostDirect,
+            authorityMask, borrowFrame);
         if (!facts.TryGetValue(key, out var fact))
-            facts.Add(key, fact = new(facts.Count, route, storage, alias, exact, borrowed, payload, valid, hostDirect));
+        {
+            work.Reserve(sourceSpan, 8);
+            facts.Add(key, fact = new(facts.Count, route, storage, alias, exact, borrowed, payload, valid, hostDirect,
+                authorityMask, borrowFrame));
+        }
         return fact;
     }
 
-    private Ceiling PushCeiling(V6Route route, Fact source)
+    private Ceiling PushCeiling(V6Route route, Fact source, V6Rights mask = (V6Rights)1023)
     {
         for (var existing = source.Alias; existing is not null; existing = existing.Previous)
         {
             work.ChargeLength(sourceSpan, existing.Value.Route.SymbolId.Length);
-            if (existing.Value.Route.SymbolId == route.SymbolId)
+            if (SameRoute(existing.Value.Route, route) && existing.Value.Entity == source.Storage &&
+                (existing.Value.Mask & mask) == existing.Value.Mask)
                 return source.Alias!;
         }
         work.ChargeLength(sourceSpan, route.SymbolId.Length);
-        var key = (route.SymbolId, source.Alias?.Id ?? -1, source.Storage);
+        var key = (route, source.Alias?.Id ?? -1, source.Storage, mask);
         if (!ceilings.TryGetValue(key, out var ceiling))
-            ceilings.Add(key, ceiling = new(ceilings.Count, new(route, source.Alias?.Value, source.Storage), source.Alias));
+        {
+            work.Reserve(sourceSpan, 6);
+            ceilings.Add(key, ceiling = new(ceilings.Count,
+                new(route, source.Alias?.Value, source.Storage, mask), source.Alias));
+        }
         return ceiling;
+    }
+
+    private bool SameRoute(V6Route a, V6Route b)
+    {
+        if (ReferenceEquals(a, b))
+            return true;
+        work.ChargeLength(sourceSpan, a.SymbolId.Length + a.EntityId.Length);
+        if (a.SymbolId != b.SymbolId || a.EntityId != b.EntityId || a.ScopeId != b.ScopeId ||
+            a.Path.Count != b.Path.Count)
+            return false;
+        for (var i = 0; i < a.Path.Count; i++)
+        {
+            work.ChargeLength(sourceSpan, a.Path[i].Length);
+            if (a.Path[i] != b.Path[i])
+                return false;
+        }
+        return true;
     }
 
     private Witness Static(V6BoundNode node)
@@ -690,50 +821,66 @@ internal sealed class V6CaptureFlow
         if (byNode.TryGetValue(node, out var value))
             return value;
         work.Charge(node.Span);
-        value = new(nextWitness++, node, null, !V6CarrierProof.IsScalar(node.Value.Kind));
+        work.Reserve(node.Span, 5);
+        value = new(nextWitness++, node, null, !node.ScalarOnly && !V6CarrierProof.IsScalar(node.Value.Kind));
         byNode.Add(node, value);
         return value;
     }
 
-    private Witness Intern(int site, string key, V6BoundNode node, Fact? binding, bool carriesReference, int depth = 0)
+    private Witness Intern(int site, string key, V6BoundNode node, Fact? binding, bool carriesReference,
+        int depth = 0, Fact[]? owners = null, long[]? tuple = null)
     {
         work.ChargeLength(node.Span, key.Length);
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
-        var value = new Witness(nextWitness++, node, binding, carriesReference, depth);
+        work.Reserve(node.Span, 7L + key.Length / 8 + (owners?.Length ?? 0) + (tuple?.Length ?? 0));
+        var value = new Witness(nextWitness++, node, binding, carriesReference, depth, owners, tuple);
         witnesses.Add((site, key), value);
         byNode.TryAdd(node, value);
         return value;
     }
 
-    private Witness Opaque(int site, V6BoundValue value, SourceSpan span, V6Route? route, string reason)
+    private Witness Opaque(int site, V6BoundValue value, SourceSpan span, V6Route? route, string reason,
+        V6Rights mask = (V6Rights)1023)
     {
         work.ChargeLength(span, reason.Length + (route?.SymbolId.Length ?? 0));
-        var key = reason + ":" + (int)value.Kind + ":" + route?.SymbolId;
+        var key = reason + ":" + (int)value.Kind + ":" + route?.SymbolId + ":" + (int)mask;
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
         return Intern(site, key, new(V6BoundKind.Literal, span, new(value.Kind), [])
         {
-            LocatorRoute = route, Provenance = V6CarrierProof.ForValue(new(value.Kind), span, route)
+            LocatorRoute = route, Provenance = V6CarrierProof.ForValue(new(value.Kind), span, route),
+            AuthorityMask = V6CarrierProof.IsScalar(value.Kind) ? (V6Rights)1023 : mask
         }, null, !V6CarrierProof.IsScalar(value.Kind));
     }
 
     private Witness Reference(int site, V6BoundNode node, Fact fact)
     {
-        var key = "ref:" + fact.Id + ":" + (int)node.Value.Kind + ":" + node.Borrowed;
+        var borrowed = node.Borrowed || fact.Borrowed;
+        var frame = fact.BorrowFrame ?? node.BorrowFrameId;
+        if (borrowed != fact.Borrowed || frame != fact.BorrowFrame)
+            fact = InternFact(fact.Route, fact.Storage, fact.Alias, fact.Exact, borrowed, fact.Payload,
+                fact.Valid, fact.HostDirect, fact.AuthorityMask, frame);
+        var key = FormattableString.Invariant($"ref:{fact.Id}:{(int)node.Value.Kind}:{node.CarrierProof.Witness.Start.ByteOffset}:{node.CarrierProof.Witness.End.ByteOffset}");
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
         var span = node.CarrierProof.Witness;
         var payload = fact.Payload.Shape.CarrierProof;
         var proof = node.Borrowed || fact.Borrowed
-            ? V6CarrierProof.ForReference(span, fact.Route, true, node.BorrowFrameId)
+            ? V6CarrierProof.ForReference(span, fact.Route, true, frame)
             : fact.Valid && payload.Safety == V6CarrierSafety.KnownBorrowed ? payload
             : V6CarrierProof.ForReference(span, fact.Route, false, null,
                 exactNonBorrowed: fact.Exact && (fact.HostDirect ||
                     fact.Valid && payload.Safety == V6CarrierSafety.KnownSafe));
         return Intern(site, key, new(V6BoundKind.Reference, node.Span, new(node.Value.Kind), [],
-            Route: fact.Route, Borrowed: proof.Safety == V6CarrierSafety.KnownBorrowed, BorrowFrameId: node.BorrowFrameId)
-        { LocatorRoute = fact.Route, Provenance = proof, AliasCeilings = fact.Alias?.Value }, fact, true);
+            Route: fact.Route, Borrowed: borrowed, BorrowFrameId: frame)
+        {
+            LocatorRoute = fact.Route, Provenance = proof, AliasCeilings = fact.Alias?.Value,
+            AuthorityMask = fact.AuthorityMask,
+            OperationBinding = new(fact.Route, fact.Valid ? fact.Payload.Shape.Value : new(V6ValueKind.Unknown),
+                fact.Storage, fact.Alias?.Value, Shape: fact.Valid ? fact.Payload.Shape : null, PayloadValid: fact.Valid,
+                AuthorityMask: fact.AuthorityMask)
+        }, fact, true);
     }
 
     private Witness Read(int site, V6BoundNode node, Fact fact)
@@ -742,7 +889,7 @@ internal sealed class V6CaptureFlow
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
         if (!fact.Valid)
-            return Opaque(site, new(V6ValueKind.Unknown), node.Span, fact.Route, key);
+            return Opaque(site, new(V6ValueKind.Unknown), node.Span, fact.Route, key, fact.AuthorityMask);
         var payload = fact.Payload.Shape;
         // A read of a detached scalar is the existing value witness. This
         // avoids growing a chain of read wrappers on a repeat back-edge.
@@ -753,7 +900,8 @@ internal sealed class V6CaptureFlow
             proof = proof with { Witness = node.Span, Route = proof.Route ?? fact.Route };
         return Intern(site, key, new(V6BoundKind.Literal, node.Span, payload.Value, [], ListCount: payload.ListCount)
         {
-            LocatorRoute = fact.Route, PayloadShape = payload, Provenance = proof
+            LocatorRoute = fact.Route, PayloadShape = payload, Provenance = proof,
+            AuthorityMask = payload.AuthorityMask
         }, null, fact.Payload.CarriesReference, fact.Payload.Depth);
     }
 
@@ -763,7 +911,8 @@ internal sealed class V6CaptureFlow
             return options[0];
         if (options.Length == 0)
             return Opaque(site, new(V6ValueKind.Unknown), span, locator, "absent");
-        work.Charge(span, options.Length * 2);
+        work.ChargeProduct(span, options.Length, 2);
+        work.Reserve(span, options.Length * 4L);
         var key = "choice:" + string.Join(",", options.Select(value => value.Id));
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
@@ -780,7 +929,8 @@ internal sealed class V6CaptureFlow
 
     private Witness Aggregate(V6SemanticOperation op, Witness[] children, bool result, bool exactLength)
     {
-        work.Charge(op.Value.Span, children.Length * 2 + 1);
+        work.ChargeProduct(op.Value.Span, children.Length, 2);
+        work.Reserve(op.Value.Span, children.Length * 4L + 2);
         var key = "aggregate:" + result + ":" + exactLength + ":" + string.Join(",", children.Select(value => value.Id));
         if (witnesses.TryGetValue((op.Id, key), out var found))
             return found;
@@ -816,10 +966,18 @@ internal sealed class V6CaptureFlow
         if (node.Value.Constant is string text)
             work.ChargeLength(node.Span, text.Length);
         work.Charge(node.Span);
+        // Only plain snapshots are structurally interned here. Shape
+        // witnesses (including evaluated storage and ceiling chains) cannot
+        // be equated merely because their summary value/proof is equal.
+        if (node.Children.Count != 0 || node.PayloadShape is not null || node.SelectionAlternatives is not null ||
+            node.ResultContributions is not null || node.SelectedCarrier is not null ||
+            node.OperationBinding is not null || node.AliasCeilings is not null)
+            return Static(node);
         var key = new ProjectedKey(site, node.Value, proof.Safety, proof.Witness,
-            proof.Route?.SymbolId, node.LocatorRoute?.SymbolId, proof.Frame);
+            proof.Route, node.LocatorRoute, proof.Frame, node.ScalarOnly, node.ListCount, node.AuthorityMask);
         if (!projected.TryGetValue(key, out var value))
         {
+            work.Reserve(node.Span, 4);
             value = Static(node);
             projected.Add(key, value);
         }
@@ -839,6 +997,16 @@ internal sealed class V6CaptureFlow
         var node = op.Value;
         var span = node.Span;
         work.Charge(span);
+        if (node.EvaluatedReferenceInput && op.Inputs.Count == 1)
+        {
+            var values = Values(state, op.Inputs[0]);
+            if (node.Kind != V6BoundKind.Read && node.Requested != V6Rights.Read)
+                return values;
+            work.Charge(span, values.Length);
+            work.Reserve(span, values.Length * 3L);
+            return values.Select(value => value.Binding is { } fact ? Read(op.Id, node, fact) : value)
+                .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
+        }
         if (node.Kind == V6BoundKind.Parameter && node.Ordinal is int ordinal &&
             state.Formals.TryGetValue(ordinal, out var formal))
         {
@@ -881,8 +1049,9 @@ internal sealed class V6CaptureFlow
                     .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
             return child;
         }
-        if (node.Kind is V6BoundKind.List or V6BoundKind.GroupedResult ||
-            node.Kind == V6BoundKind.Binary && node.Value.Kind == V6ValueKind.List)
+        if (node.Operator == "PLUS" && op.Inputs.Count == 2)
+            return [EvaluateAddition(op, state, validate: false)];
+        if (node.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)
         {
             work.Charge(span, op.Inputs.Count);
             var children = op.Inputs.Select(id => Choice(id, Values(state, id), plan[id].Value.Span,
@@ -907,24 +1076,103 @@ internal sealed class V6CaptureFlow
             return [Aggregate(op, children, true, false)];
         }
         if (op.Execution == V6ExecutionShape.Contribution && op.PersistentOperandId is int operand)
-            return Values(state, operand);
+        {
+            var values = Values(state, operand);
+            work.Charge(span, values.Length);
+            work.Reserve(span, values.Length * 3L);
+            return values.Select(value => Export(op.Id, value)).DistinctBy(value => value.Id)
+                .OrderBy(value => value.Id).ToArray();
+        }
         if (node.Kind == V6BoundKind.Call)
             return [Opaque(op.Id, new(V6ValueKind.Result), span, node.Route, "external-result")];
         // A B2 scalar fold is reusable only while its evaluated input
         // witnesses still match. Invocation transfer never executes source.
-        if (node.Kind is V6BoundKind.Binary or V6BoundKind.Unary && node.Value.Constant is not null)
+        if (node.Kind is V6BoundKind.Binary or V6BoundKind.Unary && !InputsMatch(op, state))
+            return [Scalar(op.Id, node, node.Operator is "EQ" or "NOT" ? V6ValueKind.Int : V6ValueKind.Unknown,
+                "changed-input")];
+        return [Static(node)];
+    }
+
+    private bool InputsMatch(V6SemanticOperation op, State state)
+    {
+        foreach (var input in op.Inputs)
         {
-            foreach (var input in op.Inputs)
+            var expected = plan[input].Value;
+            var actual = Values(state, input);
+            work.Charge(op.Value.Span, actual.Length);
+            foreach (var witness in actual)
             {
-                var expected = plan[input].Value.Value;
-                var actual = Values(state, input);
-                work.Charge(span, actual.Length);
-                if (actual.Any(value => value.Shape.Value.Kind != expected.Kind ||
-                    !Equals(value.Shape.Value.Constant, expected.Constant)))
-                    return [Opaque(op.Id, node.Value, span, node.Route, "changed-input")];
+                var shape = witness.Shape;
+                if (ReferenceEquals(expected, shape))
+                    continue;
+                if (expected.Value.Kind == V6ValueKind.List && op.Value.Operator == "PLUS")
+                {
+                    // A folded singleton calculation depends on the actual
+                    // leaf, not just the nominal list tag.
+                    if (V6CarrierProjection.ListLength(expected, work) != 1 ||
+                        V6CarrierProjection.ListLength(shape, work) != 1)
+                        return false;
+                    var left = V6CarrierProjection.SelectedElement(expected, 1, work)?.Value;
+                    var right = V6CarrierProjection.SelectedElement(shape, 1, work)?.Value;
+                    if (left is null || right is null || left.Kind != right.Kind ||
+                        left.Constant is null || !Equals(left.Constant, right.Constant))
+                        return false;
+                    continue;
+                }
+                if (!V6CarrierProof.IsScalar(expected.Value.Kind) ||
+                    shape.Value.Kind != expected.Value.Kind ||
+                    !Equals(shape.Value.Constant, expected.Value.Constant) ||
+                    expected.Value.Constant is null && op.Value.Constant is not null)
+                    return false;
             }
         }
-        return [Static(node)];
+        return true;
+    }
+
+    private Witness Scalar(int site, V6BoundNode node, V6ValueKind kind, string reason) =>
+        Intern(site, reason + ":" + (int)kind, new(V6BoundKind.Literal, node.Span, new(kind), [])
+        {
+            ScalarOnly = true,
+            Provenance = new(V6CarrierSafety.KnownSafe, node.Span, null, null)
+        }, null, false);
+
+    private Witness EvaluateAddition(V6SemanticOperation op, State state, bool validate)
+    {
+        var node = op.Value;
+        var left = Choice(op.Inputs[0], Values(state, op.Inputs[0]), plan[op.Inputs[0]].Value.Span, null);
+        var right = Choice(op.Inputs[1], Values(state, op.Inputs[1]), plan[op.Inputs[1]].Value.Span, null);
+        var key = "addition:" + left.Id + ":" + right.Id;
+        if (witnesses.TryGetValue((op.Id, key), out var existing))
+            return existing;
+        try
+        {
+            if (V6CarrierProjection.AdditionShape(node, left.Shape, right.Shape, work) is { } relation)
+            {
+                var depth = Math.Max(left.Depth, right.Depth);
+                return Intern(op.Id, key, relation, null, left.CarriesReference || right.CarriesReference, depth);
+            }
+            var kind = V6CarrierProjection.SingletonArithmeticKind(left.Shape, right.Shape, node.Span, work);
+            if (kind is null)
+                throw work.Error("binder", "E_TYPE", "Arithmetic requires compatible operands.", node.OperatorSpan ?? node.Span);
+            if (V6CarrierProof.IsScalar(node.Value.Kind) && InputsMatch(op, state))
+                return Static(node);
+            return Scalar(op.Id, node, kind.Value, key);
+        }
+        catch (V6BindFailure failure) when (!validate && failure.Diagnostic.Code is ("E_TYPE" or "E_EMPTY" or "E_NULL"))
+        {
+            return Opaque(op.Id, new(V6ValueKind.Unknown), node.Span, null, "addition");
+        }
+    }
+
+    private Witness Located(int site, Witness value, Fact[] owners, long[]? tuple = null)
+    {
+        if (owners.Length == 0)
+            return value;
+        work.Charge(value.Shape.Span, owners.Length + (tuple?.Length ?? 0));
+        work.Reserve(value.Shape.Span, owners.Length * 3L + (tuple?.Length ?? 0) * 3L);
+        var key = "selected:" + value.Id + ":" + string.Join(",", owners.Select(owner => owner.Id)) +
+            ":" + (tuple is null ? "dynamic" : string.Join(",", tuple));
+        return Intern(site, key, value.Shape with { }, value.Binding, value.CarriesReference, value.Depth, owners, tuple);
     }
 
     private Witness[] EvaluateSelection(V6SemanticOperation op, V6SelectionCheck selection,
@@ -935,88 +1183,267 @@ internal sealed class V6CaptureFlow
         var basis = Values(state, selection.BaseId);
         work.Charge(span, basis.Length);
         var baseNode = plan[selection.BaseId].Value;
-        var dereference = baseNode.Kind is V6BoundKind.Reference or V6BoundKind.Group &&
-            baseNode.SelectionAlternatives is null;
-        IReadOnlyList<V6BoundNode> frontier = basis.Select(value =>
-            dereference && value.Binding is { Valid: true } fact ? fact.Payload.Shape :
-            dereference && value.Binding is { } invalid ? Read(op.Id, baseNode, invalid).Shape : value.Shape).ToArray();
-        try
+        var result = new List<Witness>();
+        V6BindFailure? rejected = null;
+        foreach (var value in basis)
         {
-            foreach (var axis in selection.AxisIds)
+            work.Charge(span);
+            // Keep successful projection leaves related to their evaluated
+            // owner. A failed base alternative supplies no owner authority.
+            Fact[] owners = value.LocatorAuthority ??
+                (value.Binding is { } owner ? [owner] : []);
+            List<long>? tuple = value.LocatorAuthority is null ? [] :
+                value.Tuple is null ? null : new(value.Tuple);
+            IReadOnlyList<V6BoundNode> frontier = [value.Shape];
+            try
             {
-                var coordinate = plan[axis].Value;
-                var alternatives = Values(state, axis);
-                work.Charge(coordinate.Span, alternatives.Length);
-                var indices = new SortedSet<long>();
-                var dynamic = false;
-                var wrongType = false;
-                var wrongIndex = false;
-                foreach (var alternative in alternatives)
+                foreach (var axis in selection.AxisIds)
                 {
-                    var value = alternative.Shape.Value;
-                    if (value.Kind == V6ValueKind.Unknown || value.Kind == V6ValueKind.Int && value.Constant is null)
-                        dynamic = true;
-                    else if (value.Kind != V6ValueKind.Int)
-                        wrongType = true;
-                    else if (value.Constant is long index && index > 0)
-                        indices.Add(index);
+                    var coordinate = plan[axis].Value;
+                    var alternatives = Values(state, axis);
+                    work.Charge(coordinate.Span, alternatives.Length);
+                    var indices = new SortedSet<long>();
+                    var dynamic = false;
+                    var wrongType = false;
+                    var wrongIndex = false;
+                    foreach (var alternative in alternatives)
+                    {
+                        var current = alternative.Shape.Value;
+                        if (current.Kind == V6ValueKind.Unknown || current.Kind == V6ValueKind.Int && current.Constant is null)
+                            dynamic = true;
+                        else if (current.Kind != V6ValueKind.Int)
+                            wrongType = true;
+                        else if (current.Constant is long index && index > 0)
+                            indices.Add(index);
+                        else
+                            wrongIndex = true;
+                    }
+                    if (dynamic)
+                    {
+                        tuple = null;
+                        frontier = V6CarrierProjection.ProjectAxis(frontier,
+                            coordinate with { Value = new(V6ValueKind.Int) }, work);
+                        continue;
+                    }
+                    if (indices.Count == 0)
+                        throw work.Error("binder", wrongType && !wrongIndex ? "E_TYPE" : "E_INDEX",
+                            "No successful invocation-local coordinate.", coordinate.Span);
+                    if (indices.Count == 1 && tuple is not null)
+                    {
+                        work.Reserve(coordinate.Span, 1);
+                        tuple.Add(indices.Min);
+                    }
                     else
-                        wrongIndex = true;
-                }
-                if (dynamic)
-                {
-                    frontier = V6CarrierProjection.ProjectAxis(frontier,
-                        coordinate with { Value = new(V6ValueKind.Int) }, work);
-                    continue;
-                }
-                if (indices.Count == 0)
-                    throw work.Error("binder", wrongType && !wrongIndex ? "E_TYPE" : "E_INDEX",
-                        "No successful invocation-local coordinate.", coordinate.Span);
-                var next = new List<V6BoundNode>();
-                var seen = new HashSet<int>();
-                V6BindFailure? rejected = null;
-                foreach (var index in indices)
-                {
-                    work.Charge(coordinate.Span);
-                    try
+                        tuple = null;
+                    var next = new List<V6BoundNode>();
+                    var seen = new HashSet<int>();
+                    V6BindFailure? axisRejected = null;
+                    foreach (var index in indices)
                     {
-                        var selected = V6CarrierProjection.ProjectAxis(frontier,
-                            coordinate with { Value = new(V6ValueKind.Int, index) }, work);
-                        work.Charge(coordinate.Span, selected.Count);
-                        foreach (var option in selected)
-                            if (seen.Add(Projected(op.Id, option).Id))
-                                next.Add(option);
+                        work.Charge(coordinate.Span);
+                        try
+                        {
+                            var selected = V6CarrierProjection.ProjectAxis(frontier,
+                                coordinate with { Value = new(V6ValueKind.Int, index) }, work);
+                            work.Charge(coordinate.Span, selected.Count);
+                            work.Reserve(coordinate.Span, selected.Count * 2L);
+                            foreach (var option in selected)
+                                if (seen.Add(Projected(op.Id, option).Id))
+                                    next.Add(option);
+                        }
+                        catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
+                        {
+                            axisRejected = Earlier(axisRejected, failure);
+                        }
                     }
-                    catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
-                    {
-                        if (rejected is null || StringComparer.Ordinal.Compare(failure.Diagnostic.Code, rejected.Diagnostic.Code) < 0)
-                            rejected = failure;
-                    }
+                    if (next.Count == 0)
+                        throw axisRejected ?? work.Error("binder", "E_INDEX", "No successful invocation-local selection.", coordinate.Span);
+                    frontier = next;
                 }
-                if (next.Count == 0)
-                    throw rejected ?? work.Error("binder", "E_INDEX", "No successful invocation-local selection.", coordinate.Span);
-                frontier = next;
-            }
-            work.Charge(span, frontier.Count);
-            var locator = V6CarrierProjection.Locator(baseNode);
-            var leaves = frontier.Where(value => value.Value.Kind != V6ValueKind.Null)
-                .Select(value =>
+                work.Charge(span, frontier.Count);
+                work.Reserve(span, frontier.Count);
+                var count = result.Count;
+                work.Reserve(span, tuple?.Count ?? 0);
+                var knownTuple = tuple?.ToArray();
+                var locator = V6CarrierProjection.Locator(baseNode);
+                foreach (var leaf in frontier)
                 {
-                    var proof = value.CarrierProof;
+                    if (leaf.Value.Kind == V6ValueKind.Null)
+                        continue;
+                    var witness = Projected(op.Id, leaf);
+                    var proof = leaf.CarrierProof;
                     if (proof.Safety == V6CarrierSafety.Unknown && proof.Route is null && locator is not null)
-                        value = value with { LocatorRoute = locator, Provenance = proof with { Route = locator } };
-                    return Projected(op.Id, value);
-                }).DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
-            if (leaves.Length != 0)
-                return leaves;
-            throw work.Error("binder", "E_NULL", "The selected invocation-local value is null.",
-                plan[selection.AxisIds[^1]].Value.Span);
+                    {
+                        var key = "located:" + witness.Id + ":" + locator.SymbolId;
+                        witness = Intern(op.Id, key,
+                            leaf with { LocatorRoute = locator, Provenance = proof with { Route = locator } },
+                            witness.Binding, witness.CarriesReference, witness.Depth, witness.LocatorAuthority, witness.Tuple);
+                    }
+                    result.Add(Located(op.Id, witness, owners, knownTuple));
+                }
+                if (result.Count == count)
+                    throw work.Error("binder", "E_NULL", "The selected invocation-local value is null.",
+                        plan[selection.AxisIds[^1]].Value.Span);
+            }
+            catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
+            {
+                rejected = Earlier(rejected, failure);
+            }
         }
-        catch (V6BindFailure failure) when (!validate && failure.Diagnostic.Code is ("E_INDEX" or "E_TYPE" or "E_NULL"))
+        if (result.Count != 0)
         {
-            // Intermediate lattice states cannot publish a diagnostic.
-            return [Opaque(op.Id, new(V6ValueKind.Unknown), span, V6CarrierProjection.Locator(node), "selection")];
+            work.Reserve(span, result.Count * 3L);
+            if (result.Count > 1)
+                work.ChargeProduct(span, result.Count, System.Numerics.BitOperations.Log2((uint)result.Count) + 1);
+            return result.DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
         }
+        if (validate)
+            throw rejected ?? work.Error("binder", "E_INDEX", "No successful invocation-local selection.", span);
+        // Intermediate lattice states cannot publish a diagnostic.
+        return [Opaque(op.Id, new(V6ValueKind.Unknown), span, V6CarrierProjection.Locator(node), "selection")];
+    }
+
+    private static V6BindFailure Earlier(V6BindFailure? prior, V6BindFailure next)
+    {
+        if (prior is null)
+            return next;
+        var a = prior.Diagnostic.Location.Span!.Value.Start.ByteOffset;
+        var b = next.Diagnostic.Location.Span!.Value.Start.ByteOffset;
+        return b < a || b == a && StringComparer.Ordinal.Compare(next.Diagnostic.Code, prior.Diagnostic.Code) < 0
+            ? next : prior;
+    }
+
+    private Witness Export(int site, Witness value)
+    {
+        if (!value.CarriesReference && value.LocatorAuthority is null)
+            return value;
+        if (exported.TryGetValue((site, value.Id), out var cached))
+            return cached;
+        var rewritten = RewriteCarrier(site, value, export: true, _ => false);
+        work.Reserve(value.Shape.Span, 3);
+        exported.Add((site, value.Id), rewritten);
+        return rewritten;
+    }
+
+    // Transform authority or payload validity without replacing a shape by
+    // its three-state safety summary. Reference identity and the whole
+    // ceiling chain survive a rebind, a mutation and a contribution.
+    private Witness RewriteCarrier(int site, Witness value, bool export, Func<Fact, bool> affected)
+    {
+        if (!value.CarriesReference && value.LocatorAuthority is null)
+            return value;
+        var mapped = V6CarrierProjection.MapShape(value.Shape, work,
+            node =>
+            {
+                var witness = Projected(site, node);
+                return witness.Binding is { Valid: true } fact && fact.Payload.CarriesReference &&
+                    (export || !affected(fact)) ? fact.Payload.Shape : null;
+            },
+            (original, shape, payloadShape) =>
+            {
+                var prior = Projected(site, original);
+                var owners = prior.LocatorAuthority;
+                var tuple = prior.Tuple;
+                if (export)
+                {
+                    owners = null; // an exported value is not a ROW handle
+                    tuple = null;
+                }
+                else if (owners is not null)
+                {
+                    work.Charge(shape.Span, owners.Length);
+                    work.Reserve(shape.Span, owners.Length * 2L);
+                    var updated = owners.Select(owner => affected(owner) ? Invalid(owner) : owner)
+                        .DistinctBy(owner => owner.Id).OrderBy(owner => owner.Id).ToArray();
+                    if (!Same(owners, updated, owner => owner.Id))
+                        owners = updated;
+                }
+
+                if (prior.Binding is { } fact)
+                {
+                    var next = fact;
+                    if (!export && affected(fact))
+                        next = Invalid(fact);
+                    else
+                    {
+                        var payload = payloadShape is not null ? Projected(site, payloadShape) : fact.Payload;
+                        var ceiling = export ? PushCeiling(fact.Route, fact, V6Rights.Access | V6Rights.Read) : fact.Alias;
+                        var mask = export ? fact.AuthorityMask & (V6Rights.Access | V6Rights.Read) : fact.AuthorityMask;
+                        if (!ReferenceEquals(payload, fact.Payload) || !ReferenceEquals(ceiling, fact.Alias) ||
+                            mask != fact.AuthorityMask)
+                            next = InternFact(fact.Route, fact.Storage, ceiling, fact.Exact, fact.Borrowed,
+                                payload, fact.Valid, fact.HostDirect, mask, fact.BorrowFrame);
+                    }
+                    if (ReferenceEquals(next, fact) && ReferenceEquals(owners, prior.LocatorAuthority))
+                        return original;
+                    var reference = Reference(site, original, next);
+                    return (owners is { Length: > 0 } ? Located(site, reference, owners, tuple) : reference).Shape;
+                }
+
+                if (export && !shape.ScalarOnly && !V6CarrierProof.IsScalar(shape.Value.Kind))
+                {
+                    var mask = shape.AuthorityMask & (V6Rights.Access | V6Rights.Read);
+                    if (mask != shape.AuthorityMask)
+                        shape = shape with { AuthorityMask = mask };
+                }
+                if (ReferenceEquals(shape, original) && ReferenceEquals(owners, prior.LocatorAuthority))
+                    return original;
+                if (!ReferenceEquals(shape, original))
+                    shape = RefreshProof(shape);
+                // Key the rebuilt DAG by its actual rewritten edges rather
+                // than summary Value/Kind/Safety, so fixed points can converge.
+                var key = new System.Text.StringBuilder(export ? "export-shape:" : "invalidate-shape:");
+                key.Append(prior.Id).Append(':').Append((int)shape.AuthorityMask);
+                if (shape.Kind is V6BoundKind.List or V6BoundKind.Group or V6BoundKind.GroupedResult ||
+                    shape.Kind == V6BoundKind.Binary && shape.Value.Kind == V6ValueKind.List)
+                    Edges(shape.Children);
+                Edges(shape.SelectionAlternatives);
+                Edges(shape.ResultContributions);
+                Edges(shape.PayloadShape is { } p ? [p] : null);
+                Edges(shape.SelectedCarrier is { } s ? [s] : null);
+                key.Append("|owners:");
+                if (owners is not null)
+                    foreach (var owner in owners)
+                        key.Append(owner.Id).Append(',');
+                return Intern(site, key.ToString(), shape with { }, null, prior.CarriesReference,
+                    prior.Depth, owners, tuple).Shape;
+
+                void Edges(IReadOnlyList<V6BoundNode>? nodes)
+                {
+                    key.Append('|');
+                    if (nodes is null)
+                        return;
+                    work.Charge(shape.Span, nodes.Count);
+                    foreach (var child in nodes)
+                        key.Append(Projected(site, child).Id).Append(',');
+                }
+            });
+        return Projected(site, mapped);
+    }
+
+    private V6BoundNode RefreshProof(V6BoundNode shape)
+    {
+        V6CarrierProof? proof = null;
+        if (shape.SelectionAlternatives is { } alternatives)
+            proof = V6CarrierProof.ForChoice(alternatives, shape.Span, V6CarrierProjection.Locator(shape), work);
+        else if (shape.ResultContributions is { } contributions)
+            proof = V6CarrierProof.Aggregate(contributions, shape.Span, work);
+        else if (shape.PayloadShape is { } payload)
+            proof = payload.CarrierProof;
+        else if (shape.Kind == V6BoundKind.Group)
+            proof = shape.Children[0].CarrierProof;
+        else if (shape.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)
+            proof = V6CarrierProof.Aggregate(shape.Children, shape.Span, work);
+        else if (shape.Kind == V6BoundKind.Binary && shape.Value.Kind == V6ValueKind.List)
+        {
+            var relation = V6CarrierProjection.AdditionShape(shape, shape.Children[0], shape.Children[1], work);
+            var concat = relation?.SelectionAlternatives?.FirstOrDefault(node => node.Value.Kind == V6ValueKind.List) ?? relation;
+            proof = concat?.CarrierProof ?? new(V6CarrierSafety.Unknown, shape.Span, V6CarrierProjection.Locator(shape), null);
+        }
+        return proof is null ? shape : shape with
+        {
+            Provenance = proof.Route is null && shape.LocatorRoute is { } route ? proof with { Route = route } : proof
+        };
     }
 
     private State Complete(V6SemanticOperation op, State state, Witness[]? callResult = null)
@@ -1029,39 +1456,72 @@ internal sealed class V6CaptureFlow
         {
             var rhs = Values(state, operand);
             if (fixedSlots.Contains(bind.Target.SymbolId))
-                state = Invalidate(state, Get(state, bind.Target).Select(fact => fact.Storage).ToHashSet(), false);
+            {
+                var target = Get(state, bind.Target);
+                work.Charge(span, target.Length + rhs.Length);
+                var storage = target.Select(fact => fact.Storage).ToHashSet();
+                state = Invalidate(state, storage, false);
+                // The imported slot retains its identity; a direct Bind
+                // supplies its actual new payload, not the initial host tag.
+                var slots = state.Slots;
+                if (!slots.ContainsKey(bind.Target.SymbolId))
+                {
+                    work.ReserveMap(span, slots.Count);
+                    work.Reserve(span, target.Length);
+                    slots = slots.Add(bind.Target.SymbolId, target.Select(Invalid).ToArray());
+                }
+                work.Charge(span, slots.Count);
+                foreach (var pair in slots)
+                {
+                    work.Charge(span, pair.Value.Length);
+                    if (!pair.Value.Any(fact => storage.Contains(fact.Storage)))
+                        continue;
+                    work.ChargeProduct(span, pair.Value.Length, rhs.Length + 1);
+                    work.Reserve(span, (long)pair.Value.Length * (rhs.Length + 1));
+                    var assigned = new List<Fact>();
+                    foreach (var fact in pair.Value)
+                    {
+                        if (!storage.Contains(fact.Storage))
+                            assigned.Add(fact);
+                        else
+                            foreach (var item in rhs)
+                                assigned.Add(InternFact(fact.Route, fact.Storage, fact.Alias, fact.Exact,
+                                    fact.Borrowed, item, true, fact.HostDirect, fact.AuthorityMask, fact.BorrowFrame));
+                    }
+                    work.ReserveMap(span, slots.Count);
+                    slots = slots.SetItem(pair.Key, OrderedFacts(assigned, span));
+                }
+                state = state with { Slots = slots };
+            }
             else
             {
                 work.Charge(span, rhs.Length);
+                work.Reserve(span, rhs.Length * 4L);
                 var assigned = new List<Fact>();
                 foreach (var item in rhs)
                 {
-                    if (bind.IsAlias && bind.Source is { } origin)
-                    {
-                        var sources = item.Binding is { } direct ? new[] { direct } : Get(state, origin);
-                        work.Charge(span, sources.Length);
-                        foreach (var source in sources)
-                            assigned.Add(InternFact(bind.Target, source.Storage, PushCeiling(origin, source),
-                                source.Exact, source.Borrowed, source.Payload, source.Valid));
-                    }
+                    // The executable witness decides the binding. A static
+                    // lexical source hint cannot replace a missing witness.
+                    if (item.Binding is { } source)
+                        assigned.Add(InternFact(bind.Target, source.Storage, PushCeiling(source.Route, source),
+                            source.Exact, source.Borrowed, source.Payload, source.Valid,
+                            authorityMask: source.AuthorityMask, borrowFrame: source.BorrowFrame));
                     else
                     {
-                        // Read wrappers carry the operation locator, not new
-                        // storage. Canonicalize the underlying immutable shape.
-                        var payload = item.Binding is null && item.Shape.PayloadShape is { } shape
-                            ? Projected(op.Id, shape) : item;
-                        var detached = payload.Shape.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command);
-                        if (!detached && item.Binding is { } actualSource)
-                            assigned.Add(InternFact(bind.Target, actualSource.Storage,
-                                PushCeiling(actualSource.Route, actualSource), actualSource.Exact,
-                                actualSource.Borrowed, actualSource.Payload, actualSource.Valid));
-                        else
-                            assigned.Add(InternFact(bind.Target, new(bind.Target.EntityId, -op.Id - 1), null,
-                                detached, false, payload, detached));
+                        // Read wrappers carry the operation locator, not new storage.
+                        var payload = item.Shape.PayloadShape is { } shape ? Projected(op.Id, shape) : item;
+                        var detached = payload.Shape.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command) ||
+                            payload.Shape.ScalarOnly || payload.Shape.SelectionAlternatives is not null;
+                        assigned.Add(InternFact(bind.Target, new(bind.Target.EntityId, -op.Id - 1), null,
+                            detached, false, payload, detached,
+                            authorityMask: payload.Shape.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
+                                payload.Shape.Value.Kind == V6ValueKind.Unknown && !payload.Shape.ScalarOnly
+                                ? payload.Shape.AuthorityMask : (V6Rights)1023));
                     }
                 }
+                work.ReserveMap(span, state.Slots.Count);
                 state = state with { Slots = state.Slots.SetItem(bind.Target.SymbolId,
-                    assigned.DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray()) };
+                    OrderedFacts(assigned, span)) };
             }
         }
         else if (node.Kind == V6BoundKind.SelfBind)
@@ -1097,12 +1557,14 @@ internal sealed class V6CaptureFlow
 
         var values = state.Values;
         work.Charge(span, op.Inputs.Count);
+        work.ReserveMap(span, values.Count, op.Inputs.Count + 1);
         foreach (var child in op.Inputs)
             if (op.Execution != V6ExecutionShape.Sequence || plan[child].Execution != V6ExecutionShape.Contribution)
                 values = values.Remove(child);
         if (op.Execution == V6ExecutionShape.Frame && bodyEmits.TryGetValue(op.Id, out var emits))
         {
             work.Charge(span, emits.Length);
+            work.ReserveMap(span, values.Count, emits.Length);
             foreach (var emit in emits)
                 values = values.Remove(emit);
         }
@@ -1115,15 +1577,17 @@ internal sealed class V6CaptureFlow
     {
         if (!fact.Valid)
             return fact;
-        var payload = Opaque(-1, new(V6ValueKind.Unknown), sourceSpan, fact.Route, "invalidated");
+        var payload = Opaque(-1, new(V6ValueKind.Unknown), sourceSpan, fact.Route, "invalidated", fact.AuthorityMask);
         return InternFact(fact.Route, fact.Storage, fact.Alias, fact.Exact, fact.Borrowed,
-            payload, false, fact.HostDirect);
+            payload, false, fact.HostDirect, fact.AuthorityMask, fact.BorrowFrame);
     }
 
     private State Invalidate(State state, HashSet<V6StorageIdentity>? storage, bool mayRebind)
     {
         var slots = state.Slots;
         var mutated = state.MutatedHosts;
+        var updatedValues = new Dictionary<int, Witness>();
+        var updatedFacts = new Dictionary<int, Fact>();
         if (storage is not null)
             foreach (var entity in storage)
             {
@@ -1134,51 +1598,84 @@ internal sealed class V6CaptureFlow
         foreach (var pair in state.Slots)
         {
             work.Charge(sourceSpan, pair.Value.Length + 1);
-            var updated = pair.Value.Select(fact => storage is null || storage.Contains(fact.Storage) ||
-                fact.Payload.CarriesReference ? Invalid(fact) : fact).DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
+            work.Reserve(sourceSpan, pair.Value.Length * 3L);
+            var updated = pair.Value.Select(UpdateFact).DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
             if (mayRebind && !fixedSlots.Contains(pair.Key))
                 updated = Merge(updated, new[] { Default(routes[pair.Key]) }, static fact => fact.Id);
             if (!Same(pair.Value, updated, static fact => fact.Id))
+            {
+                work.ReserveMap(sourceSpan, slots.Count);
                 slots = slots.SetItem(pair.Key, updated);
+            }
         }
         var values = state.Values;
         foreach (var pair in state.Values)
         {
             work.Charge(sourceSpan, pair.Value.Length + 1);
-            var updated = pair.Value.Select(value =>
-            {
-                if (value.Binding is { } binding && (storage is null || storage.Contains(binding.Storage) ||
-                    binding.Payload.CarriesReference))
-                    return Reference(pair.Key, value.Shape, Invalid(binding));
-                if (value.Binding is null && value.CarriesReference &&
-                    value.Shape.CarrierProof.Safety != V6CarrierSafety.KnownBorrowed)
-                    return Opaque(pair.Key, value.Shape.Value, value.Shape.Span,
-                        V6CarrierProjection.Locator(value.Shape), "effect");
-                return value;
-            }).DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
+            work.Reserve(sourceSpan, pair.Value.Length * 3L);
+            var updated = pair.Value.Select(UpdateValue).DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
             if (!Same(pair.Value, updated, static value => value.Id))
+            {
+                work.ReserveMap(sourceSpan, values.Count);
                 values = values.SetItem(pair.Key, updated);
+            }
         }
         var formals = state.Formals;
         foreach (var pair in state.Formals)
         {
             work.Charge(sourceSpan, pair.Value.Authority.Length + 1);
-            var authority = pair.Value.Authority.Select(fact =>
-                storage is null || storage.Contains(fact.Storage) ? Invalid(fact) : fact)
+            work.Charge(sourceSpan, pair.Value.Values.Length);
+            work.Reserve(sourceSpan, (pair.Value.Authority.Length + (long)pair.Value.Values.Length) * 3);
+            var authority = pair.Value.Authority.Select(UpdateFact)
                 .DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
-            if (!Same(pair.Value.Authority, authority, static fact => fact.Id))
-                formals = formals.SetItem(pair.Key, pair.Value with { Authority = authority });
+            var supplied = pair.Value.Values.Select(UpdateValue)
+                .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
+            if (!Same(pair.Value.Authority, authority, static fact => fact.Id) ||
+                !Same(pair.Value.Values, supplied, static value => value.Id))
+            {
+                work.ReserveMap(sourceSpan, formals.Count);
+                formals = formals.SetItem(pair.Key, pair.Value with { Authority = authority, Values = supplied });
+            }
         }
+        work.ReserveMap(sourceSpan, state.Mutations.Count, storage?.Count ?? 0);
         return state with { Slots = slots, Values = values, MutatedHosts = mutated, Formals = formals,
             UnknownHost = state.UnknownHost || storage is null,
             Mutations = storage is null ? state.Mutations : state.Mutations.Union(storage),
             UnknownMutation = state.UnknownMutation || storage is null,
             UnknownRebind = state.UnknownRebind || mayRebind };
+
+        bool Affected(Fact fact) => storage is null || storage.Contains(fact.Storage);
+        Witness UpdateValue(Witness value)
+        {
+            if (updatedValues.TryGetValue(value.Id, out var known))
+                return known;
+            work.Reserve(value.Shape.Span, 2);
+            var updated = RewriteCarrier(-1, value, export: false, Affected);
+            updatedValues.Add(value.Id, updated);
+            return updated;
+        }
+        Fact UpdateFact(Fact fact)
+        {
+            if (updatedFacts.TryGetValue(fact.Id, out var known))
+                return known;
+            work.Reserve(sourceSpan, 2);
+            var updated = Affected(fact) ? Invalid(fact) : fact;
+            if (ReferenceEquals(updated, fact) && fact.Valid && fact.Payload.CarriesReference)
+            {
+                var payload = UpdateValue(fact.Payload);
+                if (!ReferenceEquals(payload, fact.Payload))
+                    updated = InternFact(fact.Route, fact.Storage, fact.Alias, fact.Exact, fact.Borrowed,
+                        payload, true, fact.HostDirect, fact.AuthorityMask, fact.BorrowFrame);
+            }
+            updatedFacts.Add(fact.Id, updated);
+            return updated;
+        }
     }
 
     private Result Observe()
     {
         var escapes = new Dictionary<int, V6CarrierProof>();
+        var bindings = new Dictionary<int, List<V6EvaluatedBind>>();
         var captureSets = new Dictionary<int, List<V6CaptureBinding>>();
         var persistenceSets = new Dictionary<int, List<V6InvocationPersistence>>();
         var contributionSets = new Dictionary<int, Dictionary<int, V6CarrierProof>>();
@@ -1186,9 +1683,15 @@ internal sealed class V6CaptureFlow
         var direct = new List<V6CaptureBinding>();
         V6BindFailure? rejected = null;
         work.Charge(sourceSpan, contexts.Count);
+        work.Reserve(sourceSpan, contexts.Count * 3L);
+        if (contexts.Count > 1)
+            work.ChargeProduct(sourceSpan, contexts.Count, System.Numerics.BitOperations.Log2((uint)contexts.Count) + 1);
         foreach (var context in contexts.Values.OrderBy(value => value.Root).ThenBy(value => value.Site))
         {
             work.Charge(sourceSpan, context.Inputs.Count);
+            work.Reserve(sourceSpan, context.Inputs.Count * 3L);
+            if (context.Inputs.Count > 1)
+                work.ChargeProduct(sourceSpan, context.Inputs.Count, System.Numerics.BitOperations.Log2((uint)context.Inputs.Count) + 1);
             foreach (var entry in context.Inputs.OrderBy(pair => pair.Key))
             {
                 var op = plan[context.Graph.Steps[entry.Key].Operation];
@@ -1208,9 +1711,33 @@ internal sealed class V6CaptureFlow
                             rejected = failure;
                     }
                 }
+                if (op.Value.Operator == "PLUS" && op.Inputs.Count == 2)
+                {
+                    try { _ = EvaluateAddition(op, state, validate: true); }
+                    catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_TYPE" or "E_EMPTY" or "E_NULL")
+                    {
+                        rejected = Earlier(rejected, failure);
+                    }
+                }
                 if (op.PersistentOperandId is int operand && op.Escape is not null)
                 {
-                    var proof = Choice(operand, Values(state, operand), plan[operand].Value.Span,
+                    var operands = Values(state, operand);
+                    if (op.Value.Bind is not null)
+                    {
+                        work.Charge(op.Value.Span, operands.Length);
+                        work.Reserve(op.Value.Span, 8L * operands.Length + 2);
+                        if (!bindings.TryGetValue(op.Id, out var observedBindings))
+                            bindings.Add(op.Id, observedBindings = []);
+                        foreach (var item in operands)
+                        {
+                            var fact = item.Binding;
+                            observedBindings.Add(new(context.Root, context.Site, operand, fact?.Route,
+                                fact?.Storage.Entity, fact?.Storage.Version, fact?.Alias?.Value,
+                                fact?.AuthorityMask ?? item.Shape.AuthorityMask, fact?.BorrowFrame,
+                                fact is null ? item.CarriesReference : !fact.Exact));
+                        }
+                    }
+                    var proof = Choice(operand, operands, plan[operand].Value.Span,
                         V6CarrierProjection.Locator(plan[operand].Value)).Shape.CarrierProof;
                     if (context.Root < 0)
                         AddProof(escapes, op.Id, proof);
@@ -1219,9 +1746,10 @@ internal sealed class V6CaptureFlow
                         if (!persistenceSets.TryGetValue(context.Root, out var persistent))
                             persistenceSets.Add(context.Root, persistent = []);
                         work.Charge(op.Value.Span);
+                        work.Reserve(op.Value.Span, 5);
                         persistent.Add(new(context.Site, op.Id, operand, proof));
                         if (context.Site == context.Root && op.Execution == V6ExecutionShape.Contribution &&
-                            context.Graph.Summary!.ResultOperations.Contains(op.Id))
+                            context.Graph.ResultSites.Contains(op.Id))
                         {
                             if (!contributionSets.TryGetValue(context.Root, out var contributions))
                                 contributionSets.Add(context.Root, contributions = []);
@@ -1232,26 +1760,42 @@ internal sealed class V6CaptureFlow
                 if (op.Execution == V6ExecutionShape.CallableBody)
                     continue;
                 var route = op.Permission?.Route ?? op.Place?.Route;
-                if (route is null)
+                var deferred = op.Permission is null && op.Value.Required != V6Rights.None;
+                if (route is null && !op.Value.EvaluatedReferenceInput && !deferred)
                     continue;
                 var actual = OperationFacts(op, state, route);
-                var lexical = context.Graph.Owner >= 0 && !Inside(route.ScopeId, context.Graph.Owner) ||
-                    op.Value.Ordinal is not null && state.Formals.ContainsKey(op.Value.Ordinal.Value);
                 work.Charge(op.Value.Span, actual.Length);
+                var directAt = context.Root < 0 ? new List<V6CaptureBinding>() : null;
+                var changedRequest = false;
                 foreach (var fact in actual)
                 {
-                    if (context.Root >= 0 && !lexical && fact.Alias is null)
+                    var lexical = context.Graph.Owner >= 0 && !Inside(fact.Route.ScopeId, context.Graph.Owner) ||
+                        op.Value.Ordinal is not null && state.Formals.ContainsKey(op.Value.Ordinal.Value);
+                    if (context.Root >= 0 && !lexical && fact.Alias is null && !op.Value.EvaluatedReferenceInput && !deferred)
                         continue;
+                    work.Reserve(op.Value.Span, 2);
                     if (!captureKeys.Add((context.Root, context.Site, op.Id, fact.Id)))
                         continue;
                     var request = op.Permission;
+                    if (request is null && (deferred ||
+                        op.Value.EvaluatedReferenceInput && op.Value.Kind == V6BoundKind.Read))
+                        request = new(fact.Route, op.Value.Requested == V6Rights.None ? V6Rights.Read : op.Value.Requested,
+                            op.Value.Required == V6Rights.None ? V6Rights.Read : op.Value.Required,
+                            op.Value.OperatorSpan ?? op.Value.Span, Borrowed: fact.Borrowed);
                     if (request is null && op.Value.Kind == V6BoundKind.Reference && !op.Value.IsBindingTarget &&
                         (context.Root >= 0 || fact.Alias is not null))
-                        request = new(route, V6Rights.Access, V6Rights.Access, op.Value.OperandSpan ?? op.Value.Span,
+                        request = new(fact.Route, V6Rights.Access, V6Rights.Access, op.Value.OperandSpan ?? op.Value.Span,
                             Borrowed: op.Value.Borrowed);
                     if (request is not null)
-                        request = request with { Route = fact.Route, SourceCeilings = fact.Alias?.Value,
-                            Borrowed = request.Borrowed || fact.Borrowed };
+                        request = request with
+                        {
+                            Route = fact.Route, SourceCeilings = fact.Alias?.Value,
+                            Borrowed = request.Borrowed || fact.Borrowed,
+                            AuthorityMask = fact.AuthorityMask,
+                            Tuple = request.Required.HasFlag(V6Rights.Row)
+                                ? EvaluatedTuple(op, state, fact) : request.Tuple
+                        };
+                    work.Reserve(op.Value.Span, 6);
                     var binding = new V6CaptureBinding(op.Id, fact.Route, fact.Payload.Shape.Value.Kind, fact.Alias?.Value,
                         !fact.Exact || actual.Length > 1, request)
                     {
@@ -1263,8 +1807,11 @@ internal sealed class V6CaptureFlow
                     {
                         // A call can rebind an outer slot. Its subsequent
                         // ordinary request must also see the returned ceilings.
-                        if (request is not null && !SameRequest(op.Permission, request))
-                            direct.Add(binding);
+                        if (request is not null)
+                        {
+                            directAt!.Add(binding);
+                            changedRequest |= !SameRequest(op.Permission, request);
+                        }
                     }
                     else
                     {
@@ -1272,6 +1819,12 @@ internal sealed class V6CaptureFlow
                             captureSets.Add(context.Root, captures = []);
                         captures.Add(binding);
                     }
+                }
+                if (changedRequest)
+                {
+                    work.Charge(op.Value.Span, directAt!.Count);
+                    work.Reserve(op.Value.Span, directAt.Count);
+                    direct.AddRange(directAt);
                 }
             }
         }
@@ -1289,6 +1842,10 @@ internal sealed class V6CaptureFlow
             var persistence = persistenceSets.GetValueOrDefault(op.Id) ?? [];
             var observed = contributionSets.GetValueOrDefault(op.Id);
             work.Charge(op.Value.Span, captures.Count + persistence.Count + summary.ResultOperations.Count);
+            work.Reserve(op.Value.Span, 3L * captures.Count + 2L * persistence.Count +
+                4L * summary.ResultOperations.Count + 8);
+            if (captures.Count > 1)
+                work.ChargeProduct(op.Value.Span, captures.Count, System.Numerics.BitOperations.Log2((uint)captures.Count) + 1);
             var contributions = summary.ResultOperations.Select(id =>
                 new V6InvocationContribution(id, observed?.GetValueOrDefault(id) ??
                     plan[id].Escape ?? plan[plan[id].PersistentOperandId!.Value].Value.CarrierProof)).ToArray();
@@ -1301,22 +1858,62 @@ internal sealed class V6CaptureFlow
             { Persistence = persistence.ToArray() });
         }
         work.Charge(sourceSpan, direct.Count);
-        return new(invocations, escapes, direct.OrderBy(value => value.TemplateOperationId).ToArray());
+        work.Reserve(sourceSpan, direct.Count * 2L);
+        if (direct.Count > 1)
+            work.ChargeProduct(sourceSpan, direct.Count, System.Numerics.BitOperations.Log2((uint)direct.Count) + 1);
+        return new(invocations, escapes, direct.OrderBy(value => value.TemplateOperationId).ToArray(), bindings);
+    }
+
+    private long[]? EvaluatedTuple(V6SemanticOperation op, State state, Fact fact)
+    {
+        if (op.Selection is not { } selection)
+            return null;
+        long[]? tuple = null;
+        var found = false;
+        foreach (var witness in EvaluateSelection(op, selection, state, validate: false))
+        {
+            if (witness.LocatorAuthority is not { } owners)
+                continue;
+            work.Charge(op.Value.Span, owners.Length);
+            if (!owners.Any(owner => owner.Id == fact.Id))
+                continue;
+            if (witness.Tuple is not { } known)
+                return null;
+            if (found)
+            {
+                work.Charge(op.Value.Span, known.Length);
+                if (!tuple!.SequenceEqual(known))
+                    return null;
+            }
+            else
+            {
+                tuple = known;
+                found = true;
+            }
+        }
+        return tuple;
     }
 
     private bool SameRequest(V6PermissionRequest? original, V6PermissionRequest actual)
     {
-        if (original is null || original.Route.SymbolId != actual.Route.SymbolId ||
-            original.Route.EntityId != actual.Route.EntityId || original.Route.ScopeId != actual.Route.ScopeId ||
-            original.Borrowed != actual.Borrowed)
+        if (original is null || !SameRoute(original.Route, actual.Route) ||
+            original.Borrowed != actual.Borrowed || original.Requested != actual.Requested ||
+            original.Required != actual.Required || original.ReceiverRebind != actual.ReceiverRebind ||
+            original.AuthorityMask != actual.AuthorityMask || original.Tuple?.Count != actual.Tuple?.Count)
             return false;
+        if (original.Tuple is { } tuple)
+        {
+            work.Charge(actual.Span, tuple.Count);
+            if (!tuple.SequenceEqual(actual.Tuple!))
+                return false;
+        }
         var left = original.SourceCeilings;
         var right = actual.SourceCeilings;
         while (!ReferenceEquals(left, right))
         {
             work.Charge(actual.Span);
-            if (left is null || right is null || left.Route.SymbolId != right.Route.SymbolId ||
-                left.Route.EntityId != right.Route.EntityId || left.Route.ScopeId != right.Route.ScopeId)
+            if (left is null || right is null || !SameRoute(left.Route, right.Route) ||
+                left.Entity != right.Entity || left.Mask != right.Mask)
                 return false;
             left = left.Previous;
             right = right.Previous;
@@ -1328,7 +1925,10 @@ internal sealed class V6CaptureFlow
     {
         work.Charge(plan[id].Value.Span);
         if (!proofs.TryGetValue(id, out var old))
+        {
+            work.Reserve(plan[id].Value.Span, 3);
             proofs.Add(id, proof);
+        }
         else if (old.Safety != proof.Safety)
             proofs[id] = new(V6CarrierSafety.Unknown, plan[id].Value.Span,
                 old.Route?.SymbolId == proof.Route?.SymbolId ? old.Route : null, null);
