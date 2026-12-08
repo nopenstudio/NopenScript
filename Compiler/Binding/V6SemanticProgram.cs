@@ -44,6 +44,18 @@ public sealed record V6CarrierProof(V6CarrierSafety Safety, SourceSpan Witness, 
     internal static V6CarrierProof ForChoice(IReadOnlyList<V6BoundNode> alternatives, SourceSpan selector,
         V6Route? locator, V6BindingWork work)
     {
+        // Locator is the source aggregate, not an invented selected entity.
+        if (locator is null && alternatives.Count > 0)
+        {
+            work.Charge(selector, alternatives.Count);
+            locator = V6CarrierProjection.Locator(alternatives[0]);
+            foreach (var option in alternatives)
+                if (V6CarrierProjection.Locator(option)?.SymbolId != locator?.SymbolId)
+                {
+                    locator = null;
+                    break;
+                }
+        }
         var unknown = new V6CarrierProof(V6CarrierSafety.Unknown, selector, locator, null);
         if (alternatives.Count == 0)
             return unknown;

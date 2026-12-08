@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
@@ -86,6 +85,7 @@ public sealed record V6PermissionFact(V6PermissionRequest Request, V6Rights? Eff
 {
     public int OperationId { get; init; }
     public int? TemplateOperationId { get; init; }
+    public int? CaptureInvocationOperationId { get; init; }
     public V6RuntimeChecks RuntimeChecks { get; init; } =
         V6RuntimeChecks.ExactBinding | V6RuntimeChecks.LiveGeneration | V6RuntimeChecks.CurrentGrant;
 }
@@ -97,25 +97,11 @@ public sealed record V6ManifestSignature(string Id, V6CallConvention Convention,
 public sealed record V6HostBinding(IReadOnlyList<string> Path, string EntityId, V6BoundValue Value,
     string? NominalName, IReadOnlyList<V6ManifestSignature> Signatures, bool Borrowed = false, string? NominalModule = null);
 public sealed record V6BoundCall(string SignatureId, V6CallConvention Convention, V6Route Callable,
-    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare)
-{
-    internal V6CaptureEnvironment? CaptureEnvironment { get; init; }
-}
+    V6BoundNode? Receiver, V6BoundNode? Destination, IReadOnlyList<V6BoundNode> Explicit, V6ManifestSignature Signature, bool Bare);
 internal readonly record struct V6StorageIdentity(string Entity, int Version);
 internal sealed record V6CaptureValue(V6Route Route, V6BoundValue Value, V6StorageIdentity Storage,
-    V6RouteCeiling? Alias = null, int PayloadEpoch = 0, V6BoundNode? Shape = null);
+    V6RouteCeiling? Alias = null, int PayloadEpoch = 0, V6BoundNode? Shape = null, bool PayloadValid = true);
 
-internal sealed record V6CaptureEnvironment(ImmutableDictionary<string, V6CaptureValue> Slots,
-    ImmutableHashSet<V6StorageIdentity> Mutated, int PayloadEpoch)
-{
-    internal V6CaptureValue? Resolve(string slot)
-    {
-        if (!Slots.TryGetValue(slot, out var fact))
-            return null;
-        return fact.PayloadEpoch == PayloadEpoch && !Mutated.Contains(fact.Storage)
-            ? fact : fact with { Value = new(fact.Value.Kind), Shape = null };
-    }
-}
 public sealed record V6BindingInput(V6DeclarationInput Project, IReadOnlyList<V6CallableFrame> Frames,
     IReadOnlyList<V6Capability> Capabilities)
 {
@@ -138,5 +124,6 @@ public sealed record V6EscapeObligation(SourceSpan PersistenceSpan,SourceSpan Ca
 {
     public int OperandId { get; init; }
     public int SinkId { get; init; }
+    public int? InvocationOperationId { get; init; }
     public V6CheckPoint CheckPoint => V6CheckPoint.BeforePersistence;
 }

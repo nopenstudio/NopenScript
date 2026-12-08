@@ -208,10 +208,10 @@ internal static partial class V6StaticBinder
             var read = rights == V6Rights.Read;
             work.ChargeLength(span, route.SymbolId.Length);
             hostBySymbol.TryGetValue(route.SymbolId, out var host);
-            var value = read ? ReadValue(route, V6ValueKind.Unknown, span) :
+            var binding = OperationFact(route, span);
+            var value = read ? binding?.Value ?? ReadValue(route, V6ValueKind.Unknown, span) :
                 new(symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
-            var binding = OperationFact(route, span);
             var alias = binding?.Alias;
             var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
                 node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
@@ -225,9 +225,10 @@ internal static partial class V6StaticBinder
             {
                 AliasCeilings = alias,
                 OperationBinding = binding,
-                PayloadShape = read ? ReadShape(route, span) : null,
-                Provenance = read ? V6CarrierProof.ForSnapshot(value, roleSpan, route, work) :
-                    V6CarrierProof.ForReference(roleSpan, route, host?.Borrowed == true, null, exactNonBorrowed: host is not null)
+                PayloadShape = read ? binding?.Shape : null,
+                ListCount = read ? binding?.Shape?.ListCount ?? value.Items?.Count : null,
+                Provenance = read ? PayloadProof(value, binding?.Shape, roleSpan, route) :
+                    ReferenceProof(route, roleSpan, host, binding)
             };
         }
 
@@ -254,12 +255,15 @@ internal static partial class V6StaticBinder
             };
             var span = surface.RoleSpan ?? terminal.Span;
             var read = role == V6Rights.Read;
-            var value = read ? Consume(operand).Value : operand.Value;
+            var consumed = read ? Consume(operand) : operand;
+            var value = consumed.Value;
             return operand with
             {
                 Kind = role == V6Rights.Read && operand.Kind == V6BoundKind.Reference ? V6BoundKind.Read : operand.Kind,
                 Value = value, OperatorSpan = span, Requested = role, OperandSpan = operand.OperandSpan ?? operand.Span,
-                Provenance = read ? V6CarrierProof.ForSnapshot(value, span, operand.Route, work) : operand.CarrierProof,
+                PayloadShape = consumed.PayloadShape,
+                ListCount = consumed.ListCount,
+                Provenance = consumed.CarrierProof,
                 Placement = surface.Placement, Borrowed = role != V6Rights.Read && operand.Borrowed,
                 WholePathRole = operand.WholePathRole ||
                     operand.Children.Count > 0 && operand.Children[0].Request?.Requested == V6Rights.Enter &&
@@ -605,8 +609,7 @@ internal static partial class V6StaticBinder
             parts.AddRange(args);
             parts.Add(reference);
             return new(V6BoundKind.Call, fullSpan ?? target.Span, new(V6ValueKind.Result), parts.ToArray(),
-                OperatorSpan: callSpan, Route: route, Call: new V6BoundCall(accepted.Id, convention, route, receiver, destination, args, accepted, target.Category == "BARE")
-                { CaptureEnvironment = symbolById[route.SymbolId].Signatures.Count > 0 ? CapturesAfter(parts) : null },
+                OperatorSpan: callSpan, Route: route, Call: new V6BoundCall(accepted.Id, convention, route, receiver, destination, args, accepted, target.Category == "BARE"),
                 RequiresEscapeValidation:true,
                 ListCount: resultLengths.TryGetValue(route.SymbolId, out var length) ? length : null);
         }

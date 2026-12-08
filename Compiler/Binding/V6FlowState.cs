@@ -38,7 +38,44 @@ internal static partial class V6StaticBinder
             if (!flowState.Slots.TryGetValue(route.SymbolId, out var fact))
                 return null;
             return fact.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(fact.Storage)
-                ? fact : fact with { Value = new(fact.Value.Kind), Shape = null };
+                ? fact : fact with { Value = new(fact.Value.Kind), Shape = null, PayloadValid = false };
+        }
+
+        private V6CarrierProof PayloadProof(V6BoundValue value, V6BoundNode? shape, SourceSpan span, V6Route route)
+        {
+            var proof = shape?.CarrierProof ?? V6CarrierProof.ForSnapshot(value, span, route, work);
+            return proof.Route is null ? proof with { Route = route } : proof;
+        }
+
+        private V6CarrierProof ReferenceProof(V6Route route, SourceSpan span, V6HostBinding? host,
+            V6CaptureValue? binding)
+        {
+            if (host?.Borrowed == true)
+                return V6CarrierProof.ForReference(span, route, true, null);
+            // Exact fresh local storage plus a complete, still-valid payload proof.
+            // Knowing only the slot or its scalar tag is not an escape proof.
+            if (binding is { PayloadValid: true } &&
+                (binding.Storage.Version > 0 || ExactHostOrigin(binding, span)))
+            {
+                var payload = PayloadProof(binding.Value, binding.Shape, span, route);
+                if (payload.Safety == V6CarrierSafety.KnownBorrowed)
+                    return payload;
+                if (payload.Safety == V6CarrierSafety.KnownSafe)
+                    return V6CarrierProof.ForReference(span, route, false, null, exactNonBorrowed: true);
+            }
+            return V6CarrierProof.ForReference(span, route, false, null, exactNonBorrowed: host is not null);
+        }
+
+        private bool ExactHostOrigin(V6CaptureValue binding, SourceSpan span)
+        {
+            for (var ceiling = binding.Alias; ceiling is not null; ceiling = ceiling.Previous)
+            {
+                work.ChargeLength(span, ceiling.Route.SymbolId.Length);
+                if (hostBySymbol.TryGetValue(ceiling.Route.SymbolId, out var host) &&
+                    host.EntityId == binding.Storage.Entity && !host.Borrowed)
+                    return true;
+            }
+            return false;
         }
 
         private V6BoundNode? ReadShape(V6Route route, SourceSpan span)
@@ -77,16 +114,31 @@ internal static partial class V6StaticBinder
         {
             if (!MayWrite(root))
                 return;
-            var pending = new Stack<V6BoundNode>();
-            pending.Push(includeRoot ? root : root.Children[^1]);
+            var pending = new Stack<(V6BoundNode Node, bool Exit)>();
+            pending.Push((includeRoot ? root : root.Children[^1], false));
             var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
-            while (pending.TryPop(out var node))
+            while (pending.TryPop(out var step))
             {
+                var node = step.Node;
                 work.Charge(node.Span);
-                if (!MayWrite(node) || !visited.Add(node) || node.DeclaredSignatures is not null)
+                if (!MayWrite(node) || node.DeclaredSignatures is not null)
                     continue;
+                if (!step.Exit)
+                {
+                    if (!visited.Add(node))
+                        continue;
+                    work.Charge(node.Span, node.Children.Count + 1);
+                    pending.Push((node, true));
+                    for (var i = node.Children.Count - 1; i >= 0; i--)
+                        if (MayWrite(node.Children[i]))
+                            pending.Push((node.Children[i], false));
+                    continue;
+                }
                 if (node.Bind is { } bind)
-                    Transfer(new(bind.Target, null, false));
+                    Transfer(new(bind.Target, null, false),
+                        mutation: symbolById[bind.Target.SymbolId].EntityId is not null);
+                if (node.Kind == V6BoundKind.SelfBind)
+                    Transfer(new(node.Route, null, false), mutation: true);
                 if (node.Call is { } call)
                 {
                     // A host or recursively defined callable may reach escaped slots.
@@ -101,10 +153,7 @@ internal static partial class V6StaticBinder
                     for (var i = 0; i < call.Explicit.Count; i++)
                         RecordMutation(call.Explicit[i], call.Signature.Explicit[i]);
                 }
-                work.Charge(node.Span, node.Children.Count);
-                foreach (var child in node.Children)
-                    if (MayWrite(child))
-                        pending.Push(child);
+                // Children have already transferred in evaluation order.
             }
         }
 
@@ -171,19 +220,6 @@ internal static partial class V6StaticBinder
                     ApplyEffects(value, true);
                 }
                 return result.ToArray();
-            }
-            finally { flowState = saved; flow = version; }
-        }
-
-        private V6CaptureEnvironment CapturesAfter(IReadOnlyList<V6BoundNode> operands)
-        {
-            var saved = flowState;
-            var version = flow;
-            try
-            {
-                foreach (var operand in operands)
-                    ApplyEffects(operand, true);
-                return new(flowState.Slots, flowState.Mutated, flowState.PayloadEpoch);
             }
             finally { flowState = saved; flow = version; }
         }

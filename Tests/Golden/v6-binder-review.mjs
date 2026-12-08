@@ -449,6 +449,96 @@ const thinkingR2Cases = [
     denial(bind(reverse,inputs,model),'permission','E_PERMISSION',reverse,'in');
   }],
 ];
+// ROOT rework controls: keep the pre-existing review and continuation oracles intact.
+thinkingR2Cases.push(
+  ['nested opaque host projections preserve locator and independent guards',()=>{
+    const inputs=[host(['Panel'],'panel',{kind:'List',items:[{kind:'List',items:[kind('Reference'),kind('Int',7)]}]})];
+    for(const expr of ['(Panel)_1,1_','(Panel)_1__1_','((Panel)_1_)_1_']){
+      const out=bind('X: '+expr+'.',inputs);
+      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+      assert.equal(out.escapeObligations.length,1);
+      const [guard]=out.escapeObligations;
+      assert.equal(guard.route?.entityId,'panel');
+      assert.equal(out.root.find(n=>n.semanticId===guard.sinkId)?.kind,'Bind');
+      assert(out.root.find(n=>n.semanticId===guard.operandId)?.selectionCheck);
+    }
+    const safe=bind('X: (Panel)_1,2_.',inputs);
+    assert.equal(safe.status,'ok',JSON.stringify(safe.diagnostics));
+    assert.deepEqual(safe.escapeObligations,[]);
+  }],
+  ['unequal branches project only successful leaves and preserve diagnostic spans',()=>{
+    const inputs=[borrowedCmd,host(['I'],'index',kind('Int'))];
+    for(const [text,code,span] of [
+      ['X: [[7],[7,F]]_I,2_.','E_PERMISSION','F'],
+      ['X: [[F],[7,F]]_I,3_.','E_INDEX','3'],
+      ['X: ([[F],[F]]+[[F]])_I,1_.','E_PERMISSION','F'],
+    ]){
+      const out=bind(text,inputs);
+      denial(out,code==='E_PERMISSION'?'permission':'binder',code,text,span);
+      assert.deepEqual(out.escapeObligations,[]);
+    }
+    const safe=bind('X: [[F],[7,8]]_I,2_.',inputs);
+    assert.equal(safe.status,'ok',JSON.stringify(safe.diagnostics));
+    assert.deepEqual(safe.escapeObligations,[]);
+  }],
+  ['nested invocation sees the preceding write, not the root entry alias',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const model=(r,p)=>({capabilities:[p(r('panel'),1)]});
+    const prefix='oluştur |G|: Tam Sayı { X in tut. } oluştur |F|: Tam Sayı { ';
+    const suffix=' } X: Panel. (1)u F.';
+    const out=bind(prefix+'X: 9. (1)u G.'+suffix,inputs,model);
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    assert(out.invocations.some(i=>i.captures.some(c=>c.route.path[0]==='x'&&
+      c.permission?.required==='Read'&&c.invocationOperationId!==i.operationId&&
+      c.storageVersion<0&&c.sourceCeilings==null)));
+    const reverse=prefix+'(1)u G. X: 9.'+suffix;
+    denial(bind(reverse,inputs,model),'permission','E_PERMISSION',reverse,'in');
+  }],
+  ['independent invocations retain distinct entry storage witnesses',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const text='oluştur |G|: Tam Sayı { X in tut. } X: Panel. (1)u G. X: 9. (1)u G.';
+    const out=bind(text,inputs,(r,p)=>({capabilities:[p(r('panel'),3)]}));
+    assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
+    const captures=out.invocations.flatMap(i=>i.captures.filter(c=>c.route.path[0]==='x'&&
+      c.permission?.required==='Read'));
+    assert(captures.some(c=>c.storageEntityId==='panel'&&c.sourceCeilings!=null));
+    assert(captures.some(c=>c.storageVersion<0&&c.sourceCeilings==null));
+  }],
+  ['captured aliases preserve their own storage across rebind',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const model=(r,p)=>({capabilities:[p(r('panel'),1)]});
+    const text='oluştur |F|: Tam Sayı { Y: X. X: 9. Y in tut. } X: Panel. (1)u F.';
+    denial(bind(text,inputs,model),'permission','E_PERMISSION',text,'in');
+    const permitted=bind(text,inputs,(r,p)=>({capabilities:[p(r('panel'),3)]}));
+    assert.equal(permitted.status,'ok',JSON.stringify(permitted.diagnostics));
+  }],
+  ['conditional recursive capture rebind converges with stable identities',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const model=(r,p)=>({capabilities:[p(r('panel'),1)]});
+    const text='oluştur |F|: Tam Sayı { X: 9. 1 ise { (1)u F. } X in tut. } X: Panel. (1)u F.';
+    const first=bind(text,inputs,model),second=bind(text,inputs,model);
+    assert.equal(first.status,'ok',JSON.stringify(first.diagnostics));
+    assert.deepEqual(second,first);
+    const reverse='oluştur |F|: Tam Sayı { X in tut. X: 9. 1 ise { (1)u F. } } X: Panel. (1)u F.';
+    denial(bind(reverse,inputs,model),'permission','E_PERMISSION',reverse,'in');
+  }],
+  ['source return transfers outer binding before subsequent ordinary read',()=>{
+    const inputs=[host(['Panel'],'panel',kind('Int',7))];
+    const model=(r,p)=>({capabilities:[p(r('panel'),1)]});
+    const text='oluştur |F|: Tam Sayı { X: Panel. } X: 9. (1)u F. X in tut.';
+    denial(bind(text,inputs,model),'permission','E_PERMISSION',text,'in');
+    const safe=bind('oluştur |F|: Tam Sayı { X: 9. } X: Panel. (1)u F. X in tut.',inputs,model);
+    assert.equal(safe.status,'ok',JSON.stringify(safe.diagnostics));
+  }],
+  ['captured aggregate and returned Result use the relational projector',()=>{
+    const text='oluştur |F|: Tam Sayı { X_3_ tut. } X: [1,2]. (1)u F.';
+    denial(bind(text),'binder','E_INDEX',text,'3');
+    const safe=bind('oluştur |F|: Tam Sayı { X_2_ tut. } X: [1,2]. (1)u F.');
+    assert.equal(safe.status,'ok',JSON.stringify(safe.diagnostics));
+    const result='oluştur |F|: Tam Sayı { [[1,2],[3,4]] tut. } X: ((1)u F)_1,2,3_.';
+    denial(bind(result),'binder','E_INDEX',result,'3');
+  }]
+);
 let failed=0;
 for(const [name,test] of process.argv.includes('--thinking-r2') ? thinkingR2Cases : process.argv.includes('--continuation') ? continuationCases : process.argv.includes('--core') ? coreCases : cases) {
   try {test(); console.log(JSON.stringify({name,status:'PASS'}));}

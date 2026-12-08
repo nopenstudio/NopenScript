@@ -20,6 +20,7 @@ internal static class V6PermissionGate
 
     internal static Verified Verify(SourceSpan rootSpan, IReadOnlyList<V6SemanticOperation> operations,
         IReadOnlyList<V6InvocationCaptures> invocations,
+        IReadOnlyList<V6CaptureBinding> directPermissions,
         IReadOnlyList<V6Capability> capabilities, bool denyUnlisted, V6BindingWork work)
     {
         // A route may have a general policy and narrower tuple policies.
@@ -61,34 +62,97 @@ internal static class V6PermissionGate
         var escapes = new List<V6EscapeObligation>();
         V6BindingDiagnostic? denied = null;
         var invocationIndex = 0;
+        var directIndex = 0;
         foreach (var operation in operations)
         {
             var node = operation.Value;
             work.Charge(node.Span);
-            try
+            while (directIndex < directPermissions.Count &&
+                directPermissions[directIndex].TemplateOperationId == operation.Id)
             {
-                if (invocationIndex < invocations.Count && invocations[invocationIndex].OperationId == operation.Id)
+                var binding = directPermissions[directIndex++];
+                work.Charge(node.Span);
+                if (binding.Permission is not { } directRequest)
+                    continue;
+                try
                 {
-                    var invocation = invocations[invocationIndex++];
-                    foreach (var capture in invocation.Captures)
+                    var fact = Check(directRequest);
+                    results.Add(fact with
                     {
-                        work.Charge(node.Span);
-                        if (capture.Permission is { } captureRequest)
+                        OperationId = operation.Id,
+                        Effective = binding.RequiresRuntimeBinding ? null : fact.Effective,
+                        RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding
+                    });
+                }
+                catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
+                {
+                    RecordDenial(failure);
+                }
+            }
+            if (invocationIndex < invocations.Count && invocations[invocationIndex].OperationId == operation.Id)
+            {
+                var invocation = invocations[invocationIndex++];
+                foreach (var capture in invocation.Captures)
+                {
+                    work.Charge(node.Span);
+                    if (capture.Permission is not { } captureRequest)
+                        continue;
+                    try
+                    {
+                        var fact = Check(captureRequest);
+                        results.Add(fact with
                         {
-                            var fact = Check(captureRequest);
-                            results.Add(fact with
-                            {
-                                OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId,
-                                RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding |
-                                    (capture.RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default),
-                            });
-                        }
+                            OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId,
+                            CaptureInvocationOperationId = capture.InvocationOperationId,
+                            Effective = capture.RequiresRuntimeBinding ? null : fact.Effective,
+                            RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding |
+                                (capture.RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default),
+                        });
+                    }
+                    catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
+                    {
+                        RecordDenial(failure);
                     }
                 }
+                foreach (var persistence in invocation.Persistence)
+                {
+                    work.Charge(node.Span);
+                    var template = operations[persistence.TemplateSinkId];
+                    // Generic unknown sinks already have their own linked
+                    // guard. Only add a contextual guard when that generic
+                    // proof was safe; never duplicate the same generic guard.
+                    try
+                    {
+                        if (persistence.Carrier.Safety == V6CarrierSafety.KnownBorrowed)
+                            throw work.Error("permission", "E_PERMISSION",
+                                "Borrowed capture cannot escape into a persistent value.", persistence.Carrier.Witness);
+                        if (persistence.Carrier.Safety == V6CarrierSafety.Unknown &&
+                            template.Escape?.Safety == V6CarrierSafety.KnownSafe)
+                            escapes.Add(new(template.Value.Span, persistence.Carrier.Witness, persistence.Carrier.Route)
+                            {
+                                OperandId = persistence.OperandId, SinkId = persistence.TemplateSinkId,
+                                InvocationOperationId = persistence.InvocationOperationId
+                            });
+                    }
+                    catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
+                    {
+                        RecordDenial(failure);
+                    }
+                }
+            }
+            try
+            {
                 if (operation.Permission is { } request)
                     results.Add(Check(request) with { OperationId = operation.Id });
                 else if ((operation.Required & operation.Requested) != operation.Required)
                     throw work.Error("permission", "E_PERMISSION", "Operand does not request the manifest rights.", node.OperatorSpan ?? node.Span);
+            }
+            catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
+            {
+                RecordDenial(failure);
+            }
+            try
+            {
                 if (operation.Escape is { } escape)
                 {
                     if (escape.Safety == V6CarrierSafety.KnownBorrowed)
@@ -100,15 +164,19 @@ internal static class V6PermissionGate
             }
             catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
             {
-                var finding = failure.Diagnostic;
-                if (finding.Permission is { } policy)
-                {
-                    work.Charge(node.Span,policy.Checked.Count);
-                    results.AddRange(policy.Checked);
-                }
-                if (denied is null || finding.Location.Span!.Value.Start.ByteOffset < denied.Location.Span!.Value.Start.ByteOffset)
-                    denied = finding;
+                RecordDenial(failure);
             }
+        }
+        void RecordDenial(V6BindFailure failure)
+        {
+            var finding = failure.Diagnostic;
+            if (finding.Permission is { } policy)
+            {
+                work.Charge(rootSpan, policy.Checked.Count);
+                results.AddRange(policy.Checked);
+            }
+            if (denied is null || finding.Location.Span!.Value.Start.ByteOffset < denied.Location.Span!.Value.Start.ByteOffset)
+                denied = finding;
         }
         if (denied is not null)
         {

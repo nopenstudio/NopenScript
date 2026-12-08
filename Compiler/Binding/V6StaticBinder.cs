@@ -358,21 +358,32 @@ internal static partial class V6StaticBinder
                                 else if (bind.Source is { } alias)
                                 {
                                     var producer = ReferenceCarrier(statement.Children[1])!;
-                                    var payload = ReadValue(alias, V6ValueKind.Unknown, producer.Span);
-                                    var existing = flowState.Slots.GetValueOrDefault(alias.SymbolId);
-                                    var storage = existing?.Storage ?? new(alias.EntityId, 0);
+                                    var existing = producer.OperationBinding;
+                                    var current = OperationFact(alias, producer.Span);
+                                    var storage = existing?.Storage ?? current?.Storage ?? new(alias.EntityId, 0);
+                                    // The alias denotes the evaluated source, not a later occupant
+                                    // of its lexical slot. An intervening effect invalidates payload.
+                                    var same = existing is null || current?.Storage == existing.Storage;
+                                    var valid = same && (current?.PayloadValid ?? true) && !statement.Children[1].HasFlowEffects;
+                                    var payload = valid ? ReadValue(alias, V6ValueKind.Unknown, producer.Span)
+                                        : new V6BoundValue(V6ValueKind.Unknown);
+                                    var shape = valid ? current?.Shape : null;
                                     ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch, ReadShape(alias, producer.Span))) });
+                                        new(bind.Target, payload, storage, new(alias, producer.AliasCeilings, storage),
+                                            flowState.PayloadEpoch, shape, valid)) });
                                 }
                                 else
                                 {
                                     // Binding identity and type do not depend on scalar folding.
                                     var rhs = statement.Children[1];
                                     var shape = value.Kind is V6ValueKind.List or V6ValueKind.Result
-                                        ? rhs : null;
-                                    ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
-                                        new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1),
-                                            PayloadEpoch: flowState.PayloadEpoch, Shape: shape)) });
+                                        ? rhs.PayloadShape ?? rhs : null;
+                                    if (value.Kind is V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command)
+                                        Transfer(new(bind.Target, null, false));
+                                    else
+                                        ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(bind.Target.SymbolId,
+                                            new(bind.Target, value, new(bind.Target.EntityId, nextFlow + 1),
+                                                PayloadEpoch: flowState.PayloadEpoch, Shape: shape)) });
                                 }
                             }
                         }
