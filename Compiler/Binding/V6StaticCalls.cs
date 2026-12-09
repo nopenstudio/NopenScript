@@ -13,6 +13,7 @@ internal static partial class V6StaticBinder
         private readonly Dictionary<string, Scope> ownerBySymbol = new(StringComparer.Ordinal);
         private readonly Dictionary<string, V6DeclaredSymbol> symbolById = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Scope> scopeBySymbol = new(StringComparer.Ordinal);
+        private bool hasSourceCommand;
 
         private void RegisterHosts(IReadOnlyList<V6HostBinding> hosts)
         {
@@ -23,6 +24,7 @@ internal static partial class V6StaticBinder
                     work.ChargeLength(span, symbol.SymbolId.Length);
                     symbolById.Add(symbol.SymbolId, symbol);
                     scopeBySymbol.Add(symbol.SymbolId, scope);
+                    hasSourceCommand |= symbol.Signatures.Count != 0;
                 }
 
             // B1 owner's canonical path and immutable symbol identity are the authoritative route.

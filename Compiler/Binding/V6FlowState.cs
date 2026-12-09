@@ -17,31 +17,27 @@ internal static partial class V6StaticBinder
 
         private FlowState flowState = FlowState.Empty;
 
-        private V6BoundValue ReadValue(V6Route route, V6ValueKind fallback, SourceSpan span)
-        {
-            work.ChargeLength(span, route.SymbolId.Length);
-            if (flowState.Slots.TryGetValue(route.SymbolId, out var fact))
-            {
-                if (fact.PayloadValid && fact.PayloadEpoch == flowState.PayloadEpoch)
-                    return fact.Value;
-                return new(V6ValueKind.Unknown);
-            }
-            if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
-                return (flowState.UnknownEntityEffects && !InReceiverSnapshot(route, span)) ||
-                    flowState.Mutated.Contains(new(route.EntityId, 0)) ? new(V6ValueKind.Unknown) : host.Value;
-            return new(fallback);
-        }
+        private bool SourceCommand(V6Route route) =>
+            symbolById.TryGetValue(route.SymbolId, out var symbol) && symbol.Signatures.Count != 0;
+
+        private V6BoundValue ReadValue(V6Route route, V6ValueKind fallback, SourceSpan span) =>
+            OperationFact(route, span)?.Value ?? new(fallback);
 
         private V6CaptureValue? OperationFact(V6Route route, SourceSpan span)
         {
             work.ChargeLength(span, route.SymbolId.Length);
             if (!flowState.Slots.TryGetValue(route.SymbolId, out var fact))
             {
-                if (!hostBySymbol.TryGetValue(route.SymbolId, out var host))
+                // A source-declared callable has an initial Command payload even
+                // without a host entry. Like a host payload this is a fact of
+                // the current storage, not an immutable tag of its lexical name.
+                var initial = hostBySymbol.TryGetValue(route.SymbolId, out var host)
+                    ? host.Value : SourceCommand(route) ? new V6BoundValue(V6ValueKind.Command) : null;
+                if (initial is null)
                     return null;
                 var valid = (!flowState.UnknownEntityEffects || InReceiverSnapshot(route, span)) &&
                     !flowState.Mutated.Contains(new(route.EntityId, 0));
-                return new(route, valid ? host.Value : new(V6ValueKind.Unknown), new(route.EntityId, 0),
+                return new(route, valid ? initial : new(V6ValueKind.Unknown), new(route.EntityId, 0),
                     PayloadEpoch: flowState.PayloadEpoch, PayloadValid: valid);
             }
             return fact.PayloadValid && fact.PayloadEpoch == flowState.PayloadEpoch
@@ -174,7 +170,8 @@ internal static partial class V6StaticBinder
             var value = rhs.Value;
             var target = bind.Target;
             work.ChargeLength(statement.Span, target.SymbolId.Length);
-            var fixedSlot = symbolById[target.SymbolId].EntityId is not null;
+            // Source callable storage is also fixed in the B3 transfer.
+            var fixedSlot = symbolById[target.SymbolId].EntityId is not null || SourceCommand(target);
             if (weak)
             {
                 Transfer(new(target, null, false), mutation: fixedSlot);
@@ -219,7 +216,7 @@ internal static partial class V6StaticBinder
             }
             var detachedShape = value.Kind is V6ValueKind.List or V6ValueKind.Result ||
                 rhs.SelectionAlternatives is not null ? rhs.PayloadShape ?? rhs : null;
-            if (value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
+            if (value.Kind == V6ValueKind.Reference ||
                 value.Kind == V6ValueKind.Unknown && detachedShape is null)
             {
                 if (rhs.AuthorityMask == (V6Rights)1023)
@@ -236,7 +233,8 @@ internal static partial class V6StaticBinder
                         new(target.EntityId, checked((int)statement.Span.Start.ByteOffset + 1)),
                         PayloadEpoch: flowState.PayloadEpoch, Shape: retainPayload ? detachedShape : null,
                         PayloadValid: retainPayload,
-                        AuthorityMask: value.Kind == V6ValueKind.Unknown && !rhs.ScalarOnly
+                        AuthorityMask: value.Kind == V6ValueKind.Command ||
+                            value.Kind == V6ValueKind.Unknown && !rhs.ScalarOnly
                             ? rhs.AuthorityMask : (V6Rights)1023)) });
         }
 
@@ -340,7 +338,8 @@ internal static partial class V6StaticBinder
 
         private void ApplyLoopHeader(V6SyntaxCandidate[] statements, Scope scope, SourceSpan span)
         {
-            if ((flowState.Slots.Count == 0 && hostBySymbol.Count == 0) || !FrameCanRepeat(statements, span))
+            if ((flowState.Slots.Count == 0 && hostBySymbol.Count == 0 && !hasSourceCommand) ||
+                !FrameCanRepeat(statements, span))
                 return;
 
             // The join retains an entry fact only if it is unchanged on every
@@ -365,8 +364,8 @@ internal static partial class V6StaticBinder
                         if (!current.Symbols.TryGetValue(key, out var symbol))
                             continue;
                         slots = slots.Remove(symbol.SymbolId);
-                        if (symbol.EntityId is { } entity)
-                            mutated = mutated.Add(new(entity, 0));
+                        if (symbol.EntityId is not null || symbol.Signatures.Count != 0)
+                            mutated = mutated.Add(new(symbol.EntityId ?? symbol.SymbolId, 0));
                         break;
                     }
                 }

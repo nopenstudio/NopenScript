@@ -285,7 +285,7 @@ internal sealed class V6CaptureFlow
             var op = plan[step.Operation];
             retain[pc] |= op.Permission is not null || op.Place is not null ||
                 op.Selection is not null || op.PersistentOperandId is not null ||
-                op.Execution == V6ExecutionShape.Invocation || op.Value.Operator == "PLUS" ||
+                op.Execution == V6ExecutionShape.Invocation || op.Value.Operator is "PLUS" or "EQ" ||
                 op.Value.EvaluatedReferenceInput || op.Value.Required != V6Rights.None;
             if (step.Alternate >= 0 && step.Alternate < retain.Length)
                 retain[step.Alternate] = true;
@@ -743,7 +743,8 @@ internal sealed class V6CaptureFlow
         if (state.Slots.TryGetValue(route.SymbolId, out var known))
             return known;
         var fact = Default(route);
-        if (state.UnknownHost && fact.HostDirect || state.MutatedHosts.Contains(fact.Storage.Entity))
+        if (state.UnknownHost && (fact.HostDirect || graphs.ContainsKey(route.SymbolId)) ||
+            state.MutatedHosts.Contains(fact.Storage.Entity))
             fact = Invalid(fact);
         return [fact];
     }
@@ -754,11 +755,12 @@ internal sealed class V6CaptureFlow
             return fact;
         work.ChargeLength(sourceSpan, route.SymbolId.Length);
         hosts.TryGetValue(route.SymbolId, out var host);
-        var payload = host is not null
-            ? Static(V6CarrierProjection.Snapshot(host.Value, sourceSpan, route, work))
+        var initial = host?.Value ?? (graphs.ContainsKey(route.SymbolId) ? new V6BoundValue(V6ValueKind.Command) : null);
+        var payload = initial is not null
+            ? Static(V6CarrierProjection.Snapshot(initial, sourceSpan, route, work))
             : Opaque(-1, new(V6ValueKind.Unknown), sourceSpan, route, "entry");
         fact = InternFact(route, new(route.EntityId, 0), null, fixedSlots.Contains(route.SymbolId),
-            host?.Borrowed == true, payload, host is not null, host is not null);
+            host?.Borrowed == true, payload, initial is not null, host is not null);
         defaults.Add(route.SymbolId, fact);
         return fact;
     }
@@ -1513,7 +1515,7 @@ internal sealed class V6CaptureFlow
                         var detached = payload.Shape.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command) ||
                             payload.Shape.ScalarOnly || payload.Shape.SelectionAlternatives is not null;
                         assigned.Add(InternFact(bind.Target, new(bind.Target.EntityId, -op.Id - 1), null,
-                            detached, false, payload, detached,
+                            detached, false, payload, detached || payload.Shape.Value.Kind == V6ValueKind.Command,
                             authorityMask: payload.Shape.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
                                 payload.Shape.Value.Kind == V6ValueKind.Unknown && !payload.Shape.ScalarOnly
                                 ? payload.Shape.AuthorityMask : (V6Rights)1023));
@@ -1710,6 +1712,23 @@ internal sealed class V6CaptureFlow
                             StringComparer.Ordinal.Compare(failure.Diagnostic.Code, rejected!.Diagnostic.Code) < 0)
                             rejected = failure;
                     }
+                }
+                if (op.Value.Operator == "EQ" && op.Inputs.Count == 2)
+                {
+                    var left = Values(state, op.Inputs[0]);
+                    var right = Values(state, op.Inputs[1]);
+                    work.Charge(op.Value.Span, left.Length + right.Length);
+                    // Reject only an inevitably noncomparable operand. A
+                    // mixed or unresolved dynamic selection is not a proof.
+                    // Preserve the earlier null-consumption diagnostic gate.
+                    if (!left.All(value => value.Shape.Value.Kind == V6ValueKind.Null) &&
+                        !right.All(value => value.Shape.Value.Kind == V6ValueKind.Null) &&
+                        (KnownCommand(left) || KnownCommand(right)))
+                        rejected = Earlier(rejected, work.Error("binder", "E_TYPE", "Commands cannot be compared.",
+                            op.Value.OperatorSpan ?? op.Value.Span));
+
+                    bool KnownCommand(Witness[] values) => values.Length != 0 &&
+                        values.All(value => V6EqualityTypes.ContainsCommand(value.Shape, work, inspectReferences: true));
                 }
                 if (op.Value.Operator == "PLUS" && op.Inputs.Count == 2)
                 {

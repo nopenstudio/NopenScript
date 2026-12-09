@@ -294,6 +294,13 @@ internal static partial class V6StaticBinder
                 if (V6CarrierProjection.AdditionShape(Make(new(V6ValueKind.Unknown)), left, right, work) is { } relation)
                     return relation;
             }
+            // A known Command is noncomparable even when the other operand
+            // is dynamic. Nested live reference payloads are checked by B3
+            // after operand effects, not from an older B2 aggregate witness.
+            if (kind == "EQ" && a.Kind != V6ValueKind.Null && b.Kind != V6ValueKind.Null &&
+                (V6EqualityTypes.ContainsCommand(left, work, inspectReferences: false) ||
+                 V6EqualityTypes.ContainsCommand(right, work, inspectReferences: false)))
+                throw work.Error("binder", "E_TYPE", "Commands cannot be compared.", op.Span);
             if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
                 return Make(new(kind == "EQ" ? V6ValueKind.Int : V6ValueKind.Unknown)) with
                 { ScalarOnly = true, Provenance = new(V6CarrierSafety.KnownSafe, span, null, null) };
@@ -301,9 +308,7 @@ internal static partial class V6StaticBinder
                 throw work.Error("binder", "E_NULL", "Cannot consume a null value.", op.Span);
             if (kind == "EQ")
             {
-                if (a.Kind == V6ValueKind.Command || b.Kind == V6ValueKind.Command)
-                    throw work.Error("binder", "E_TYPE", "Commands cannot be compared.", op.Span);
-                if (a.Constant is string text)
+                 if (a.Constant is string text)
                     work.ChargeLength(op.Span, text.Length);
                 return Make(new(V6ValueKind.Int, a.Constant is not null && b.Constant is not null
                     ? a == b ? 1L : 0L : null));
