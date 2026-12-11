@@ -23,3 +23,20 @@ The current Binder selects callable signatures in `V6StaticCalls.Callable`. Its 
 ## Verification scope
 
 The added `Tests/Golden/v6-binder-ordinary-arithmetic.mjs` derives ordinary controls from normative §4. The unavailable Reviewer-02 artifact was not used. Security review and RES002 acceptance remain open. No IR, Runtime, authority enforcement, resource cap or old oracle changes are part of this package.
+
+Run the Release and ordinary regression gates from the checkout.
+
+```sh
+dotnet build Tests/Golden/V6Frontend -c Release --disable-build-servers -m:1
+bash Tests/smoke-compiler.sh
+node scripts/generate_v6_grammar.mjs --check
+node Tests/Golden/run.mjs check
+node Tests/Golden/v6-frontend.mjs --self-bind
+node Tests/Golden/v6-declaration.mjs
+node Tests/Golden/v6-binder.mjs --ledger
+node Tests/Golden/v6-binder-review.mjs
+node Tests/Golden/v6-binder-review.mjs --core
+node Tests/Golden/v6-binder-review.mjs --continuation
+node Tests/Golden/v6-binder-komut-eq.mjs
+node Tests/Golden/v6-binder-ordinary-arithmetic.mjs
+```

@@ -1183,7 +1183,7 @@ internal sealed class V6CaptureFlow
             // and direct expression results use their actual witnesses.
             var hint = plan[op.Inputs[operand]].Value;
             if (rootFrame && hint is { Kind: V6BoundKind.Read, Value.Kind: V6ValueKind.Unknown,
-                OperationBinding: null, Route: { } route } && !fixedSlots.Contains(route.SymbolId))
+                Route: { } route } && !fixedSlots.Contains(route.SymbolId))
                 return new(V6ValueKind.Unknown);
             work.Charge(span, inputs.Length);
             V6BoundValue? common = null;
