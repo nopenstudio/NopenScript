@@ -285,7 +285,7 @@ internal sealed class V6CaptureFlow
             var op = plan[step.Operation];
             retain[pc] |= op.Permission is not null || op.Place is not null ||
                 op.Selection is not null || op.PersistentOperandId is not null ||
-                op.Execution == V6ExecutionShape.Invocation || op.Value.Operator is "PLUS" or "EQ" ||
+                op.Execution == V6ExecutionShape.Invocation || (V6Arithmetic.IsOperator(op.Value.Operator) || op.Value.Operator == "EQ") ||
                 op.Value.EvaluatedReferenceInput || op.Value.Required != V6Rights.None;
             if (step.Alternate >= 0 && step.Alternate < retain.Length)
                 retain[step.Alternate] = true;
@@ -527,7 +527,7 @@ internal sealed class V6CaptureFlow
                     break;
                 case StepKind.FrameExit:
                 {
-                    var next = Complete(op, state);
+                    var next = Complete(op, state, rootFrame: context.Root < 0 && context.Site == -1);
                     if (state.Repeat.Contains(step.Frame))
                         Send(context, step.Alternate, next with
                         {
@@ -575,7 +575,7 @@ internal sealed class V6CaptureFlow
                         // caller-entry substitution is published as a proof.
                     }
                     else
-                        Send(context, pc + 1, Complete(op, state));
+                        Send(context, pc + 1, Complete(op, state, rootFrame: context.Root < 0 && context.Site == -1));
                     break;
             }
         }
@@ -994,7 +994,7 @@ internal sealed class V6CaptureFlow
         return [Opaque(id, new(V6ValueKind.Unknown), node.Span, V6CarrierProjection.Locator(node), "missing")];
     }
 
-    private Witness[] Evaluate(V6SemanticOperation op, State state)
+    private Witness[] Evaluate(V6SemanticOperation op, State state, bool rootFrame)
     {
         var node = op.Value;
         var span = node.Span;
@@ -1051,8 +1051,8 @@ internal sealed class V6CaptureFlow
                     .DistinctBy(value => value.Id).OrderBy(value => value.Id).ToArray();
             return child;
         }
-        if (node.Operator == "PLUS" && op.Inputs.Count == 2)
-            return [EvaluateAddition(op, state, validate: false)];
+        if (V6Arithmetic.IsOperator(node.Operator) && op.Inputs.Count is 1 or 2)
+            return [EvaluateArithmetic(op, state, validate: false, rootFrame)];
         if (node.Kind is V6BoundKind.List or V6BoundKind.GroupedResult)
         {
             work.Charge(span, op.Inputs.Count);
@@ -1138,31 +1138,87 @@ internal sealed class V6CaptureFlow
             Provenance = new(V6CarrierSafety.KnownSafe, node.Span, null, null)
         }, null, false);
 
-    private Witness EvaluateAddition(V6SemanticOperation op, State state, bool validate)
+    private Witness EvaluateArithmetic(V6SemanticOperation op, State state, bool validate, bool rootFrame)
     {
         var node = op.Value;
-        var left = Choice(op.Inputs[0], Values(state, op.Inputs[0]), plan[op.Inputs[0]].Value.Span, null);
-        var right = Choice(op.Inputs[1], Values(state, op.Inputs[1]), plan[op.Inputs[1]].Value.Span, null);
-        var key = "addition:" + left.Id + ":" + right.Id;
-        if (witnesses.TryGetValue((op.Id, key), out var existing))
-            return existing;
+        var span = node.OperatorSpan ?? node.Span;
+        var first = Values(state, op.Inputs[0]);
+        var second = op.Inputs.Count == 2 ? Values(state, op.Inputs[1]) : null;
         try
         {
-            if (V6CarrierProjection.AdditionShape(node, left.Shape, right.Shape, work) is { } relation)
+            if (node.Operator == "PLUS" && second is not null)
             {
-                var depth = Math.Max(left.Depth, right.Depth);
-                return Intern(op.Id, key, relation, null, left.CarriesReference || right.CarriesReference, depth);
+                var left = Choice(op.Inputs[0], first, plan[op.Inputs[0]].Value.Span, null);
+                var right = Choice(op.Inputs[1], second, plan[op.Inputs[1]].Value.Span, null);
+                var key = "addition:" + left.Id + ":" + right.Id;
+                if (witnesses.TryGetValue((op.Id, key), out var existing))
+                    return existing;
+                if (V6CarrierProjection.AdditionShape(node, left.Shape, right.Shape, work) is { } relation)
+                    return Intern(op.Id, key, relation, null, left.CarriesReference || right.CarriesReference,
+                        Math.Max(left.Depth, right.Depth));
+
+                var a = CommonScalar(first, 0, unwrapList: true);
+                var b = CommonScalar(second, 1, unwrapList: true);
+                if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
+                {
+                    var kind = V6CarrierProjection.SingletonArithmeticKind(left.Shape, right.Shape, node.Span, work);
+                    if (kind is null)
+                        throw work.Error("binder", "E_TYPE", "Arithmetic requires compatible operands.", span);
+                    return Scalar(op.Id, node, kind.Value, "evaluated-arithmetic");
+                }
+                return Result(V6Arithmetic.Evaluate("PLUS", a, b, span, work));
             }
-            var kind = V6CarrierProjection.SingletonArithmeticKind(left.Shape, right.Shape, node.Span, work);
-            if (kind is null)
-                throw work.Error("binder", "E_TYPE", "Arithmetic requires compatible operands.", node.OperatorSpan ?? node.Span);
-            if (V6CarrierProof.IsScalar(node.Value.Kind) && InputsMatch(op, state))
-                return Static(node);
-            return Scalar(op.Id, node, kind.Value, key);
+            return Result(V6Arithmetic.Evaluate(node.Operator!, CommonScalar(first, 0),
+                second is null ? null : CommonScalar(second, 1), span, work));
         }
-        catch (V6BindFailure failure) when (!validate && failure.Diagnostic.Code is ("E_TYPE" or "E_EMPTY" or "E_NULL"))
+        catch (V6BindFailure failure) when (!validate && V6Arithmetic.IsDiagnostic(failure.Diagnostic.Code))
         {
-            return Opaque(op.Id, new(V6ValueKind.Unknown), node.Span, null, "addition");
+            return Opaque(op.Id, new(V6ValueKind.Unknown), node.Span, null, "arithmetic");
+        }
+
+        V6BoundValue CommonScalar(Witness[] inputs, int operand, bool unwrapList = false)
+        {
+            // Root lexical reads invalidated by enclosing effects have a
+            // conservative B2 contract. Invocation-local evaluated facts
+            // and direct expression results use their actual witnesses.
+            var hint = plan[op.Inputs[operand]].Value;
+            if (rootFrame && hint is { Kind: V6BoundKind.Read, Value.Kind: V6ValueKind.Unknown,
+                OperationBinding: null, Route: { } route } && !fixedSlots.Contains(route.SymbolId))
+                return new(V6ValueKind.Unknown);
+            work.Charge(span, inputs.Length);
+            V6BoundValue? common = null;
+            foreach (var input in inputs)
+            {
+                var shape = input.Shape;
+                var value = shape.Value;
+                if (unwrapList && value.Kind == V6ValueKind.List)
+                    value = V6CarrierProjection.SelectedElement(shape, 1, work)?.Value ?? new(V6ValueKind.Unknown);
+                if (common is null)
+                    common = value;
+                else if (common.Kind != value.Kind)
+                    return new(V6ValueKind.Unknown);
+                else if (!V6Arithmetic.SameConstant(common.Constant, value.Constant))
+                    common = new(common.Kind);
+            }
+            return common ?? new(V6ValueKind.Unknown);
+        }
+
+        Witness Result(V6BoundValue value)
+        {
+            if (value.Kind == node.Value.Kind && V6Arithmetic.SameConstant(value.Constant, node.Value.Constant))
+                return Static(node);
+            if (value.Constant is null)
+                return Scalar(op.Id, node, value.Kind, "evaluated-arithmetic");
+            if (value.Constant is string text)
+                work.ChargeLength(span, text.Length);
+            var key = value.Constant is double decimalValue
+                ? FormattableString.Invariant($"arithmetic:decimal:{BitConverter.DoubleToInt64Bits(decimalValue)}")
+                : FormattableString.Invariant($"arithmetic:{value.Kind}:{value.Constant}");
+            return Intern(op.Id, key, new(V6BoundKind.Literal, node.Span, value, [])
+            {
+                ScalarOnly = true,
+                Provenance = new(V6CarrierSafety.KnownSafe, node.Span, null, null)
+            }, null, false);
         }
     }
 
@@ -1448,12 +1504,12 @@ internal sealed class V6CaptureFlow
         };
     }
 
-    private State Complete(V6SemanticOperation op, State state, Witness[]? callResult = null)
+    private State Complete(V6SemanticOperation op, State state, Witness[]? callResult = null, bool rootFrame = false)
     {
         var node = op.Value;
         var span = node.Span;
         var value = needed[op.Id] ? callResult is { Length: > 0 } ? callResult :
-            Evaluate(op, state) : null;
+            Evaluate(op, state, rootFrame) : null;
         if (node.Bind is { } bind && op.PersistentOperandId is int operand)
         {
             var rhs = Values(state, operand);
@@ -1730,10 +1786,10 @@ internal sealed class V6CaptureFlow
                     bool KnownCommand(Witness[] values) => values.Length != 0 &&
                         values.All(value => V6EqualityTypes.ContainsCommand(value.Shape, work, inspectReferences: true));
                 }
-                if (op.Value.Operator == "PLUS" && op.Inputs.Count == 2)
+                if (V6Arithmetic.IsOperator(op.Value.Operator) && op.Inputs.Count is 1 or 2)
                 {
-                    try { _ = EvaluateAddition(op, state, validate: true); }
-                    catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_TYPE" or "E_EMPTY" or "E_NULL")
+                    try { _ = EvaluateArithmetic(op, state, validate: true, rootFrame: context.Root < 0 && context.Site == -1); }
+                    catch (V6BindFailure failure) when (V6Arithmetic.IsDiagnostic(failure.Diagnostic.Code))
                     {
                         rejected = Earlier(rejected, failure);
                     }

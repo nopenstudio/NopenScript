@@ -552,7 +552,7 @@ internal static partial class V6StaticBinder
                     var value = BindConstrained(children[0], scope, frame, depth,
                         candidate => RequireBoolean(candidate, children[1].Span));
                     return new(V6BoundKind.Unary, node.Span,
-                        new(V6ValueKind.Int, value.Value.Constant is long flag ? 1 - flag : null),
+                        V6Arithmetic.Evaluate("NOT", value.Value, null, children[1].Span, work),
                         [value], "NOT", children[1].Span);
                 }
                 case "postfix" when children.Length > 1 && children[1].Category == "selector":

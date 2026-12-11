@@ -50,7 +50,7 @@ internal static partial class V6StaticBinder
 
             var input = BindConstrained(operand, scope, frame, depth, candidate =>
             {
-                if (candidate.Value.Kind != V6ValueKind.Unknown && !Numeric(candidate.Value.Kind))
+                if (candidate.Value.Kind != V6ValueKind.Unknown && !V6Arithmetic.Numeric(candidate.Value.Kind))
                     throw work.Error("binder", "E_TYPE", "Negation requires a numeric singleton.", op.Span);
             });
             return Negated(whole.Span, op.Span, input);
@@ -58,19 +58,7 @@ internal static partial class V6StaticBinder
 
         private V6BoundNode Negated(SourceSpan whole, SourceSpan op, V6BoundNode input)
         {
-            var value = input.Value;
-            if (value.Constant is long v)
-            {
-                if (v == long.MinValue)
-                    throw work.Error("binder", "E_RANGE", "Integer negation overflows.", op);
-                value = new(V6ValueKind.Int, -v);
-            }
-            else if (value.Constant is byte b)
-                value = new(V6ValueKind.Int, -(long)b);
-            else if (value.Constant is double d)
-                value = new(V6ValueKind.Decimal, -d);
-            else if (value.Kind is not (V6ValueKind.Int or V6ValueKind.Decimal or V6ValueKind.Unknown))
-                throw work.Error("binder", "E_TYPE", "Negation requires a numeric singleton.", op);
+            var value = V6Arithmetic.Evaluate("MINUS", input.Value, null, op, work);
             return new V6BoundNode(V6BoundKind.Unary, whole, value, [input], "MINUS", op)
             {
                 ScalarOnly = true, HasFlowEffects = input.HasFlowEffects,
@@ -326,41 +314,7 @@ internal static partial class V6StaticBinder
                     return Make(new(V6ValueKind.Unknown)) with
                     { ScalarOnly = true, Provenance = new(V6CarrierSafety.KnownSafe, span, null, null) };
             }
-            if (kind == "PLUS" && a.Constant is string s && b.Constant is string t &&
-                a.Kind == V6ValueKind.Text && b.Kind == V6ValueKind.Text)
-            {
-                work.ChargeLength(op.Span, s.Length);
-                work.ChargeLength(op.Span, t.Length);
-                return Make(new(V6ValueKind.Text, s + t));
-            }
-            if (!Numeric(a.Kind) || !Numeric(b.Kind))
-                throw work.Error("binder", "E_TYPE", "Arithmetic requires compatible operands.", op.Span);
-            if (kind == "SLASH" && b.Constant is 0L or (byte)0 or 0d)
-                throw work.Error("binder", "E_DIV_ZERO", "Division by zero.", op.Span);
-
-            bool real = a.Kind == V6ValueKind.Decimal || b.Kind == V6ValueKind.Decimal;
-            if (a.Constant is null || b.Constant is null)
-                return Make(new(real ? V6ValueKind.Decimal : V6ValueKind.Int));
-            try
-            {
-                if (real)
-                {
-                    var x = Convert.ToDouble(a.Constant, CultureInfo.InvariantCulture);
-                    var y = Convert.ToDouble(b.Constant, CultureInfo.InvariantCulture);
-                    var realResult = kind switch { "PLUS" => x + y, "MINUS" => x - y, "STAR" => x * y, _ => x / y };
-                    if (!double.IsFinite(realResult))
-                        throw new OverflowException();
-                    return Make(new(V6ValueKind.Decimal, realResult));
-                }
-                var m = Convert.ToInt64(a.Constant, CultureInfo.InvariantCulture);
-                var n = Convert.ToInt64(b.Constant, CultureInfo.InvariantCulture);
-                var result = kind switch { "PLUS" => checked(m + n), "MINUS" => checked(m - n), "STAR" => checked(m * n), _ => m / n };
-                return Make(new(V6ValueKind.Int, result));
-            }
-            catch (OverflowException)
-            {
-                throw work.Error("binder", "E_RANGE", "Arithmetic result is outside its type range.", op.Span);
-            }
+            return Make(V6Arithmetic.Evaluate(kind, a, b, op.Span, work));
         }
 
         private V6BoundNode Consume(V6BoundNode reference)
@@ -413,8 +367,6 @@ internal static partial class V6StaticBinder
                     shape?.AuthorityMask ?? binding?.AuthorityMask ?? carrier.AuthorityMask,
             };
         }
-
-        private static bool Numeric(V6ValueKind kind) => kind is V6ValueKind.Int or V6ValueKind.Decimal or V6ValueKind.Byte;
 
         private void RequireBoolean(V6BoundNode value, SourceSpan span)
         {
