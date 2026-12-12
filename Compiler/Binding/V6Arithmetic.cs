@@ -13,29 +13,62 @@ internal static class V6Arithmetic
     internal static bool SameConstant(object? left, object? right) =>
         left is double a && right is double b
             ? BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b)
-            : Equals(left, right);
+            : left is string s && right is V6TextRope r
+                ? r.Equals(s)
+                : Equals(left, right);
 
     internal static bool IsDiagnostic(string code) =>
         code is "E_TYPE" or "E_EMPTY" or "E_NULL" or "E_DIV_ZERO" or "E_RANGE";
 
-    internal static V6BoundValue Evaluate(string op, V6BoundValue left, V6BoundValue? right,
+    internal static void ValidateCondition(V6BoundValue value, SourceSpan span, V6BindingWork work)
+    {
+        if (value.Kind == V6ValueKind.Null)
+            throw work.Error("binder", "E_NULL", "Cannot consume a null value.", span);
+        if (value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown) ||
+            value.Constant is long flag && flag is not (0 or 1))
+            throw work.Error("binder", "E_TYPE", "A condition requires integer zero or one.", span);
+    }
+
+    internal static V6BoundValue EvaluateEquality(V6BoundValue left, V6BoundValue right,
         SourceSpan span, V6BindingWork work)
+    {
+        if (left.Kind == V6ValueKind.Null || right.Kind == V6ValueKind.Null)
+            throw work.Error("binder", "E_NULL", "Cannot consume a null value.", span);
+        if (left.Kind == V6ValueKind.Command || right.Kind == V6ValueKind.Command)
+            throw work.Error("binder", "E_TYPE", "Commands cannot be compared.", span);
+        if (left.Kind == V6ValueKind.Unknown || right.Kind == V6ValueKind.Unknown ||
+            !V6CarrierProof.IsScalar(left.Kind) || !V6CarrierProof.IsScalar(right.Kind) ||
+            left.Constant is null || right.Constant is null)
+            return new(V6ValueKind.Int);
+        if (left.Kind != right.Kind)
+            return new(V6ValueKind.Int, 0L);
+        if (left.Constant is string text && right.Constant is string)
+            work.ChargeLength(span, text.Length);
+        return new(V6ValueKind.Int, SameConstant(left.Constant, right.Constant) ? 1L : 0L);
+    }
+
+    internal static V6BoundValue Evaluate(string op, V6BoundValue left, V6BoundValue? right,
+        SourceSpan span, V6BindingWork work, V6TextTable? texts = null)
     {
         if (left.Kind == V6ValueKind.Null || right?.Kind == V6ValueKind.Null)
             throw work.Error("binder", "E_NULL", "Cannot consume a null value.", span);
         if (op == "NOT")
         {
-            if (left.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown) ||
-                left.Constant is long flag && flag is not (0 or 1))
-                throw work.Error("binder", "E_TYPE", "A condition requires integer zero or one.", span);
+            ValidateCondition(left, span, work);
             return new(V6ValueKind.Int, left.Constant is long n ? 1 - n : null);
         }
         if (op == "PLUS" && left.Kind == V6ValueKind.Text && right?.Kind == V6ValueKind.Text)
         {
+            if (left.Constant is null || right.Constant is null)
+                return new(V6ValueKind.Text);
+            if (texts is not null)
+                return new(V6ValueKind.Text, texts.Concat(left.Constant, right.Constant, span));
             if (left.Constant is not string a || right.Constant is not string b)
                 return new(V6ValueKind.Text);
             work.ChargeLength(span, a.Length);
             work.ChargeLength(span, b.Length);
+            if (b.Length > int.MaxValue - a.Length)
+                throw work.Error("binder", "E_RESOURCE", "Text constant exceeds supported length.", span);
             return new(V6ValueKind.Text, a + b);
         }
         if (left.Kind == V6ValueKind.Unknown || right?.Kind == V6ValueKind.Unknown)
@@ -70,7 +103,7 @@ internal static class V6Arithmetic
             return new(kind, right is null ? checked(-m) : op switch
             {
                 "PLUS" => checked(m + n), "MINUS" => checked(m - n), "STAR" => checked(m * n),
-                "SLASH" => m / n, _ => throw new InvalidOperationException("Unknown arithmetic operator.")
+                "SLASH" => checked(m / n), _ => throw new InvalidOperationException("Unknown arithmetic operator.")
             });
         }
         catch (OverflowException)

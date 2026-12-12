@@ -504,7 +504,10 @@ internal static partial class V6StaticBinder
                 {
                     var test = BindConstrained(children[0],scope,frame,depth,
                         value => RequireBoolean(value,children[1].Span));
-                    return Wrap(V6BoundKind.Conditional, test, Following(test, () => BindAt(children.Length - 1)));
+                    return Wrap(V6BoundKind.Conditional, test, Following(test, () => BindAt(children.Length - 1))) with
+                    {
+                        Operator = "IF", OperatorSpan = children[1].Span
+                    };
                 }
                 case "repetition":
                     return Wrap(V6BoundKind.Repeat);

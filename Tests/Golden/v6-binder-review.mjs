@@ -226,12 +226,19 @@ const coreCases = [
   }],
   ['nested RHS effects invalidate prior facts and grouped local reads agree',()=>{
     for(const text of ['X: 2. Y: ({ X: 0. }). 1/X tut.','X: 0. Y: ({ X: 2. }). 1/X tut.']) {
-      const out=bind(text);
-      assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
-      const division=out.root.find(n=>n.kind==='Binary'&&n.operator==='SLASH');
+      const staticOut=bind(text,[],()=>({staticOnly:true}));
+      assert.equal(staticOut.status,'ok',JSON.stringify(staticOut.diagnostics));
+      const division=staticOut.root.find(n=>n.kind==='Binary'&&n.operator==='SLASH');
       assert(division);
       assert.equal(division.value.constant,null);
     }
+    const zeroText='X: 2. Y: ({ X: 0. }). 1/X tut.';
+    denial(bind(zeroText),'binder','E_DIV_ZERO',zeroText,'/');
+    const safeOut=bind('X: 0. Y: ({ X: 2. }). 1/X tut.');
+    assert.equal(safeOut.status,'ok',JSON.stringify(safeOut.diagnostics));
+    const safeDivision=safeOut.root.find(n=>n.kind==='Binary'&&n.operator==='SLASH');
+    assert(safeDivision);
+    assert.equal(safeDivision.value.constant,null);
     const out=bind('X: 2. (X)+3 tut.');
     assert.equal(out.status,'ok',JSON.stringify(out.diagnostics));
     assert(out.root.some(n=>n.kind==='Binary'&&n.value.constant===5));

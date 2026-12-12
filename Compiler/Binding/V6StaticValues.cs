@@ -295,12 +295,7 @@ internal static partial class V6StaticBinder
             if (a.Kind == V6ValueKind.Null || b.Kind == V6ValueKind.Null)
                 throw work.Error("binder", "E_NULL", "Cannot consume a null value.", op.Span);
             if (kind == "EQ")
-            {
-                 if (a.Constant is string text)
-                    work.ChargeLength(op.Span, text.Length);
-                return Make(new(V6ValueKind.Int, a.Constant is not null && b.Constant is not null
-                    ? a == b ? 1L : 0L : null));
-            }
+                return Make(V6Arithmetic.EvaluateEquality(a, b, op.Span, work));
             if (kind == "PLUS" && (a.Kind == V6ValueKind.List || b.Kind == V6ValueKind.List))
             {
                 if (a.Kind == V6ValueKind.List && ListLength(left) == 0 ||
@@ -368,12 +363,8 @@ internal static partial class V6StaticBinder
             };
         }
 
-        private void RequireBoolean(V6BoundNode value, SourceSpan span)
-        {
-            if (value.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown) ||
-                value.Value.Constant is long flag && flag is not (0 or 1))
-                throw work.Error("binder", "E_TYPE", "A condition requires integer zero or one.", span);
-        }
+        private void RequireBoolean(V6BoundNode value, SourceSpan span) =>
+            V6Arithmetic.ValidateCondition(value.Value, span, work);
 
         private V6BoundNode Parameter(V6SyntaxCandidate node, V6SyntaxCandidate[] children, Scope scope, Frame? frame)
         {

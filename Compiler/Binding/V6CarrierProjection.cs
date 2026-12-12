@@ -463,6 +463,11 @@ internal static class V6CarrierProjection
         var span = operation.Span;
         if (left.Value.Kind == V6ValueKind.Null || right.Value.Kind == V6ValueKind.Null)
             throw work.Error("binder", "E_NULL", "Cannot consume a null value.", operation.OperatorSpan ?? span);
+        if (IsDirectScalarSingleton(left) && IsDirectScalarSingleton(right))
+        {
+            work.Charge(span, 2);
+            return null;
+        }
         var memo = new Dictionary<V6BoundNode, Lengths>(ReferenceEqualityComparer.Instance);
         var l = SegmentLengths(left, memo, span, work);
         var r = SegmentLengths(right, memo, span, work);
@@ -542,6 +547,11 @@ internal static class V6CarrierProjection
             return V6CarrierProof.ForChoice(leaves, span, Locator(root), work);
         }
     }
+
+    private static bool IsDirectScalarSingleton(V6BoundNode node) =>
+        node.SelectionAlternatives is null && node.PayloadShape is null &&
+        node.ResultContributions is null && node.Kind != V6BoundKind.Group &&
+        (node.ScalarOnly || V6CarrierProof.IsScalar(node.Value.Kind) && node.Value.Kind != V6ValueKind.Null);
 
     internal static V6ValueKind? SingletonArithmeticKind(V6BoundNode left, V6BoundNode right,
         SourceSpan span, V6BindingWork work)

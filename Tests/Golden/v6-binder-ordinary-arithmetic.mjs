@@ -12,7 +12,7 @@ function bind(text, hosts=[], staticOnly=false) {
   const input={version:1,language:'6.0',id:'ordinary-arithmetic',stage:'binder',staticOnly,
     input:{sourceId,bytesBase64:Buffer.from(text).toString('base64')},
     bindingInput:{project,hosts,capabilities:[],frames:[]}};
-  const result=spawnSync('dotnet',[dll],{input:JSON.stringify(input),encoding:'utf8',timeout:60000});
+  const result=spawnSync('dotnet',[dll],{input:JSON.stringify(input),encoding:'utf8',timeout:60000,maxBuffer:32*1024*1024});
   assert.ifError(result.error);
   assert.equal(result.status,0,result.stderr);
   return JSON.parse(result.stdout);
@@ -76,6 +76,41 @@ const cases = [
     const unknown = bind('12 / D tut.',[dynamic]);
     assert.equal(unknown.status,'ok',JSON.stringify(unknown.diagnostics??unknown));
     assert.equal(unknown.root.find(node=>node.operator==='SLASH').value.constant,null);
+  }],
+  ['root and callable scopes agree on converged ordinary arithmetic diagnostics', () => {
+    const cond = {path:['C'],entityId:'cond',value:{kind:'Int'},signatures:[]};
+    const cond2 = {path:['D'],entityId:'cond2',value:{kind:'Int'},signatures:[]};
+    reject('X: 2. Y: ({ X: 0. }). 1/X tut.', [], false, 'binder', 'E_DIV_ZERO', '/');
+    reject('oluştur |F|: Tam Sayı { X: 2. Y: ({ X: 0. }). 1/X tut. } (1)u F.', [], false, 'binder', 'E_DIV_ZERO', '/');
+    reject('N: 0. C ise { N: 0. } 1/N tut.', [cond], false, 'binder', 'E_DIV_ZERO', '/');
+    reject('N: 0. C ise { N: 0.0. } 1/N tut.', [cond], false, 'binder', 'E_DIV_ZERO', '/');
+    const mixed = bind('N: 0. C ise { N: 1. } 1/N tut.', [cond]);
+    assert.equal(mixed.status, 'ok', JSON.stringify(mixed.diagnostics ?? mixed));
+    const partial = bind('N: 0. C ise { N: 1. } D ise { Y: 1 / N. 1 / (Y - 1) tut. }', [cond, cond2]);
+    assert.equal(partial.status, 'ok', JSON.stringify(partial.diagnostics ?? partial));
+  }],
+  ['evaluated condition and scalar equality parity across root, branches and callables', () => {
+    const cond = {path:['C'],entityId:'cond',value:{kind:'Int'},signatures:[]};
+    reject('N: 2. C ise { N: 3. } N değil tut.', [cond], false, 'binder', 'E_TYPE', 'değil');
+    reject('N: 2. C ise { N: 3. } N ise { 1 tut. }', [cond], false, 'binder', 'E_TYPE', 'ise');
+    reject('oluştur |F|: Tam Sayı { 1. Parametrenin ise { 1 tut. } } (2)ın F.', [], false, 'binder', 'E_TYPE', 'ise');
+    reject('X: 2. Y: ({ X: 2. }). 1 / ((X = 2) değil) tut.', [], false, 'binder', 'E_DIV_ZERO', '/');
+    const okBool = bind('N: 0. C ise { N: 1. } N değil tut.', [cond]);
+    assert.equal(okBool.status, 'ok', JSON.stringify(okBool.diagnostics ?? okBool));
+    const okBranch = bind('N: 0. C ise { N: 1. } N ise { 1 tut. }', [cond]);
+    assert.equal(okBranch.status, 'ok', JSON.stringify(okBranch.diagnostics ?? okBranch));
+  }],
+  ['evaluated text rope preserves exact equality, loop convergence and 1024-operand capacity', () => {
+    reject('X: "c". Y: "bc". 1 / ((("ab" + X) = ("a" + Y)) değil) tut.', [], false, 'binder', 'E_DIV_ZERO', '/');
+    const unequal = bind('X: "c". Y: "bd". 1 / ((("ab" + X) = ("a" + Y)) değil) tut.');
+    assert.equal(unequal.status, 'ok', JSON.stringify(unequal.diagnostics ?? unequal));
+    const loop = bind('X: "a". { X: X + "a". 0 ise { tekrarla. } } X + "b" tut.');
+    assert.equal(loop.status, 'ok', JSON.stringify(loop.diagnostics ?? loop));
+    const chunk = '"' + 'x'.repeat(64) + '"';
+    const chain = 'X: ' + chunk + '. X + ' + Array(1023).fill(chunk).join(' + ') + ' tut.';
+    const large = bind(chain);
+    assert.equal(large.status, 'ok', JSON.stringify(large.diagnostics ?? large));
+    assert(large.workUnits <= large.workLimit);
   }],
 ];
 let failures=0;
