@@ -5,13 +5,14 @@ import {spawnSync} from 'node:child_process';
 const dll=process.argv[2]??'Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll';
 const sourceId='ordinary-arithmetic.ns';
 const origin={packageRef:'review/provider',sourceId:null,span:null};
-function bind(text, hosts=[], staticOnly=false) {
+function bind(text, hosts=[], staticOnly=false, capabilities=[]) {
   const project={moduleId:'ordinary-arithmetic',ntMode:false,aliases:[],imports:hosts.map(host=>({
-    localName:host.path.at(-1),ownerPath:host.path.slice(0,-1),entityId:host.entityId,kind:'Object',origin
+    localName:host.path.at(-1),ownerPath:host.path.slice(0,-1),entityId:host.entityId,
+    kind:host.signatures?.length?'Callable':'Object',origin
   }))};
   const input={version:1,language:'6.0',id:'ordinary-arithmetic',stage:'binder',staticOnly,
     input:{sourceId,bytesBase64:Buffer.from(text).toString('base64')},
-    bindingInput:{project,hosts,capabilities:[],frames:[]}};
+    bindingInput:{project,hosts,capabilities,frames:[]}};
   const result=spawnSync('dotnet',[dll],{input:JSON.stringify(input),encoding:'utf8',timeout:60000,maxBuffer:32*1024*1024});
   assert.ifError(result.error);
   assert.equal(result.status,0,result.stderr);
@@ -111,6 +112,55 @@ const cases = [
     const large = bind(chain);
     assert.equal(large.status, 'ok', JSON.stringify(large.diagnostics ?? large));
     assert(large.workUnits <= large.workLimit);
+  }],
+  ['lexical slot rebinding preserves pre-existing source Fiil alias identity', () => {
+    const decl = 'oluştur |F|: () { 1 tut. } ';
+    const cond = {path:['C'],entityId:'cond',value:{kind:'Int'},signatures:[]};
+    for (const staticOnly of [true, false]) {
+      const plus = bind(decl + 'X: F. F: 9. F + 1 tut.', [], staticOnly);
+      assert.equal(plus.status, 'ok', JSON.stringify(plus.diagnostics ?? plus));
+      assert.equal(plus.root.find(node => node.operator === 'PLUS').value.constant, 10);
+      const eq = bind(decl + 'X: F. F: 9. F = 9 tut.', [], staticOnly);
+      assert.equal(eq.status, 'ok', JSON.stringify(eq.diagnostics ?? eq));
+      assert.equal(eq.root.find(node => node.operator === 'EQ').value.constant, 1);
+      reject(decl + 'X: F. F: 9. X = 1 tut.', [], staticOnly, 'binder', 'E_TYPE', '=');
+      reject(decl + 'X: F. F: 9. 1 + X tut.', [], staticOnly, 'binder', 'E_TYPE', '+');
+      reject(decl + 'X: F. F: 9. 1 / X tut.', [], staticOnly, 'binder', 'E_TYPE', '/');
+      reject(decl + 'X: F. C ise { F: 9. } X = 1 tut.', [cond], staticOnly, 'binder', 'E_TYPE', '=');
+      const dyn = bind(decl + 'C ise { F: 9. } F = 1 tut.', [cond], staticOnly);
+      assert.equal(dyn.status, 'ok', JSON.stringify(dyn.diagnostics ?? dyn));
+      assert.equal(dyn.root.find(node => node.operator === 'EQ').value.constant, null);
+    }
+  }],
+  ['lexical slot rebinding preserves imported object and nominal receiver aliases', () => {
+    const panel = {path:['Panel'],entityId:'panel',value:{kind:'Int',constant:7},signatures:[]};
+    for (const staticOnly of [true, false]) {
+      const aliasOk = bind('X: Panel. Panel: "abc". X + 1 tut.', [panel], staticOnly);
+      assert.equal(aliasOk.status, 'ok', JSON.stringify(aliasOk.diagnostics ?? aliasOk));
+      assert.equal(aliasOk.root.find(node => node.operator === 'PLUS').value.constant, 8);
+      const reboundOk = bind('X: Panel. Panel: "abc". Panel + "d" tut.', [panel], staticOnly);
+      assert.equal(reboundOk.status, 'ok', JSON.stringify(reboundOk.diagnostics ?? reboundOk));
+      assert.equal(reboundOk.root.find(node => node.operator === 'PLUS').value.constant, 'abcd');
+      reject('X: Panel. Panel: "abc". Panel + 1 tut.', [panel], staticOnly, 'binder', 'E_TYPE', '+');
+    }
+    const screen = {path:['Ekran'],entityId:'screen',value:{kind:'Reference'},nominalName:'Screen',signatures:[]};
+    const append = {
+      path:['ekle'],entityId:'append',value:{kind:'Command'},
+      signatures:[{
+        id:'append/int',convention:'External',
+        receiver:{mode:'Ref',type:'Reference',required:'Transfer',nominalName:'Screen'},
+        destination:null,
+        explicit:[{mode:'Value',type:'Int',required:'None'}]
+      }]
+    };
+    for (const staticOnly of [true, false]) {
+      const aliasCall = bind('X: Ekran. Ekran: 7. X a 1 ekle.', [screen, append], staticOnly);
+      assert.equal(aliasCall.status, 'ok', JSON.stringify(aliasCall.diagnostics ?? aliasCall));
+      const reboundBad = bind('X: Ekran. Ekran: 7. Ekran a 1 ekle.', [screen, append], staticOnly);
+      assert.equal(reboundBad.status, 'diagnostic', JSON.stringify(reboundBad));
+      assert.equal(reboundBad.diagnostics[0].stage, 'binder');
+      assert.equal(reboundBad.diagnostics[0].code, 'E_TYPE');
+    }
   }],
 ];
 let failures=0;

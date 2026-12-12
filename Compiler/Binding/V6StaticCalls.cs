@@ -211,20 +211,22 @@ internal static partial class V6StaticBinder
             work.ChargeLength(span, route.SymbolId.Length);
             hostBySymbol.TryGetValue(route.SymbolId, out var host);
             var binding = OperationFact(route, span);
+            var originalHost = IsOriginalHostBinding(route, host, binding);
+            var borrowedHost = originalHost && host!.Borrowed;
             var value = read ? binding?.Value ?? ReadValue(route, V6ValueKind.Unknown, span) :
                 new(symbol.Kind == V6DeclarationKind.Callable ? V6ValueKind.Command : V6ValueKind.Reference);
             var roleSpan = surface.RoleSpan ?? span;
             var alias = binding?.Alias;
-            var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: host?.Borrowed == true) :
+            var request = rights != V6Rights.None ? new V6PermissionRequest(route, rights, rights, roleSpan, Borrowed: borrowedHost) :
                 node.Category == "NAME" && (symbol.EntityId is not null || alias is not null) ?
-                    new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: host?.Borrowed == true) : null;
+                    new(route, V6Rights.Access, V6Rights.Access, span, Borrowed: borrowedHost) : null;
             if (request is not null)
                 request = request with
                 { SourceCeilings = alias, AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023 };
             return new V6BoundNode(read ? V6BoundKind.Read : V6BoundKind.Reference, node.Span, value, traversed,
                 OperatorSpan: surface.RoleSpan, Route: route,
                 Request: request,
-                Requested: rights, Borrowed: !read && host?.Borrowed == true, OperandSpan: span, Placement: surface.Placement, TerminalNameSpan: span)
+                Requested: rights, Borrowed: !read && borrowedHost, OperandSpan: span, Placement: surface.Placement, TerminalNameSpan: span)
             {
                 AliasCeilings = alias,
                 AuthorityMask = read && V6CarrierProof.IsScalar(value.Kind) ? (V6Rights)1023 :
@@ -735,13 +737,14 @@ internal static partial class V6StaticBinder
                 return slot.NominalModule is null &&
                     V6SyntaxContext.CanonicalSpelling(sourceType) == V6SyntaxContext.CanonicalSpelling(nominal);
             }
-            if (hostBySymbol.TryGetValue(route.SymbolId, out var host))
+            if (hostBySymbol.TryGetValue(route.SymbolId, out var host) &&
+                IsOriginalHostBinding(route, host, value.OperationBinding))
                 return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
             for (var ceiling = value.AliasCeilings; ceiling is not null; ceiling = ceiling.Previous)
             {
                 work.ChargeLength(value.Span, ceiling.Route.SymbolId.Length);
                 if (hostBySymbol.TryGetValue(ceiling.Route.SymbolId, out host) &&
-                    value.OperationBinding?.Storage.Entity == host.EntityId)
+                    value.OperationBinding?.Storage == new V6StorageIdentity(host.EntityId, 0))
                     return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
             }
             return false;

@@ -169,7 +169,6 @@ internal sealed class V6CaptureFlow
                 continue;
             var body = plan[declaration.Inputs[0]];
             var owner = bodyScopes.GetValueOrDefault(body.Value.Span, -1);
-            fixedSlots.Add(summary.SymbolId);
             needed[body.Id] = true;
             graphs.Add(summary.SymbolId, Compile(body.Id, owner, summary));
         }
@@ -774,11 +773,17 @@ internal sealed class V6CaptureFlow
         var payload = initial is not null
             ? Static(V6CarrierProjection.Snapshot(initial, sourceSpan, route, work))
             : Opaque(-1, new(V6ValueKind.Unknown), sourceSpan, route, "entry");
-        fact = InternFact(route, new(route.EntityId, 0), null, fixedSlots.Contains(route.SymbolId),
+        fact = InternFact(route, new(route.EntityId, 0), null,
+            fixedSlots.Contains(route.SymbolId) || graphs.ContainsKey(route.SymbolId),
             host?.Borrowed == true, payload, initial is not null, host is not null);
         defaults.Add(route.SymbolId, fact);
         return fact;
     }
+
+    private Fact UnknownEntry(V6Route route) =>
+        InternFact(route, new(route.EntityId, 0), null, false,
+            hosts.GetValueOrDefault(route.SymbolId)?.Borrowed == true,
+            Opaque(-1, new(V6ValueKind.Unknown), sourceSpan, route, "entry"), false, false);
 
     private Fact InternFact(V6Route route, V6StorageIdentity storage, Ceiling? alias,
         bool exact, bool borrowed, Witness payload, bool valid, bool hostDirect = false,
@@ -1642,74 +1647,33 @@ internal sealed class V6CaptureFlow
         if (node.Bind is { } bind && op.PersistentOperandId is int operand)
         {
             var rhs = Values(state, operand);
-            if (fixedSlots.Contains(bind.Target.SymbolId))
+            work.Charge(span, rhs.Length);
+            work.Reserve(span, rhs.Length * 4L);
+            var assigned = new List<Fact>();
+            foreach (var item in rhs)
             {
-                var target = Get(state, bind.Target);
-                work.Charge(span, target.Length + rhs.Length);
-                var storage = target.Select(fact => fact.Storage).ToHashSet();
-                state = Invalidate(state, storage, false);
-                // The imported slot retains its identity; a direct Bind
-                // supplies its actual new payload, not the initial host tag.
-                var slots = state.Slots;
-                if (!slots.ContainsKey(bind.Target.SymbolId))
+                // The executable witness decides the binding. A static
+                // lexical source hint cannot replace a missing witness.
+                if (item.Binding is { } source)
+                    assigned.Add(InternFact(bind.Target, source.Storage, PushCeiling(source.Route, source),
+                        source.Exact, source.Borrowed, source.Payload, source.Valid,
+                        authorityMask: source.AuthorityMask, borrowFrame: source.BorrowFrame));
+                else
                 {
-                    work.ReserveMap(span, slots.Count);
-                    work.Reserve(span, target.Length);
-                    slots = slots.Add(bind.Target.SymbolId, target.Select(Invalid).ToArray());
+                    // Read wrappers carry the operation locator, not new storage.
+                    var payload = item.Shape.PayloadShape is { } shape ? Projected(op.Id, shape) : item;
+                    var detached = payload.Shape.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command) ||
+                        payload.Shape.ScalarOnly || payload.Shape.SelectionAlternatives is not null;
+                    assigned.Add(InternFact(bind.Target, new(bind.Target.EntityId, -op.Id - 1), null,
+                        detached, false, payload, detached || payload.Shape.Value.Kind == V6ValueKind.Command,
+                        authorityMask: payload.Shape.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
+                            payload.Shape.Value.Kind == V6ValueKind.Unknown && !payload.Shape.ScalarOnly
+                            ? payload.Shape.AuthorityMask : (V6Rights)1023));
                 }
-                work.Charge(span, slots.Count);
-                foreach (var pair in slots)
-                {
-                    work.Charge(span, pair.Value.Length);
-                    if (!pair.Value.Any(fact => storage.Contains(fact.Storage)))
-                        continue;
-                    work.ChargeProduct(span, pair.Value.Length, rhs.Length + 1);
-                    work.Reserve(span, (long)pair.Value.Length * (rhs.Length + 1));
-                    var assigned = new List<Fact>();
-                    foreach (var fact in pair.Value)
-                    {
-                        if (!storage.Contains(fact.Storage))
-                            assigned.Add(fact);
-                        else
-                            foreach (var item in rhs)
-                                assigned.Add(InternFact(fact.Route, fact.Storage, fact.Alias, fact.Exact,
-                                    fact.Borrowed, item, true, fact.HostDirect, fact.AuthorityMask, fact.BorrowFrame));
-                    }
-                    work.ReserveMap(span, slots.Count);
-                    slots = slots.SetItem(pair.Key, OrderedFacts(assigned, span));
-                }
-                state = state with { Slots = slots };
             }
-            else
-            {
-                work.Charge(span, rhs.Length);
-                work.Reserve(span, rhs.Length * 4L);
-                var assigned = new List<Fact>();
-                foreach (var item in rhs)
-                {
-                    // The executable witness decides the binding. A static
-                    // lexical source hint cannot replace a missing witness.
-                    if (item.Binding is { } source)
-                        assigned.Add(InternFact(bind.Target, source.Storage, PushCeiling(source.Route, source),
-                            source.Exact, source.Borrowed, source.Payload, source.Valid,
-                            authorityMask: source.AuthorityMask, borrowFrame: source.BorrowFrame));
-                    else
-                    {
-                        // Read wrappers carry the operation locator, not new storage.
-                        var payload = item.Shape.PayloadShape is { } shape ? Projected(op.Id, shape) : item;
-                        var detached = payload.Shape.Value.Kind is not (V6ValueKind.Unknown or V6ValueKind.Reference or V6ValueKind.Command) ||
-                            payload.Shape.ScalarOnly || payload.Shape.SelectionAlternatives is not null;
-                        assigned.Add(InternFact(bind.Target, new(bind.Target.EntityId, -op.Id - 1), null,
-                            detached, false, payload, detached || payload.Shape.Value.Kind == V6ValueKind.Command,
-                            authorityMask: payload.Shape.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command ||
-                                payload.Shape.Value.Kind == V6ValueKind.Unknown && !payload.Shape.ScalarOnly
-                                ? payload.Shape.AuthorityMask : (V6Rights)1023));
-                    }
-                }
-                work.ReserveMap(span, state.Slots.Count);
-                state = state with { Slots = state.Slots.SetItem(bind.Target.SymbolId,
-                    OrderedFacts(assigned, span)) };
-            }
+            work.ReserveMap(span, state.Slots.Count);
+            state = state with { Slots = state.Slots.SetItem(bind.Target.SymbolId,
+                OrderedFacts(assigned, span)) };
         }
         else if (node.Kind == V6BoundKind.SelfBind)
             state = Invalidate(state, null, false);
@@ -1788,7 +1752,7 @@ internal sealed class V6CaptureFlow
             work.Reserve(sourceSpan, pair.Value.Length * 3L);
             var updated = pair.Value.Select(UpdateFact).DistinctBy(fact => fact.Id).OrderBy(fact => fact.Id).ToArray();
             if (mayRebind && !fixedSlots.Contains(pair.Key))
-                updated = Merge(updated, new[] { Default(routes[pair.Key]) }, static fact => fact.Id);
+                updated = Merge(updated, new[] { UnknownEntry(routes[pair.Key]) }, static fact => fact.Id);
             if (!Same(pair.Value, updated, static fact => fact.Id))
             {
                 work.ReserveMap(sourceSpan, slots.Count);
@@ -1984,6 +1948,29 @@ internal sealed class V6CaptureFlow
                 }
                 if (op.Execution == V6ExecutionShape.CallableBody)
                     continue;
+                if (op.Value.Bind is { } bindOp)
+                {
+                    // Rebinding a lexical slot checks Bind permission on the target
+                    // slot itself, never inheriting source ceilings from its prior occupant.
+                    if (context.Root >= 0 && context.Graph.Owner >= 0 &&
+                        !Inside(bindOp.Target.ScopeId, context.Graph.Owner) &&
+                        captureKeys.Add((context.Root, context.Site, op.Id, -1)))
+                    {
+                        var slotDefault = Default(bindOp.Target);
+                        work.Reserve(op.Value.Span, 6);
+                        var binding = new V6CaptureBinding(op.Id, bindOp.Target, V6ValueKind.Unknown, null,
+                            !slotDefault.Exact, op.Permission)
+                        {
+                            InvocationOperationId = context.Site,
+                            StorageVersion = slotDefault.Storage.Version,
+                            StorageEntityId = slotDefault.Storage.Entity
+                        };
+                        if (!captureSets.TryGetValue(context.Root, out var captures))
+                            captureSets.Add(context.Root, captures = []);
+                        captures.Add(binding);
+                    }
+                    continue;
+                }
                 var route = op.Permission?.Route ?? op.Place?.Route;
                 var deferred = op.Permission is null && op.Value.Required != V6Rights.None;
                 if (route is null && !op.Value.EvaluatedReferenceInput && !deferred)

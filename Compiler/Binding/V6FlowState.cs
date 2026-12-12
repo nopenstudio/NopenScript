@@ -8,17 +8,22 @@ internal static partial class V6StaticBinder
     private sealed partial class Analysis
     {
         private readonly record struct FlowState(ImmutableDictionary<string, V6CaptureValue> Slots,
-            ImmutableHashSet<V6StorageIdentity> Mutated, bool UnknownEntityEffects, int PayloadEpoch = 0,
-            V6Route? SnapshotReceiver = null)
+            ImmutableHashSet<V6StorageIdentity> Mutated, bool UnknownEntityEffects,
+            ImmutableHashSet<string> Rebound, int PayloadEpoch = 0, V6Route? SnapshotReceiver = null)
         {
             internal static FlowState Empty => new(ImmutableDictionary<string, V6CaptureValue>.Empty,
-                ImmutableHashSet<V6StorageIdentity>.Empty, false);
+                ImmutableHashSet<V6StorageIdentity>.Empty, false,
+                ImmutableHashSet.Create<string>(StringComparer.Ordinal));
         }
 
         private FlowState flowState = FlowState.Empty;
 
         private bool SourceCommand(V6Route route) =>
             symbolById.TryGetValue(route.SymbolId, out var symbol) && symbol.Signatures.Count != 0;
+
+        private bool IsOriginalHostBinding(V6Route route, V6HostBinding? host, V6CaptureValue? binding) =>
+            host is not null && !flowState.Rebound.Contains(route.SymbolId) &&
+            (binding is null || binding.Storage == new V6StorageIdentity(host.EntityId, 0));
 
         private V6BoundValue ReadValue(V6Route route, V6ValueKind fallback, SourceSpan span) =>
             OperationFact(route, span)?.Value ?? new(fallback);
@@ -28,6 +33,8 @@ internal static partial class V6StaticBinder
             work.ChargeLength(span, route.SymbolId.Length);
             if (!flowState.Slots.TryGetValue(route.SymbolId, out var fact))
             {
+                if (flowState.Rebound.Contains(route.SymbolId))
+                    return null;
                 // A source-declared callable has an initial Command payload even
                 // without a host entry. Like a host payload this is a fact of
                 // the current storage, not an immutable tag of its lexical name.
@@ -53,7 +60,8 @@ internal static partial class V6StaticBinder
         private V6CarrierProof ReferenceProof(V6Route route, SourceSpan span, V6HostBinding? host,
             V6CaptureValue? binding)
         {
-            if (host?.Borrowed == true)
+            var originalHost = IsOriginalHostBinding(route, host, binding);
+            if (originalHost && host!.Borrowed)
                 return V6CarrierProof.ForReference(span, route, true, null);
             // Exact fresh local storage plus a complete, still-valid payload proof.
             // Knowing only the slot or its scalar tag is not an escape proof.
@@ -66,11 +74,13 @@ internal static partial class V6StaticBinder
                 if (payload.Safety == V6CarrierSafety.KnownSafe)
                     return V6CarrierProof.ForReference(span, route, false, null, exactNonBorrowed: true);
             }
-            return V6CarrierProof.ForReference(span, route, false, null, exactNonBorrowed: host is not null);
+            return V6CarrierProof.ForReference(span, route, false, null, exactNonBorrowed: originalHost);
         }
 
         private bool ExactHostOrigin(V6CaptureValue binding, SourceSpan span)
         {
+            if (binding.Storage.Version != 0)
+                return false;
             for (var ceiling = binding.Alias; ceiling is not null; ceiling = ceiling.Previous)
             {
                 work.ChargeLength(span, ceiling.Route.SymbolId.Length);
@@ -170,34 +180,13 @@ internal static partial class V6StaticBinder
             var value = rhs.Value;
             var target = bind.Target;
             work.ChargeLength(statement.Span, target.SymbolId.Length);
-            // Source callable storage is also fixed in the B3 transfer.
-            var fixedSlot = symbolById[target.SymbolId].EntityId is not null || SourceCommand(target);
             if (weak)
             {
-                Transfer(new(target, null, false), mutation: fixedSlot);
+                Transfer(new(target, null, false), mutation: false);
                 return;
             }
+            var rebound = flowState.Rebound.Add(target.SymbolId);
             var producer = ReferenceCarrier(rhs);
-            if (fixedSlot)
-            {
-                Transfer(new(target, null, false), mutation: true);
-                if (!retainPayload)
-                    return;
-                // The host's initial payload tag is not its nominal contract.
-                // A proven direct replacement is a fresh payload of the same entity.
-                var shape = value.Kind is V6ValueKind.List or V6ValueKind.Result
-                    ? rhs.PayloadShape ?? rhs : null;
-                if (producer is not null)
-                {
-                    var source = producer.OperationBinding;
-                    value = source?.PayloadValid == true ? source.Value : new(V6ValueKind.Unknown);
-                    shape = source?.PayloadValid == true ? source.Shape : null;
-                }
-                ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
-                    new(target, value, new(target.EntityId, 0), PayloadEpoch: flowState.PayloadEpoch,
-                        Shape: shape, PayloadValid: value.Kind != V6ValueKind.Unknown || shape is not null)) });
-                return;
-            }
             if (bind.Source is { } alias && producer is not null)
             {
                 var evaluated = producer.OperationBinding;
@@ -211,7 +200,7 @@ internal static partial class V6StaticBinder
                     new(target, valid ? payload!.Value : new(V6ValueKind.Unknown), storage,
                         new(alias, producer.AliasCeilings, storage), flowState.PayloadEpoch,
                         valid ? payload!.Shape : null, valid,
-                        producer.AuthorityMask)) });
+                        producer.AuthorityMask)), Rebound = rebound });
                 return;
             }
             var detachedShape = value.Kind is V6ValueKind.List or V6ValueKind.Result ||
@@ -225,7 +214,7 @@ internal static partial class V6StaticBinder
                     ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
                         new(target, new(V6ValueKind.Unknown), new(target.EntityId, 0),
                             PayloadEpoch: flowState.PayloadEpoch, PayloadValid: false,
-                            AuthorityMask: rhs.AuthorityMask)) });
+                            AuthorityMask: rhs.AuthorityMask)), Rebound = rebound });
             }
             else
                 ChangeFlow(flowState with { Slots = flowState.Slots.SetItem(target.SymbolId,
@@ -235,7 +224,7 @@ internal static partial class V6StaticBinder
                         PayloadValid: retainPayload,
                         AuthorityMask: value.Kind == V6ValueKind.Command ||
                             value.Kind == V6ValueKind.Unknown && !rhs.ScalarOnly
-                            ? rhs.AuthorityMask : (V6Rights)1023)) });
+                            ? rhs.AuthorityMask : (V6Rights)1023)), Rebound = rebound });
         }
 
         private static bool MayWrite(V6BoundNode node) => node.HasFlowEffects;
@@ -274,7 +263,8 @@ internal static partial class V6StaticBinder
                 ChangeFlow(flowState with { Slots = slots, Mutated = flowState.Mutated.Add(entity) });
             }
             else
-                ChangeFlow(flowState with { Slots = flowState.Slots.Remove(route.SymbolId) });
+                ChangeFlow(flowState with { Slots = flowState.Slots.Remove(route.SymbolId),
+                    Rebound = flowState.Rebound.Add(route.SymbolId) });
         }
 
         private T Following<T>(V6BoundNode before, Func<T> bind)
@@ -349,6 +339,7 @@ internal static partial class V6StaticBinder
             var visited = new HashSet<V6SyntaxCandidate>(ReferenceEqualityComparer.Instance);
             var slots = flowState.Slots;
             var mutated = flowState.Mutated;
+            var rebound = flowState.Rebound;
             var missingEffects = flowState.UnknownEntityEffects;
             while (pending.TryPop(out var node))
             {
@@ -364,8 +355,7 @@ internal static partial class V6StaticBinder
                         if (!current.Symbols.TryGetValue(key, out var symbol))
                             continue;
                         slots = slots.Remove(symbol.SymbolId);
-                        if (symbol.EntityId is not null || symbol.Signatures.Count != 0)
-                            mutated = mutated.Add(new(symbol.EntityId ?? symbol.SymbolId, 0));
+                        rebound = rebound.Add(symbol.SymbolId);
                         break;
                     }
                 }
@@ -387,7 +377,7 @@ internal static partial class V6StaticBinder
             foreach (var pair in slots)
                 if (mutated.Contains(pair.Value.Storage))
                     slots = slots.SetItem(pair.Key, pair.Value with { PayloadValid = false, Shape = null });
-            ChangeFlow(new(slots, mutated, missingEffects, flowState.PayloadEpoch));
+            ChangeFlow(new(slots, mutated, missingEffects, rebound, flowState.PayloadEpoch));
         }
     }
 }

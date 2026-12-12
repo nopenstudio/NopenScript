@@ -26,9 +26,10 @@ internal static partial class V6StaticBinder
                 var route = Route(scope ?? lexical, symbol, span);
                 var binding = OperationFact(route, span);
                 hostBySymbol.TryGetValue(route.SymbolId, out var host);
+                var borrowedHost = IsOriginalHostBinding(route, host, binding) && host!.Borrowed;
                 steps.Add(new(V6BoundKind.Reference, span, new(V6ValueKind.Reference), [], Route: route,
-                    Request: new(route, V6Rights.Enter, V6Rights.Enter, span, Borrowed: host?.Borrowed == true)
-                        { SourceCeilings = binding?.Alias, AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023 }, Borrowed: host?.Borrowed == true)
+                    Request: new(route, V6Rights.Enter, V6Rights.Enter, span, Borrowed: borrowedHost)
+                        { SourceCeilings = binding?.Alias, AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023 }, Borrowed: borrowedHost)
                 {
                     AliasCeilings = binding?.Alias, OperationBinding = binding,
                     AuthorityMask = binding?.AuthorityMask ?? (V6Rights)1023,
