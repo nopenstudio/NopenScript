@@ -40,3 +40,8 @@ node Tests/Golden/v6-binder-review.mjs --continuation
 node Tests/Golden/v6-binder-komut-eq.mjs
 node Tests/Golden/v6-binder-ordinary-arithmetic.mjs
 ```
+
+## Follow-up consolidation
+
+Subsequent consolidation of root/callable scalar evaluation (`SEM005`), interned evaluated text ropes (`RES002` 1024-operand capacity restoration), lexical slot rebinding vs entity identity separation, the `SEM006` policy decision matrix, and direct typed public API consumer checks (`Tests/Golden/v6-binder-consumer.mjs`) is documented in [NS-007-GEMINI-TRIAL-001.md](./NS-007-GEMINI-TRIAL-001.md).
+

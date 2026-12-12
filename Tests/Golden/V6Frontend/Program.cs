@@ -34,6 +34,12 @@ if (args is ["--binder-probes"])
     return;
 }
 
+if (args is ["--binder-consumer-checks"])
+{
+    BinderConsumerChecks.Run();
+    return;
+}
+
 if (args is ["--binder-core-measurements"])
 {
     BinderR2Measurements.Run(result => result.Root is null ? null : JsonSerializer.Serialize(BoundGraph(result.Root, result.Operations)));
