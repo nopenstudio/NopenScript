@@ -21,8 +21,9 @@ internal static class AppEmitter
     {
         var functions = program.Functions;
         var eof = functions[^1].Code[^1].Span;
-        if (!ReferenceEquals(source, program.Sources[0]))
-            throw new InvalidOperationException("Writer source differs from lowered source.");
+        if (source.Name != program.Sources[0].Name || source.ByteLength != program.Sources[0].ByteLength ||
+            program.GlobalCount != 0 || program.PolicyCount != 0)
+            throw new InvalidOperationException("Writer source or unsupported section differs from lowered source.");
         var starts = new int[functions.Count];
         long codeCount64 = 0;
         for (var i = 0; i < functions.Count; i++)

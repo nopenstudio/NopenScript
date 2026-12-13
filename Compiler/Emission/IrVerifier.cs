@@ -109,7 +109,16 @@ internal static class IrVerifier
                 }
                 switch (ins.Op)
                 {
+                    case IrOp.Nop: break;
                     case IrOp.Constant: PushCell(Kind.Value); break;
+                    case IrOp.Global:
+                        if (ins.X >= program.GlobalCount) throw Error("Invalid global slot.");
+                        PushCell(Kind.Place); break;
+                    case IrOp.HostRef:
+                        if (ins.X >= program.PolicyCount) throw Error("Invalid policy request.");
+                        PushCell(Kind.Value); break;
+                    case IrOp.Append: case IrOp.SetPayload:
+                        Pop(Kind.Value); Pop(Kind.Value); break;
                     case IrOp.Drop: Pop(Kind.Value); break;
                     case IrOp.Dup: Pop(Kind.Value); PushCell(Kind.Value); PushCell(Kind.Value); break;
                     case IrOp.Local:
@@ -268,7 +277,9 @@ internal static class IrVerifier
                 void CheckNew(uint target)
                 {
                     if (ins.Type is null || target != uint.MaxValue &&
-                        (!children.TryGetValue((fi, pc), out var linked) || linked != target))
+                        (target >= program.Functions.Count || program.Functions[(int)target].Flags != 0 ||
+                         program.Functions[(int)target].Parent is not null &&
+                         (!children.TryGetValue((fi, pc), out var linked) || linked != target)))
                         throw Error("Invalid declaration target.");
                 }
                 InvalidOperationException Error(string message) => new($"IR function {fi}, pc {pc}: {message}");
@@ -293,7 +304,7 @@ internal static class IrVerifier
 
     internal static void ValidateSignature(IrSignature s)
     {
-        if (s.Explicit.Count > MaxLocals ||
+        if (s.Explicit.Count > MaxLocals || !Enum.IsDefined(s.Convention) ||
             (s.Convention == V6CallConvention.Ordinary && (s.Receiver is not null || s.Destination is not null)) ||
             (s.Convention == V6CallConvention.External && (s.Receiver?.Mode != V6ArgumentMode.Ref || s.Destination is not null)) ||
             (s.Convention == V6CallConvention.Inner && s.Receiver?.Mode != V6ArgumentMode.Ref) ||

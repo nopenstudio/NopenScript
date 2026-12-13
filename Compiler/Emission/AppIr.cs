@@ -6,12 +6,12 @@ namespace Nopen.Compiler.Emission;
 // The numeric values are ABI 1.1 R2 opcodes, not a second instruction set.
 internal enum IrOp : byte
 {
-    Constant = 0x01, Drop = 0x02, Dup = 0x03, Local = 0x04, Global = 0x05,
+    Nop = 0x00, Constant = 0x01, Drop = 0x02, Dup = 0x03, Local = 0x04, Global = 0x05,
     SlotRef = 0x06, New = 0x07, Bind = 0x08, Child = 0x09, NewChild = 0x0a,
     HostRef = 0x0b, Read = 0x0c, Self = 0x0d, Parameter = 0x0e, Destination = 0x0f,
     List = 0x10, Group = 0x11, Select = 0x12, RowTarget = 0x13, Replace = 0x14,
     Destroy = 0x15, ClearRow = 0x16, MakeArg = 0x17, EnvEnter = 0x18, EnvExit = 0x19,
-    ExecBlock = 0x1a, IsInit = 0x1b, HasChild = 0x1c, MarkSpan = 0x1f,
+    ExecBlock = 0x1a, IsInit = 0x1b, HasChild = 0x1c, Append = 0x1d, SetPayload = 0x1e, MarkSpan = 0x1f,
     Add = 0x20, Subtract = 0x21, Multiply = 0x22, Divide = 0x23,
     Negate = 0x24, Equal = 0x25, Not = 0x26, MakeRowArg = 0x27,
     ParameterRef = 0x28, ParameterRow = 0x29, ReadRow = 0x2a, PrepInner = 0x2b,
@@ -66,8 +66,15 @@ internal sealed class IrFunction(string name, IrSignature signature, int localCo
 }
 internal sealed record IrImport(uint ProviderKind, string Provider, string Symbol, IrSignature Signature);
 internal sealed record IrExport(string Symbol, int Function);
-internal sealed record AppIr(IReadOnlyList<IrFunction> Functions, IReadOnlyList<SourceText> Sources,
-    int? Entry, IReadOnlyList<IrImport> Imports, IReadOnlyList<IrExport> Exports);
+internal sealed record IrSource(string Name, int ByteLength);
+internal sealed record AppIr(IReadOnlyList<IrFunction> Functions, IReadOnlyList<IrSource> Sources,
+    int? Entry, IReadOnlyList<IrImport> Imports, IReadOnlyList<IrExport> Exports)
+{
+    // Counts of already validated wire records when reading an external
+    // package. The source writer does not synthesize such records.
+    internal int GlobalCount { get; init; }
+    internal int PolicyCount { get; init; }
+}
 internal sealed class EmissionException(string code, string message, SourceSpan span) : Exception(message)
 {
     internal string Code { get; } = code;

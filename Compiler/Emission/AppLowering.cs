@@ -11,13 +11,14 @@ internal static class AppLowering
     private const int MaxRecords = 16_777_216;
     private const int MaxLocals = 65_535;
 
-    internal static AppIr Lower(V6BindingResult bound, LexedSource lexed)
+    internal static AppIr Lower(V6BindingResult bound, LexedSource lexed,
+        IReadOnlyDictionary<string, IrImport>? imports = null, IReadOnlySet<string>? exports = null)
     {
         if (bound.Root is not { Kind: V6BoundKind.Program } root || bound.Diagnostics.Count != 0 ||
             bound.Stage != "permission" || bound.Operations.Count == 0 ||
-            !ReferenceEquals(bound.Operations[^1].Value, root) || bound.Declarations is null)
+            !ReferenceEquals(bound.Operations[^1].Value, root) || bound.Declarations is not { } declarations)
             throw new InvalidOperationException("Lowering requires a successful integrated Binder result.");
-        return new Lowerer(bound, lexed, bound.Declarations).Run();
+        return new Lowerer(bound, lexed, declarations, imports, exports).Run();
     }
 
     private sealed class Layout(V6Scope scope)
@@ -38,13 +39,24 @@ internal static class AppLowering
         private readonly Dictionary<SourceSpan, int> bodyScopes = [];
         private readonly Dictionary<int, SourceSpan> keepSpans = [];
         private readonly List<IrFunction> functions = [];
+        private readonly List<IrImport> imports = [];
+        private readonly Dictionary<string, int> importIndices = new(StringComparer.Ordinal);
+        private readonly IReadOnlySet<string>? exports;
         private int instructions;
 
-        internal Lowerer(V6BindingResult bound, LexedSource lexed, V6DeclarationResult declarations)
+        internal Lowerer(V6BindingResult bound, LexedSource lexed, V6DeclarationResult declarations,
+            IReadOnlyDictionary<string, IrImport>? imported, IReadOnlySet<string>? exports)
         {
             this.bound = bound;
             this.lexed = lexed;
             module = declarations.Scopes[0].ModuleId;
+            this.exports = exports;
+            if (imported is not null)
+                foreach (var pair in imported.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    importIndices.Add(pair.Key, imports.Count);
+                    imports.Add(pair.Value);
+                }
             foreach (var scope in declarations.Scopes)
             {
                 var layout = new Layout(scope);
@@ -73,11 +85,38 @@ internal static class AppLowering
 
         internal AppIr Run()
         {
-            functions.Add(new("main", IrSignature.Empty, layouts[0].Slots.Count, 1, null, null));
-            var context = new Context(0, [0]);
-            Program(bound.Operations.Count - 1, context);
-            Add(context, new(IrOp.End, lexed.Tokens[^1].Span));
-            var result = new AppIr(functions, [lexed.Source], 0, [], []);
+            var exportRecords = new List<IrExport>();
+            int? entry = 0;
+            if (exports is null)
+            {
+                functions.Add(new("main", IrSignature.Empty, layouts[0].Slots.Count, 1, null, null));
+                var context = new Context(0, [0]);
+                Program(bound.Operations.Count - 1, context);
+                Add(context, new(IrOp.End, lexed.Tokens[^1].Span));
+            }
+            else
+            {
+                entry = null;
+                var declared = new HashSet<string>(StringComparer.Ordinal);
+                // NNBL has no root initializer. Only top-level callable
+                // declarations can be published without inventing one.
+                foreach (var id in Op(bound.Operations.Count - 1).Inputs)
+                {
+                    var n = Node(id);
+                    if (n.Kind != V6BoundKind.Declaration || n.Route is null ||
+                        n.DeclaredSignatures is not { Count: 1 } sig || Op(id).Inputs.Count != 1)
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Library requires rootless callable declarations.", n.Span);
+                    var name = symbols[n.Route.SymbolId].CanonicalName;
+                    if (!exports.Contains(name))
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Every rootless declaration must be explicitly exported.", n.Span);
+                    var function = Function(Op(id).Inputs[0], null, name, Signature(sig[0], n.Span), 0, null);
+                    exportRecords.Add(new(name, function));
+                    declared.Add(name);
+                }
+                if (declared.Count == 0 || !declared.SetEquals(exports))
+                    throw new EmissionException("E_EMIT_UNSUPPORTED", "Library exports do not match rootless declarations.", bound.Root!.Span);
+            }
+            var result = new AppIr(functions, [new(lexed.Source.Name, lexed.Source.ByteLength)], entry, imports, exportRecords);
             IrVerifier.Verify(result);
             return result;
         }
@@ -121,7 +160,7 @@ internal static class AppLowering
                     return;
                 case V6BoundKind.Emit when op.Inputs.Count == 1:
                     Value(op.Inputs[0], c);
-                    Add(c, new(IrOp.Emit, keepSpans.GetValueOrDefault(n.Span.End.ByteOffset, n.Span)));
+                    Add(c, new(IrOp.Emit, n.OperatorSpan ?? keepSpans.GetValueOrDefault(n.Span.End.ByteOffset, n.Span)));
                     return;
                 case V6BoundKind.Evaluate when op.Inputs.Count == 1:
                     Value(op.Inputs[0], c);
@@ -213,7 +252,7 @@ internal static class AppLowering
             Patch(c, done);
         }
 
-        private int Function(int bodyId, Context parent, string name, IrSignature signature, uint flags, int capture)
+        private int Function(int bodyId, Context? parent, string name, IrSignature signature, uint flags, int? capture)
         {
             var body = Op(bodyId);
             if (body.Value.Kind != V6BoundKind.Body || body.Inputs.Count != 1 ||
@@ -222,8 +261,8 @@ internal static class AppLowering
             if (functions.Count >= MaxRecords)
                 throw new EmissionException("E_RESOURCE", "Function count exceeds ABI limits.", body.Value.Span);
             var index = functions.Count;
-            functions.Add(new(name, signature, layouts[scope].Slots.Count, flags, parent.Function, capture));
-            var context = new Context(index, [scope, .. parent.Scopes]);
+            functions.Add(new(name, signature, layouts[scope].Slots.Count, flags, parent?.Function, capture));
+            var context = new Context(index, parent is null ? [scope] : [scope, .. parent.Scopes]);
             Program(body.Inputs[0], context);
             var end = body.Value.Span.End;
             Add(context, new(IrOp.End, new(end, end)));
@@ -462,8 +501,17 @@ internal static class AppLowering
             var target = op.Inputs[^1];
             if (Node(target).Route?.SymbolId != call.Callable.SymbolId)
                 throw Unsupported(n);
-            Value(target, c, V6Rights.Call);
-            Add(c, new(IrOp.MarkSpan, Node(target).OperatorSpan ?? at));
+            bool imported = importIndices.TryGetValue(call.Callable.EntityId, out int importIndex);
+            if (imported)
+            {
+                if (imports[importIndex].Signature.Key != signature.Key)
+                    throw new EmissionException("E_LINK", "Selected import signature differs from linked provider.", at);
+            }
+            else
+            {
+                Value(target, c, V6Rights.Call);
+                Add(c, new(IrOp.MarkSpan, Node(target).OperatorSpan ?? at));
+            }
             var offset = 0;
             if (signature.Receiver is { } receiver)
             {
@@ -471,7 +519,9 @@ internal static class AppLowering
             }
             foreach (var parameter in signature.Explicit)
                 Argument(op.Inputs[offset++], c, parameter);
-            Add(c, new(IrOp.CallRef, at, Signature: signature));
+            Add(c, imported
+                ? new(IrOp.CallImport, at, (uint)importIndex, Signature: signature)
+                : new(IrOp.CallRef, at, Signature: signature));
         }
 
         private void Argument(int id, Context c, IrParameter parameter)

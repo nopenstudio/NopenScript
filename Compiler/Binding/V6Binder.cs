@@ -17,9 +17,15 @@ public static class V6Binder
     // they are not converted into grants. The public Binder APIs retain their
     // explicit DenyUnlistedCapabilities contract.
     internal static V6BindingResult BindStandalone(SourceText source, string moduleName) =>
-        Run(source, new(new(moduleName, false, [], []), [], []), verifyPermissions: true);
+        BindCompilation(source, new(moduleName, false, [], []), []);
 
-    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions)
+    internal static V6BindingResult BindCompilation(SourceText source, V6DeclarationInput project,
+        IReadOnlyList<V6HostBinding> hosts) =>
+        Run(source, new(project, [], []) { Hosts = hosts }, verifyPermissions: true,
+            syntaxContext: ProjectTerminalAliases.Context(project));
+
+    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions,
+        V6SyntaxContext? syntaxContext = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
@@ -33,7 +39,7 @@ public static class V6Binder
             var tokens = Lexer.Lex(source, SourceDialect.V60);
             work = new(tokens.Tokens.Length, source);
             phase = "parser";
-            var syntax = V6Parser.Parse(tokens);
+            var syntax = V6Parser.Parse(tokens, syntaxContext);
             phase = "declaration";
             var declarations = V6DeclarationGate.Analyze(tokens, input.Project, syntax);
             if (declarations.Diagnostics.Count != 0)

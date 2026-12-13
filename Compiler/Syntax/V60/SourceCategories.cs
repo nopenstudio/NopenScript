@@ -92,7 +92,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
     }
 
     private bool IsKnown(Name name, string category, bool allowSelf = false) =>
-        (allowSelf && name.Key == "bu") || context is null ||
+        (allowSelf && name.Key == "bu") || context is null || context.UnrestrictedNames ||
         (category is "VERB" or "BARE" ? context.Verbs.Contains(name.Key) : context.Names.Contains(name.Key) || context.Verbs.Contains(name.Key));
 
     private bool Word(Cursor cursor, bool allowSelf) =>
@@ -110,7 +110,7 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
 
         // Do not build every multiword prefix string for an unrestricted syntax catalogue.
         // Explicit contexts need canonical keys, which are charged by token and character work.
-        var key = context is not null ? new StringBuilder() : null;
+        var key = context is { UnrestrictedNames: false } ? new StringBuilder() : null;
         var first = Position(cursor);
         var current = cursor;
         var dotted = false;
@@ -323,6 +323,14 @@ internal sealed class SourceCategories(LexedSource input, V6SyntaxContext? conte
         else if (Map(t) == category &&
                  (category != "DOT" || IsTerminator(cursor.Token)))
             Add(new(cursor.Token + 1), new(category, t.Span, Literal: t.Literal is null ? null : t));
+        else if (t.Kind == TokenKind.Identifier && t.CanonicalName is { } key &&
+                 context is not null && context.TerminalAliases.TryGetValue(key, out var terminal) &&
+                 terminal == category && (category != "DOT" || IsTerminator(cursor.Token)))
+        {
+            // Keep the alias's original UTF-8 location. The terminal category
+            // is the registered core terminal; no new operator or role.
+            Add(new(cursor.Token + 1), new(category, t.Span));
+        }
         return result;
     }
 

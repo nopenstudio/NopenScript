@@ -39,6 +39,7 @@ public static class V6Parser
         private const int MaxWork = 16_000_000;
         private readonly LexedSource input;
         private readonly SourceCategories surfaces;
+        private readonly V6SyntaxContext? context;
         private readonly Dictionary<Cursor, Column> columns = [];
         private readonly PriorityQueue<Column, Cursor> schedule = new();
         private int work;
@@ -57,6 +58,7 @@ public static class V6Parser
         public Chart(LexedSource input, V6SyntaxContext? context)
         {
             this.input = input;
+            this.context = context;
             work = (int)Math.Min(MaxWork, Math.Max(4096L, (long)input.Tokens.Length * WorkPerToken));
             surfaces = new SourceCategories(input, context, Charge);
         }
@@ -76,7 +78,18 @@ public static class V6Parser
             for (var i = 0; i < input.Tokens.Length; i++)
             {
                 Charge(new(i));
-                switch (input.Tokens[i].Kind)
+                var token = input.Tokens[i];
+                var kind = token.Kind;
+                if (kind == TokenKind.Identifier && token.CanonicalName is { } name &&
+                    context is not null && context.TerminalAliases.TryGetValue(name, out var alias))
+                    kind = alias switch
+                    {
+                        "LP" => TokenKind.LeftParen, "RP" => TokenKind.RightParen,
+                        "LB" => TokenKind.LeftBrace, "RB" => TokenKind.RightBrace,
+                        "LS" => TokenKind.LeftBracket, "RS" => TokenKind.RightBracket,
+                        _ => kind
+                    };
+                switch (kind)
                 {
                     case TokenKind.LeftParen or TokenKind.LeftBrace or TokenKind.LeftBracket:
                         if (++nesting > Parser.DefaultMaxDepth)
