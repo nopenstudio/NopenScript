@@ -43,6 +43,10 @@ public sealed record V6PermissionRequest(V6Route Route, V6Rights Requested, V6Ri
     public V6RouteCeiling? SourceCeilings { get; init; }
     // A known restriction is independent of whether a route is known.
     internal V6Rights AuthorityMask { get; init; } = (V6Rights)1023;
+    // Exact known tuple alternatives when a selection converges to multiple
+    // known coordinates (or known coordinates mixed with dynamic coordinates).
+    internal IReadOnlyList<IReadOnlyList<long>>? TupleAlternatives { get; init; }
+    internal bool HasUnknownTuple { get; init; }
 }
 public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue Value,
     IReadOnlyList<V6BoundNode> Children, string? Operator = null, SourceSpan? OperatorSpan = null,

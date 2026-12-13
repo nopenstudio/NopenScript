@@ -44,8 +44,9 @@ internal sealed class V6CaptureFlow
     private sealed record Fact(int Id, V6Route Route, V6StorageIdentity Storage,
         Ceiling? Alias, bool Exact, bool Borrowed, Witness Payload, bool Valid, bool HostDirect,
         V6Rights AuthorityMask, string? BorrowFrame);
+    private const int MaxTrackedTuples = 64;
     private sealed record Witness(int Id, V6BoundNode Shape, Fact? Binding, bool CarriesReference, int Depth = 0,
-        Fact[]? LocatorAuthority = null, long[]? Tuple = null);
+        Fact[]? LocatorAuthority = null, long[][]? Tuples = null);
     // VALUE payload and REF/ROW authority are distinct. A row's authority
     // names its owner; its snapshot is the selected element, not that owner.
     private sealed record Formal(V6ArgumentMode Mode, Witness[] Values, Fact[] Authority);
@@ -566,6 +567,29 @@ internal sealed class V6CaptureFlow
         return new(sources, hasExternal, sources.Count == 0 && !hasExternal ? failure : null);
     }
 
+    private V6BindFailure? SelectionNonCallable(V6SemanticOperation op, State state)
+    {
+        var callSpan = op.Value.OperatorSpan ?? op.Value.Span;
+        var selected = op.Inputs.Count > 0 ? Values(state, op.Inputs[^1]) : [];
+        work.Charge(callSpan, selected.Length);
+        if (selected.Length == 0)
+            return null;
+        foreach (var witness in selected)
+        {
+            work.Charge(callSpan);
+            if (witness.Binding is not { } fact)
+            {
+                var kind = witness.Shape.Value.Kind;
+                if (kind is V6ValueKind.Command or V6ValueKind.Unknown)
+                    return null;
+                continue;
+            }
+            if (!fact.Valid || fact.Payload.Shape.Value.Kind is V6ValueKind.Command or V6ValueKind.Unknown)
+                return null;
+        }
+        return work.Error("binder", "E_NOT_CALLABLE", "Selected target is not callable.", callSpan);
+    }
+
     private bool LiveMatchesStorage(Fact[] live, V6StorageIdentity selectedStorage, SourceSpan span)
     {
         work.Charge(span, live.Length);
@@ -983,13 +1007,17 @@ internal sealed class V6CaptureFlow
     }
 
     private Witness Intern(int site, string key, V6BoundNode node, Fact? binding, bool carriesReference,
-        int depth = 0, Fact[]? owners = null, long[]? tuple = null)
+        int depth = 0, Fact[]? owners = null, long[][]? tuples = null)
     {
         work.ChargeLength(node.Span, key.Length);
         if (witnesses.TryGetValue((site, key), out var found))
             return found;
-        work.Reserve(node.Span, 7L + key.Length / 8 + (owners?.Length ?? 0) + (tuple?.Length ?? 0));
-        var value = new Witness(nextWitness++, node, binding, carriesReference, depth, owners, tuple);
+        var tupleCost = 0L;
+        if (tuples is not null)
+            foreach (var item in tuples)
+                tupleCost += item.Length + 1;
+        work.Reserve(node.Span, 7L + key.Length / 8 + (owners?.Length ?? 0) + tupleCost);
+        var value = new Witness(nextWitness++, node, binding, carriesReference, depth, owners, tuples);
         witnesses.Add((site, key), value);
         byNode.TryAdd(node, value);
         return value;
@@ -1489,15 +1517,101 @@ internal sealed class V6CaptureFlow
         }, null, false);
     }
 
-    private Witness Located(int site, Witness value, Fact[] owners, long[]? tuple = null)
+    private Witness Located(int site, Witness value, Fact[] owners, long[][]? tuples = null)
     {
         if (owners.Length == 0)
             return value;
-        work.Charge(value.Shape.Span, owners.Length + (tuple?.Length ?? 0));
-        work.Reserve(value.Shape.Span, owners.Length * 3L + (tuple?.Length ?? 0) * 3L);
-        var key = "selected:" + value.Id + ":" + string.Join(",", owners.Select(owner => owner.Id)) +
-            ":" + (tuple is null ? "dynamic" : string.Join(",", tuple));
-        return Intern(site, key, value.Shape with { }, value.Binding, value.CarriesReference, value.Depth, owners, tuple);
+        var tupleLen = 0;
+        if (tuples is not null)
+            foreach (var item in tuples)
+                tupleLen += item.Length + 1;
+        work.Charge(value.Shape.Span, owners.Length + tupleLen);
+        work.Reserve(value.Shape.Span, owners.Length * 3L + tupleLen * 3L);
+        var tupleKey = tuples is null
+            ? "dynamic"
+            : string.Join(";", tuples.Select(item => string.Join(",", item)));
+        var key = "selected:" + value.Id + ":" + string.Join(",", owners.Select(owner => owner.Id)) + ":" + tupleKey;
+        return Intern(site, key, value.Shape with { }, value.Binding, value.CarriesReference, value.Depth, owners, tuples);
+    }
+
+    private static int CompareTuples(long[] a, long[] b)
+    {
+        var cmp = a.Length.CompareTo(b.Length);
+        if (cmp != 0)
+            return cmp;
+        for (var i = 0; i < a.Length; i++)
+        {
+            cmp = a[i].CompareTo(b[i]);
+            if (cmp != 0)
+                return cmp;
+        }
+        return 0;
+    }
+
+    private List<long[]>? ExtendTuples(List<long[]>? prefixes, long index, SourceSpan span)
+    {
+        if (prefixes is null)
+            return null;
+        work.Charge(span, prefixes.Count);
+        var extended = new List<long[]>(prefixes.Count);
+        foreach (var prefix in prefixes)
+        {
+            work.Charge(span, prefix.Length + 1);
+            work.Reserve(span, prefix.Length + 2L);
+            var next = new long[prefix.Length + 1];
+            Array.Copy(prefix, next, prefix.Length);
+            next[^1] = index;
+            extended.Add(next);
+        }
+        return extended;
+    }
+
+    private List<long[]>? MergeTuples(List<long[]>? left, List<long[]>? right, SourceSpan span)
+    {
+        if (left is null || right is null)
+            return null;
+        work.Charge(span, right.Count);
+        foreach (var candidate in right)
+        {
+            var exists = false;
+            foreach (var existing in left)
+            {
+                work.Charge(span, candidate.Length);
+                if (CompareTuples(existing, candidate) == 0)
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists)
+                continue;
+            if (left.Count >= MaxTrackedTuples)
+                return null;
+            work.Reserve(span, candidate.Length + 1L);
+            left.Add(candidate);
+        }
+        return left;
+    }
+
+    private long[][]? NormalizeTuples(List<long[]>? tuples, SourceSpan span)
+    {
+        if (tuples is null || tuples.Count == 0)
+            return null;
+        work.Charge(span, tuples.Count);
+        if (tuples.Count > 1)
+        {
+            work.ChargeProduct(span, tuples.Count, System.Numerics.BitOperations.Log2((uint)tuples.Count) + 1);
+            tuples.Sort(CompareTuples);
+        }
+        var unique = new List<long[]>(tuples.Count);
+        foreach (var item in tuples)
+        {
+            if (unique.Count > 0 && CompareTuples(unique[^1], item) == 0)
+                continue;
+            unique.Add(item);
+        }
+        work.Reserve(span, unique.Count);
+        return unique.ToArray();
     }
 
     private Witness[] EvaluateSelection(V6SemanticOperation op, V6SelectionCheck selection,
@@ -1517,9 +1631,12 @@ internal sealed class V6CaptureFlow
             // owner. A failed base alternative supplies no owner authority.
             Fact[] owners = value.LocatorAuthority ??
                 (value.Binding is { } owner ? [owner] : []);
-            List<long>? tuple = value.LocatorAuthority is null ? [] :
-                value.Tuple is null ? null : new(value.Tuple);
-            IReadOnlyList<V6BoundNode> frontier = [value.Shape];
+            List<long[]>? initialTuples = value.LocatorAuthority is null
+                ? [[]]
+                : value.Tuples is { Length: > 0 } existingTuples
+                    ? new List<long[]>(existingTuples)
+                    : null;
+            var frontier = new List<(V6BoundNode Node, List<long[]>? Tuples)> { (value.Shape, initialTuples) };
             try
             {
                 foreach (var axis in selection.AxisIds)
@@ -1545,40 +1662,54 @@ internal sealed class V6CaptureFlow
                     }
                     if (dynamic)
                     {
-                        tuple = null;
-                        frontier = V6CarrierProjection.ProjectAxis(frontier,
+                        var dynamicInputs = new V6BoundNode[frontier.Count];
+                        for (var i = 0; i < frontier.Count; i++)
+                            dynamicInputs[i] = frontier[i].Node;
+                        var projectedDynamic = V6CarrierProjection.ProjectAxis(dynamicInputs,
                             coordinate with { Value = new(V6ValueKind.Int) }, work);
+                        var dynamicNext = new List<(V6BoundNode Node, List<long[]>? Tuples)>(projectedDynamic.Count);
+                        foreach (var option in projectedDynamic)
+                            dynamicNext.Add((option, null));
+                        frontier = dynamicNext;
                         continue;
                     }
                     if (indices.Count == 0)
                         throw work.Error("binder", wrongType && !wrongIndex ? "E_TYPE" : "E_INDEX",
                             "No successful invocation-local coordinate.", coordinate.Span);
-                    if (indices.Count == 1 && tuple is not null)
-                    {
-                        work.Reserve(coordinate.Span, 1);
-                        tuple.Add(indices.Min);
-                    }
-                    else
-                        tuple = null;
-                    var next = new List<V6BoundNode>();
-                    var seen = new HashSet<int>();
+                    var next = new List<(V6BoundNode Node, List<long[]>? Tuples)>();
+                    var seen = new Dictionary<int, int>();
                     V6BindFailure? axisRejected = null;
-                    foreach (var index in indices)
+                    foreach (var item in frontier)
                     {
-                        work.Charge(coordinate.Span);
-                        try
+                        foreach (var index in indices)
                         {
-                            var selected = V6CarrierProjection.ProjectAxis(frontier,
-                                coordinate with { Value = new(V6ValueKind.Int, index) }, work);
-                            work.Charge(coordinate.Span, selected.Count);
-                            work.Reserve(coordinate.Span, selected.Count * 2L);
-                            foreach (var option in selected)
-                                if (seen.Add(Projected(op.Id, option).Id))
-                                    next.Add(option);
-                        }
-                        catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
-                        {
-                            axisRejected = Earlier(axisRejected, failure);
+                            work.Charge(coordinate.Span);
+                            try
+                            {
+                                var selected = V6CarrierProjection.ProjectAxis([item.Node],
+                                    coordinate with { Value = new(V6ValueKind.Int, index) }, work);
+                                work.Charge(coordinate.Span, selected.Count);
+                                work.Reserve(coordinate.Span, selected.Count * 2L);
+                                var extended = ExtendTuples(item.Tuples, index, coordinate.Span);
+                                foreach (var option in selected)
+                                {
+                                    var optionId = Projected(op.Id, option).Id;
+                                    if (!seen.TryGetValue(optionId, out var slot))
+                                    {
+                                        seen.Add(optionId, next.Count);
+                                        next.Add((option, extended is null ? null : new List<long[]>(extended)));
+                                    }
+                                    else
+                                    {
+                                        var merged = MergeTuples(next[slot].Tuples, extended, coordinate.Span);
+                                        next[slot] = (next[slot].Node, merged);
+                                    }
+                                }
+                            }
+                            catch (V6BindFailure failure) when (failure.Diagnostic.Code is "E_INDEX" or "E_TYPE" or "E_NULL")
+                            {
+                                axisRejected = Earlier(axisRejected, failure);
+                            }
                         }
                     }
                     if (next.Count == 0)
@@ -1588,10 +1719,8 @@ internal sealed class V6CaptureFlow
                 work.Charge(span, frontier.Count);
                 work.Reserve(span, frontier.Count);
                 var count = result.Count;
-                work.Reserve(span, tuple?.Count ?? 0);
-                var knownTuple = tuple?.ToArray();
                 var locator = V6CarrierProjection.Locator(baseNode);
-                foreach (var leaf in frontier)
+                foreach (var (leaf, leafTuples) in frontier)
                 {
                     if (leaf.Value.Kind == V6ValueKind.Null)
                         continue;
@@ -1602,9 +1731,10 @@ internal sealed class V6CaptureFlow
                         var key = "located:" + witness.Id + ":" + locator.SymbolId;
                         witness = Intern(op.Id, key,
                             leaf with { LocatorRoute = locator, Provenance = proof with { Route = locator } },
-                            witness.Binding, witness.CarriesReference, witness.Depth, witness.LocatorAuthority, witness.Tuple);
+                            witness.Binding, witness.CarriesReference, witness.Depth, witness.LocatorAuthority, witness.Tuples);
                     }
-                    result.Add(Located(op.Id, witness, owners, knownTuple));
+                    var knownTuples = NormalizeTuples(leafTuples, span);
+                    result.Add(Located(op.Id, witness, owners, knownTuples));
                 }
                 if (result.Count == count)
                     throw work.Error("binder", "E_NULL", "The selected invocation-local value is null.",
@@ -1668,11 +1798,11 @@ internal sealed class V6CaptureFlow
             {
                 var prior = Projected(site, original);
                 var owners = prior.LocatorAuthority;
-                var tuple = prior.Tuple;
+                var tuples = prior.Tuples;
                 if (export)
                 {
                     owners = null; // an exported value is not a ROW handle
-                    tuple = null;
+                    tuples = null;
                 }
                 else if (owners is not null)
                 {
@@ -1702,7 +1832,7 @@ internal sealed class V6CaptureFlow
                     if (ReferenceEquals(next, fact) && ReferenceEquals(owners, prior.LocatorAuthority))
                         return original;
                     var reference = Reference(site, original, next);
-                    return (owners is { Length: > 0 } ? Located(site, reference, owners, tuple) : reference).Shape;
+                    return (owners is { Length: > 0 } ? Located(site, reference, owners, tuples) : reference).Shape;
                 }
 
                 if (export && !shape.ScalarOnly && !V6CarrierProof.IsScalar(shape.Value.Kind))
@@ -1731,7 +1861,7 @@ internal sealed class V6CaptureFlow
                     foreach (var owner in owners)
                         key.Append(owner.Id).Append(',');
                 return Intern(site, key.ToString(), shape with { }, null, prior.CarriesReference,
-                    prior.Depth, owners, tuple).Shape;
+                    prior.Depth, owners, tuples).Shape;
 
                 void Edges(IReadOnlyList<V6BoundNode>? nodes)
                 {
@@ -2047,16 +2177,16 @@ internal sealed class V6CaptureFlow
                 }
                 if (context.Graph.Steps[entry.Key].Kind == StepKind.Operation && op.Value.Call is not null)
                 {
-                    var callFailure = ResolveCallTargets(op, state).Failure;
                     if (op.Value.DeferredCallFailure is not null)
                     {
+                        var selectionFailure = SelectionNonCallable(op, state);
                         var prior = deferredCalls.TryGetValue(op.Id, out var existing)
                             ? existing : (AllNonCallable: true, NonCallableFailure: (V6BindFailure?)null);
-                        deferredCalls[op.Id] = callFailure is { Diagnostic.Code: "E_NOT_CALLABLE" }
-                            ? (prior.AllNonCallable, Earlier(prior.NonCallableFailure, callFailure))
+                        deferredCalls[op.Id] = selectionFailure is not null
+                            ? (prior.AllNonCallable, Earlier(prior.NonCallableFailure, selectionFailure))
                             : (false, prior.NonCallableFailure);
                     }
-                    else if (callFailure is not null)
+                    else if (ResolveCallTargets(op, state).Failure is { } callFailure)
                         rejected = Earlier(rejected, callFailure);
                 }
                 if (op.PersistentOperandId is int operand && op.Escape is not null)
@@ -2167,14 +2297,20 @@ internal sealed class V6CaptureFlow
                         request = new(fact.Route, V6Rights.Access, V6Rights.Access, op.Value.OperandSpan ?? op.Value.Span,
                             Borrowed: op.Value.Borrowed);
                     if (request is not null)
+                    {
+                        var tuples = request.Required.HasFlag(V6Rights.Row)
+                            ? EvaluatedTuples(op, state, fact)
+                            : (Single: request.Tuple, Alternatives: request.TupleAlternatives, HasUnknown: request.HasUnknownTuple);
                         request = request with
                         {
                             Route = fact.Route, SourceCeilings = fact.Alias?.Value,
                             Borrowed = request.Borrowed || fact.Borrowed,
                             AuthorityMask = fact.AuthorityMask,
-                            Tuple = request.Required.HasFlag(V6Rights.Row)
-                                ? EvaluatedTuple(op, state, fact) : request.Tuple
+                            Tuple = tuples.Single,
+                            TupleAlternatives = tuples.Alternatives,
+                            HasUnknownTuple = tuples.HasUnknown
                         };
+                    }
                     work.Reserve(op.Value.Span, 6);
                     var binding = new V6CaptureBinding(op.Id, fact.Route, fact.Payload.Shape.Value.Kind, fact.Alias?.Value,
                         !fact.Exact || actual.Length > 1, request)
@@ -2277,12 +2413,14 @@ internal sealed class V6CaptureFlow
         return new(invocations, escapes, direct.OrderBy(value => value.TemplateOperationId).ToArray(), bindings);
     }
 
-    private long[]? EvaluatedTuple(V6SemanticOperation op, State state, Fact fact)
+    private (IReadOnlyList<long>? Single, IReadOnlyList<IReadOnlyList<long>>? Alternatives, bool HasUnknown)
+        EvaluatedTuples(V6SemanticOperation op, State state, Fact fact)
     {
         if (op.Selection is not { } selection)
-            return null;
-        long[]? tuple = null;
-        var found = false;
+            return (null, null, false);
+        var collected = new List<long[]>();
+        var hasUnknown = false;
+        var overflow = false;
         foreach (var witness in EvaluateSelection(op, selection, state, validate: false))
         {
             if (witness.LocatorAuthority is not { } owners)
@@ -2290,21 +2428,44 @@ internal sealed class V6CaptureFlow
             work.Charge(op.Value.Span, owners.Length);
             if (!owners.Any(owner => owner.Id == fact.Id))
                 continue;
-            if (witness.Tuple is not { } known)
-                return null;
-            if (found)
+            if (witness.Tuples is not { Length: > 0 } knownTuples)
             {
-                work.Charge(op.Value.Span, known.Length);
-                if (!tuple!.SequenceEqual(known))
-                    return null;
+                hasUnknown = true;
+                continue;
             }
-            else
+            if (overflow)
+                continue;
+            work.Charge(op.Value.Span, knownTuples.Length);
+            foreach (var known in knownTuples)
             {
-                tuple = known;
-                found = true;
+                var exists = false;
+                foreach (var existing in collected)
+                {
+                    work.Charge(op.Value.Span, known.Length);
+                    if (CompareTuples(existing, known) == 0)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (exists)
+                    continue;
+                if (collected.Count >= MaxTrackedTuples)
+                {
+                    overflow = true;
+                    hasUnknown = true;
+                    break;
+                }
+                work.Reserve(op.Value.Span, known.Length + 1L);
+                collected.Add(known);
             }
         }
-        return tuple;
+        if (overflow || collected.Count == 0)
+            return (null, null, hasUnknown);
+        if (collected.Count == 1 && !hasUnknown)
+            return (collected[0], null, false);
+        var normalized = NormalizeTuples(collected, op.Value.Span);
+        return (null, normalized, hasUnknown);
     }
 
     private bool SameRequest(V6PermissionRequest? original, V6PermissionRequest actual)
@@ -2312,13 +2473,25 @@ internal sealed class V6CaptureFlow
         if (original is null || !SameRoute(original.Route, actual.Route) ||
             original.Borrowed != actual.Borrowed || original.Requested != actual.Requested ||
             original.Required != actual.Required || original.ReceiverRebind != actual.ReceiverRebind ||
-            original.AuthorityMask != actual.AuthorityMask || original.Tuple?.Count != actual.Tuple?.Count)
+            original.AuthorityMask != actual.AuthorityMask || original.Tuple?.Count != actual.Tuple?.Count ||
+            original.HasUnknownTuple != actual.HasUnknownTuple ||
+            original.TupleAlternatives?.Count != actual.TupleAlternatives?.Count)
             return false;
         if (original.Tuple is { } tuple)
         {
             work.Charge(actual.Span, tuple.Count);
             if (!tuple.SequenceEqual(actual.Tuple!))
                 return false;
+        }
+        if (original.TupleAlternatives is { } alternatives)
+        {
+            work.Charge(actual.Span, alternatives.Count);
+            for (var i = 0; i < alternatives.Count; i++)
+            {
+                work.Charge(actual.Span, alternatives[i].Count);
+                if (!alternatives[i].SequenceEqual(actual.TupleAlternatives![i]))
+                    return false;
+            }
         }
         var left = original.SourceCeilings;
         var right = actual.SourceCeilings;

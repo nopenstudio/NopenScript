@@ -483,7 +483,10 @@ internal static partial class V6StaticBinder
                                 ? ApplyRole(boundOperand, argumentRole) : boundOperand;
                         });
                     }
-                    catch (V6BindFailure) { boundArgs = null; }
+                    catch (V6BindFailure error) when (error.Diagnostic.Code is not ("E_RESOURCE" or "E_BINDER_UNSUPPORTED"))
+                    {
+                        boundArgs = null;
+                    }
                     if (boundArgs is not null)
                         return DeferredCall(target, target.Surface?.RoleSpan ?? target.Span, callableRef.Route!,
                             convention, receiver, destination, boundArgs, callableRef, signatures[0], node.Span, finalError);

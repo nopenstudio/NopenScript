@@ -161,6 +161,21 @@ const cases = [
     reject('Panel: 9.', [borrowedPanel], expired, false, 'permission', 'E_PERMISSION', 'Panel');
     reject('oluştur |R|: () { Panel: 9. } R.', [borrowedPanel], expired, false, 'permission', 'E_PERMISSION', 'Panel');
   }],
+
+  ['post-argument target rebinding preserves proven argument E_TYPE when target was uncertain or callable at selection time', () => {
+    // Uncertain at selection time (branch), wrong-typed argument rebinds F: 9. -> must preserve E_TYPE at argument.
+    reject(f1 + 'C ise { F: 9. } (({ F: 9. "x" tut. })_1_)i F.', [cond], null, false, 'binder', 'E_TYPE', '(({ F: 9. "x" tut. })_1_)');
+    // Uncertain at selection time (dynamic unknown D), wrong-typed argument rebinds F: 9. -> must preserve E_TYPE at argument.
+    reject(f1 + 'F: D. (({ F: 9. "x" tut. })_1_)i F.', [dynUnknown], null, false, 'binder', 'E_TYPE', '(({ F: 9. "x" tut. })_1_)');
+    // Callable at selection time, wrong-typed argument rebinds F: 9. -> must preserve E_TYPE at argument.
+    reject(f1 + '(({ F: 9. "x" tut. })_1_)i F.', [], null, false, 'binder', 'E_TYPE', '(({ F: 9. "x" tut. })_1_)');
+    // External call uncertain at selection time, wrong-typed argument rebinds ekle: 9. -> must preserve E_TYPE at argument.
+    reject('C ise { ekle: 9. } Ekran a ({ ekle: 9. "x" tut. })_1_ ekle.', [screen, append, cond], null, false, 'binder', 'E_TYPE', '({ ekle: 9. "x" tut. })_1_');
+    // Contrast: target ALREADY provably noncallable at selection time, even if argument rebinds back to callable -> E_NOT_CALLABLE at target.
+    reject(f1 + g1 + 'Y: ({ F: 9. }). (({ F: G. "x" tut. })_1_)i F.', [], null, false, 'binder', 'E_NOT_CALLABLE', 'F');
+    // Positive ABI §8.4 control: valid argument rebinding selected callable still rejects with E_NOT_CALLABLE at target.
+    reject(f1 + '(({ F: 9. 1 tut. })_1_)i F.', [], null, false, 'binder', 'E_NOT_CALLABLE', 'F');
+  }],
 ];
 
 let passed = 0;

@@ -80,13 +80,16 @@ internal static class V6PermissionGate
                 work.Reserve(node.Span, 4);
                 try
                 {
-                    var fact = Check(directRequest);
-                    results.Add(fact with
+                    foreach (var fact in CheckAll(directRequest))
                     {
-                        OperationId = operation.Id,
-                        Effective = binding.RequiresRuntimeBinding ? null : fact.Effective,
-                        RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding
-                    });
+                        work.Reserve(node.Span, 2);
+                        results.Add(fact with
+                        {
+                            OperationId = operation.Id,
+                            Effective = binding.RequiresRuntimeBinding ? null : fact.Effective,
+                            RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding
+                        });
+                    }
                 }
                 catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
                 {
@@ -104,15 +107,18 @@ internal static class V6PermissionGate
                     work.Reserve(node.Span, 4);
                     try
                     {
-                        var fact = Check(captureRequest);
-                        results.Add(fact with
+                        foreach (var fact in CheckAll(captureRequest))
                         {
-                            OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId,
-                            CaptureInvocationOperationId = capture.InvocationOperationId,
-                            Effective = capture.RequiresRuntimeBinding ? null : fact.Effective,
-                            RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding |
-                                (capture.RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default),
-                        });
+                            work.Reserve(node.Span, 2);
+                            results.Add(fact with
+                            {
+                                OperationId = operation.Id, TemplateOperationId = capture.TemplateOperationId,
+                                CaptureInvocationOperationId = capture.InvocationOperationId,
+                                Effective = capture.RequiresRuntimeBinding ? null : fact.Effective,
+                                RuntimeChecks = fact.RuntimeChecks | V6RuntimeChecks.CaptureBinding |
+                                    (capture.RequiresRuntimeBinding ? V6RuntimeChecks.BorrowFrame : default),
+                            });
+                        }
                     }
                     catch (V6BindFailure failure) when (failure.Diagnostic.Code == "E_PERMISSION")
                     {
@@ -150,7 +156,11 @@ internal static class V6PermissionGate
             try
             {
                 if (!hasObservedRequest && operation.Permission is { } request)
-                    results.Add(Check(request) with { OperationId = operation.Id });
+                    foreach (var fact in CheckAll(request))
+                    {
+                        work.Reserve(node.Span, 2);
+                        results.Add(fact with { OperationId = operation.Id });
+                    }
                 else if ((operation.Required & operation.Requested) != operation.Required)
                     throw work.Error("permission", "E_PERMISSION", "Operand does not request the manifest rights.", node.OperatorSpan ?? node.Span);
             }
@@ -200,7 +210,71 @@ internal static class V6PermissionGate
         work.Reserve(rootSpan, results.Count + (long)escapes.Count);
         return new(results.ToArray(),escapes.ToArray());
 
-        V6PermissionFact Check(V6PermissionRequest req)
+        IReadOnlyList<V6PermissionFact> CheckAll(V6PermissionRequest req)
+        {
+            if (req.TupleAlternatives is not { Count: > 0 } alternatives)
+            {
+                var single = EvaluateSingle(req);
+                if (single.Denied)
+                {
+                    if (single.UnresolvedDeny)
+                        throw work.Error("permission", "E_PERMISSION", "Exact route has no required policy.", req.Span);
+                    work.Charge(req.Span);
+                    var error = work.Error("permission", "E_PERMISSION",
+                        "Exact route does not carry the required rights or has expired.", req.Span);
+                    throw new V6BindFailure(error.Diagnostic with { Permission = new(single.Missing, [single.Fact]) });
+                }
+                return [single.Fact];
+            }
+
+            if (req.ReceiverRebind && req.Borrowed)
+                throw work.Error("permission", "E_PERMISSION", "A borrowed receiver cannot be rebound.", req.Span);
+
+            work.Charge(req.Span, alternatives.Count + (req.HasUnknownTuple ? 1 : 0));
+            work.Reserve(req.Span, (alternatives.Count + 1L) * 4);
+            var outcomes = new List<(V6PermissionFact Fact, bool Denied, bool UnresolvedDeny, V6Rights Missing)>(
+                alternatives.Count + (req.HasUnknownTuple ? 1 : 0));
+            var anyPossible = false;
+            var anyExplicitDenial = false;
+            var combinedMissing = V6Rights.None;
+            foreach (var tuple in alternatives)
+            {
+                var outcome = EvaluateSingle(req with { Tuple = tuple, TupleAlternatives = null, HasUnknownTuple = false });
+                outcomes.Add(outcome);
+                if (!outcome.Denied)
+                    anyPossible = true;
+                else if (!outcome.UnresolvedDeny)
+                {
+                    anyExplicitDenial = true;
+                    combinedMissing |= outcome.Missing;
+                }
+            }
+            if (req.HasUnknownTuple)
+            {
+                var dynamicOutcome = EvaluateSingle(req with { Tuple = null, TupleAlternatives = null, HasUnknownTuple = false });
+                outcomes.Add(dynamicOutcome);
+                if (!dynamicOutcome.Denied)
+                    anyPossible = true;
+                else if (!dynamicOutcome.UnresolvedDeny)
+                {
+                    anyExplicitDenial = true;
+                    combinedMissing |= dynamicOutcome.Missing;
+                }
+            }
+            if (!anyPossible)
+            {
+                if (!anyExplicitDenial)
+                    throw work.Error("permission", "E_PERMISSION", "Exact route has no required policy.", req.Span);
+                work.Charge(req.Span, outcomes.Count);
+                var checkedRoutes = outcomes.Select(o => o.Fact).ToArray();
+                var error = work.Error("permission", "E_PERMISSION",
+                    "Exact route does not carry the required rights or has expired.", req.Span);
+                throw new V6BindFailure(error.Diagnostic with { Permission = new(combinedMissing, checkedRoutes) });
+            }
+            return outcomes.Select(o => o.Fact).ToArray();
+        }
+
+        (V6PermissionFact Fact, bool Denied, bool UnresolvedDeny, V6Rights Missing) EvaluateSingle(V6PermissionRequest req)
         {
             var checks = V6RuntimeChecks.ExactBinding | V6RuntimeChecks.LiveGeneration | V6RuntimeChecks.CurrentGrant;
             if (req.Borrowed)
@@ -261,19 +335,18 @@ internal static class V6PermissionGate
 
             if (unresolved && !expired && (effective & req.Required) == req.Required)
             {
-                if (denyUnlisted)
-                    throw work.Error("permission", "E_PERMISSION", "Exact route has no required policy.", req.Span);
-                return new(req, null, true) { RuntimeChecks = checks };
+                var unresolvedFact = new V6PermissionFact(req, null, true) { RuntimeChecks = checks };
+                return (unresolvedFact, denyUnlisted, denyUnlisted, V6Rights.None);
             }
             if ((effective & req.Required) != req.Required || expired)
             {
-                work.Charge(req.Span);
-                V6PermissionFact[] checkedRoutes = [new(req, effective, true) { RuntimeChecks = checks }];
-                var error = work.Error("permission", "E_PERMISSION", "Exact route does not carry the required rights or has expired.", req.Span);
-                throw new V6BindFailure(error.Diagnostic with {Permission = new(req.Required & ~effective, checkedRoutes)});
+                var deniedFact = new V6PermissionFact(req, effective, true) { RuntimeChecks = checks };
+                return (deniedFact, true, false, req.Required & ~effective);
             }
-            return new(req, req.Tuple is null && (req.Required & V6Rights.Row) != 0 ? null : effective, true)
+            var allowedFact = new V6PermissionFact(req,
+                req.Tuple is null && (req.Required & V6Rights.Row) != 0 ? null : effective, true)
             { RuntimeChecks = checks };
+            return (allowedFact, false, false, V6Rights.None);
         }
 
         void ChargeRoute(V6Route route, SourceSpan span)
