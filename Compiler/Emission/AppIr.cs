@@ -4,7 +4,7 @@ using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
 
-internal enum IrOp { Constant, Drop, List, Add, Subtract, Multiply, Divide, Negate, Equal, Not, Emit, End }
+internal enum IrOp { Constant, Drop, List, Group, Select, MarkSpan, Add, Subtract, Multiply, Divide, Negate, Equal, Not, Emit, End }
 internal enum ConstantKind { Integer, Decimal, Byte, Character, Text }
 
 internal readonly record struct IrConstant(ConstantKind Kind, long Bits = 0, string? Text = null);
@@ -29,7 +29,9 @@ internal static class AppLowering
             throw new InvalidOperationException("Lowering requires a successful integrated Binder result.");
 
         var code = new List<IrInstruction>();
-        var pending = new Stack<(int Id, bool Statement, bool Exit)>();
+        // The optional marker belongs to the evaluated coordinate as a whole,
+        // including a compound expression or a transparent parenthesized group.
+        var pending = new Stack<(int Id, bool Statement, bool Exit, SourceSpan? Mark)>();
         var stack = 0;
         var peak = 0;
 
@@ -44,37 +46,30 @@ internal static class AppLowering
 
         foreach (var statement in bound.Operations[^1].Inputs)
         {
-            pending.Push((statement, true, false));
+            pending.Push((statement, true, false, null));
             while (pending.TryPop(out var item))
             {
                 var operation = bound.Operations[item.Id];
-                var node = operation.Value;
                 var instruction = LowerOperation(operation, item.Statement, keepSpans);
                 if (!item.Exit && operation.Inputs.Count != 0)
                 {
-                    pending.Push((item.Id, item.Statement, true));
+                    pending.Push((item.Id, item.Statement, true, item.Mark));
                     for (var i = operation.Inputs.Count - 1; i >= 0; i--)
-                        pending.Push((operation.Inputs[i], false, false));
+                    {
+                        var input = operation.Inputs[i];
+                        // LowerOperation already checked the base/axis mapping.
+                        // Mark only the current selector's axes, not the entire
+                        // preceding selector chain or its base.
+                        SourceSpan? mark = operation.Selection is not null && i > 0
+                            ? bound.Operations[input].Value.Span : null;
+                        pending.Push((input, false, false, mark));
+                    }
                     continue;
                 }
-                if (instruction is not { } step)
-                    continue;
-
-                var (pops, pushes) = step.Op switch
-                {
-                    IrOp.Constant => (0, 1),
-                    IrOp.List => (step.Count, 1),
-                    IrOp.Negate or IrOp.Not => (1, 1),
-                    IrOp.Drop or IrOp.Emit => (1, 0),
-                    _ => (2, 1)
-                };
-                if (stack < pops)
-                    throw new InvalidOperationException("Invalid operand stack during lowering.");
-                stack = stack - pops + pushes;
-                if (stack > MaxStack)
-                    throw new EmissionException("E_RESOURCE", "Operand stack exceeds ABI 1.1 limits.", step.Span);
-                peak = Math.Max(peak, stack);
-                code.Add(step);
+                if (instruction is { } step)
+                    Append(step);
+                if (item.Mark is { } coordinate)
+                    Append(new(IrOp.MarkSpan, coordinate));
             }
             if (stack != 0)
                 throw new InvalidOperationException("A statement did not leave an empty operand stack.");
@@ -82,6 +77,27 @@ internal static class AppLowering
 
         code.Add(new(IrOp.End, lexed.Tokens[^1].Span));
         return new(code, peak);
+
+        void Append(IrInstruction step)
+        {
+            var (pops, pushes) = step.Op switch
+            {
+                IrOp.Constant => (0, 1),
+                IrOp.List or IrOp.Group => (step.Count, 1),
+                IrOp.Select => (checked(step.Count + 1), 1),
+                IrOp.MarkSpan or IrOp.Negate or IrOp.Not => (1, 1),
+                IrOp.Drop or IrOp.Emit => (1, 0),
+                IrOp.Add or IrOp.Subtract or IrOp.Multiply or IrOp.Divide or IrOp.Equal => (2, 1),
+                _ => throw new InvalidOperationException("Unexpected instruction during value lowering.")
+            };
+            if (stack < pops)
+                throw new InvalidOperationException("Invalid operand stack during lowering.");
+            stack = stack - pops + pushes;
+            if (stack > MaxStack)
+                throw new EmissionException("E_RESOURCE", "Operand stack exceeds ABI 1.1 limits.", step.Span);
+            peak = Math.Max(peak, stack);
+            code.Add(step);
+        }
     }
 
     private static IrInstruction? LowerOperation(V6SemanticOperation operation, bool statement,
@@ -91,8 +107,25 @@ internal static class AppLowering
         var count = operation.Inputs.Count;
         var span = node.OperatorSpan ?? node.Span;
         if (operation.Permission is not null || operation.Required != V6Rights.None ||
-            operation.Place is not null || operation.Selection is not null)
+            operation.Place is not null)
             throw Unsupported(node);
+
+        if (operation.Selection is { } selection)
+        {
+            // This value-only slice must not discard a live identity check or
+            // turn a reference/ROW selection into an unguarded value operation.
+            // Exact reference, role and row lowering remain explicit work.
+            if (statement || node.Kind != V6BoundKind.Selection ||
+                selection.RevalidateLiveGeneration || operation.Requested != V6Rights.None)
+                throw Unsupported(node);
+            if (selection.OperationId != operation.Id || selection.AxisIds.Count < 1 ||
+                count != selection.AxisIds.Count + 1 || operation.Inputs[0] != selection.BaseId)
+                throw new InvalidOperationException("Invalid selected operand mapping.");
+            for (var i = 0; i < selection.AxisIds.Count; i++)
+                if (operation.Inputs[i + 1] != selection.AxisIds[i])
+                    throw new InvalidOperationException("Invalid selected coordinate mapping.");
+            return new(IrOp.Select, selection.Span, selection.AxisIds.Count);
+        }
 
         if (statement)
         {
@@ -113,6 +146,10 @@ internal static class AppLowering
                 => new(IrOp.Constant, node.Span, Constant: Scalar(node)),
             (V6BoundKind.Group, 1) => null,
             (V6BoundKind.List, _) => new(IrOp.List, span, count),
+            // GROUP is an ABI Result operation, not LIST. Each immediate
+            // syntactic ile operand is evaluated once; an explicit nested
+            // group therefore remains an independent Result-producing input.
+            (V6BoundKind.GroupedResult, >= 2) when node.Operator == "WITH" => new(IrOp.Group, span, count),
             (V6BoundKind.Unary, 1) when node.Operator == "MINUS" => new(IrOp.Negate, span),
             (V6BoundKind.Unary, 1) when node.Operator == "NOT" => new(IrOp.Not, span),
             (V6BoundKind.Binary, 2) => new(node.Operator switch

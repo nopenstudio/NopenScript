@@ -73,7 +73,7 @@ internal static class AppEmitter
                     var operand = instruction.Op switch
                     {
                         IrOp.Constant => indices[instruction.Constant],
-                        IrOp.List => instruction.Count,
+                        IrOp.List or IrOp.Group or IrOp.Select => instruction.Count,
                         _ => 0
                     };
                     Fields(writer, (uint)operand, 0, 0);
@@ -193,6 +193,9 @@ internal static class AppEmitter
         IrOp.Constant => 0x01,
         IrOp.Drop => 0x02,
         IrOp.List => 0x10,
+        IrOp.Group => 0x11,
+        IrOp.Select => 0x12,
+        IrOp.MarkSpan => 0x1f,
         IrOp.Add => 0x20,
         IrOp.Subtract => 0x21,
         IrOp.Multiply => 0x22,
