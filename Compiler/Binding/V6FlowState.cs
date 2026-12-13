@@ -158,6 +158,7 @@ internal static partial class V6StaticBinder
                     // A host or recursively defined callable may reach escaped slots.
                     // Exact ROW/REF authorities are also recorded for downstream use.
                     Transfer(new(null, null, true, symbolById[call.Callable.SymbolId].Signatures.Count > 0 ||
+                        flowState.Rebound.Contains(call.Callable.SymbolId) ||
                         call.Explicit.Any(static operand => operand.Value.Kind == V6ValueKind.Command)));
                     if (call.Receiver is { } receiver)
                         RecordMutation(receiver, call.Signature.Receiver);

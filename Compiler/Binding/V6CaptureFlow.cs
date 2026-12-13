@@ -27,7 +27,11 @@ internal sealed class V6CaptureFlow
     private readonly Dictionary<SourceSpan, int> bodyScopes = [];
     private readonly Dictionary<(int Scope, int Owner), bool> inside = [];
     private readonly Dictionary<string, Graph> graphs = new(StringComparer.Ordinal);
-    private readonly Dictionary<(int Root, int Site), Context> contexts = [];
+    private readonly Dictionary<string, Graph> graphsByEntity = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<V6ManifestSignature>> hostSignaturesByEntity = new(StringComparer.Ordinal);
+    private readonly HashSet<string> reboundCallables = new(StringComparer.Ordinal);
+    private readonly HashSet<int> externalInvocations = [];
+    private readonly Dictionary<(int Root, int Site, int DeclarationId), Context> contexts = [];
     private readonly Queue<(Context Context, int Pc)> queue = [];
     private readonly HashSet<(Context Context, int Pc)> scheduled = [];
     private readonly bool[] needed;
@@ -105,6 +109,7 @@ internal sealed class V6CaptureFlow
         sourceSpan = plan[^1].Value.Span;
         texts = new(work, sourceSpan);
         var byPath = new Dictionary<string, string>(StringComparer.Ordinal);
+        var callableSymbols = new HashSet<string>(StringComparer.Ordinal);
         foreach (var scope in declarations.Scopes)
         {
             work.Charge(scope.Span ?? sourceSpan);
@@ -118,6 +123,8 @@ internal sealed class V6CaptureFlow
                 work.Reserve(sourceSpan, 6);
                 routes.Add(symbol.SymbolId, new(scope.ScopeId, symbol.SymbolId,
                     symbol.EntityId ?? symbol.SymbolId, symbol.Path));
+                if (symbol.Kind == V6DeclarationKind.Callable)
+                    callableSymbols.Add(symbol.SymbolId);
                 if (symbol.EntityId is not null)
                 {
                     fixedSlots.Add(symbol.SymbolId);
@@ -130,6 +137,13 @@ internal sealed class V6CaptureFlow
             work.Charge(sourceSpan);
             if (byPath.TryGetValue(PathKey(host.Path, true), out var slot))
                 hosts.Add(slot, host);
+            if (host.Signatures.Count != 0)
+            {
+                work.ChargeLength(sourceSpan, host.EntityId.Length);
+                if (!hostSignaturesByEntity.TryGetValue(host.EntityId, out var list))
+                    hostSignaturesByEntity.Add(host.EntityId, list = []);
+                list.AddRange(host.Signatures);
+            }
         }
         work.Charge(sourceSpan, plan.Count);
         work.Reserve(sourceSpan, plan.Count);
@@ -141,6 +155,8 @@ internal sealed class V6CaptureFlow
                 routes.TryAdd(place.Route.SymbolId, place.Route);
             if (op.Permission is { } request)
                 routes.TryAdd(request.Route.SymbolId, request.Route);
+            if (op.Value.Bind is { } bind && callableSymbols.Contains(bind.Target.SymbolId))
+                reboundCallables.Add(bind.Target.SymbolId);
             if (op.Execution == V6ExecutionShape.Frame && op.Inputs.Count == 1)
             {
                 var emits = FrameEmits(op.Inputs[0]);
@@ -170,7 +186,9 @@ internal sealed class V6CaptureFlow
             var body = plan[declaration.Inputs[0]];
             var owner = bodyScopes.GetValueOrDefault(body.Value.Span, -1);
             needed[body.Id] = true;
-            graphs.Add(summary.SymbolId, Compile(body.Id, owner, summary));
+            var compiled = Compile(body.Id, owner, summary);
+            graphs.Add(summary.SymbolId, compiled);
+            graphsByEntity[routes[summary.SymbolId].EntityId] = compiled;
         }
     }
 
@@ -274,7 +292,9 @@ internal sealed class V6CaptureFlow
         }
         work.Charge(sourceSpan, steps.Count);
         work.Reserve(sourceSpan, steps.Count * 3L + 6);
-        var pure = summary is not null &&
+        var callsReboundable = reboundCallables.Count != 0 &&
+            steps.Any(step => plan[step.Operation].Execution == V6ExecutionShape.Invocation);
+        var pure = summary is not null && !callsReboundable &&
             (summary.Effects & (V6CallableEffects.Binding | V6CallableEffects.Mutation |
                 V6CallableEffects.Destruction | V6CallableEffects.External)) == 0 &&
             !summary.Signatures.Any(signature => Mutates(signature.Receiver) || Mutates(signature.Destination) ||
@@ -456,13 +476,103 @@ internal sealed class V6CaptureFlow
 
     private Context ContextFor(int root, int site, Graph graph)
     {
-        if (!contexts.TryGetValue((root, site), out var context))
+        var key = (root, site, graph.Summary?.DeclarationId ?? -1);
+        if (!contexts.TryGetValue(key, out var context))
         {
             work.Charge(sourceSpan);
             work.Reserve(sourceSpan, 16);
-            contexts.Add((root, site), context = new(root, site, graph));
+            contexts.Add(key, context = new(root, site, graph));
         }
         return context;
+    }
+
+    private readonly record struct CallTargets(List<Graph> Sources, bool HasExternal, V6BindFailure? Failure);
+
+    private CallTargets ResolveCallTargets(V6SemanticOperation op, State state)
+    {
+        var call = op.Value.Call!;
+        var callSpan = op.Value.OperatorSpan ?? op.Value.Span;
+        var selected = op.Inputs.Count > 0 ? Values(state, op.Inputs[^1]) : [];
+        var live = Get(state, call.Callable);
+        work.Charge(callSpan, selected.Length + live.Length);
+        var sources = new List<Graph>();
+        var seenGraphs = new HashSet<int>();
+        var hasExternal = false;
+        V6BindFailure? failure = null;
+
+        foreach (var witness in selected)
+        {
+            work.Charge(callSpan);
+            if (witness.Binding is not { } fact)
+            {
+                var kind = witness.Shape.Value.Kind;
+                if (kind is not (V6ValueKind.Command or V6ValueKind.Unknown))
+                    failure = Earlier(failure, work.Error("binder", "E_NOT_CALLABLE",
+                        "Selected target is not callable.", callSpan));
+                else
+                    hasExternal = true;
+                continue;
+            }
+            if (fact.Valid && fact.Payload.Shape.Value.Kind is not (V6ValueKind.Command or V6ValueKind.Unknown))
+            {
+                failure = Earlier(failure, work.Error("binder", "E_NOT_CALLABLE",
+                    "Selected target is not callable.", callSpan));
+                continue;
+            }
+            if (fact.Exact && !LiveMatchesStorage(live, fact.Storage, callSpan))
+            {
+                failure = Earlier(failure, work.Error("binder", "E_NOT_CALLABLE",
+                    "Selected callable binding changed before invocation.", callSpan));
+                continue;
+            }
+            if (fact.Exact && fact.Storage.Version == 0)
+            {
+                work.ChargeLength(callSpan, fact.Storage.Entity.Length);
+                if (graphsByEntity.TryGetValue(fact.Storage.Entity, out var sourceGraph))
+                {
+                    var sigs = sourceGraph.Summary!.Signatures;
+                    if (sigs.Any(sig => V6SignatureCompatibility.Matches(sig, call.Signature, callSpan, work)))
+                    {
+                        if (seenGraphs.Add(sourceGraph.Summary!.DeclarationId))
+                            sources.Add(sourceGraph);
+                    }
+                    else
+                    {
+                        var arityMatch = sigs.Any(sig => V6SignatureCompatibility.MatchesArity(sig, call.Signature));
+                        failure = Earlier(failure, work.Error("binder", arityMatch ? "E_TYPE" : "E_ARITY",
+                            arityMatch ? "Live callable signature is incompatible with the call."
+                                       : "Live callable arity is incompatible with the call.", callSpan));
+                    }
+                    continue;
+                }
+                if (hostSignaturesByEntity.TryGetValue(fact.Storage.Entity, out var hostSigs) && hostSigs.Count != 0)
+                {
+                    if (hostSigs.Any(sig => V6SignatureCompatibility.Matches(sig, call.Signature, callSpan, work)))
+                        hasExternal = true;
+                    else
+                    {
+                        var arityMatch = hostSigs.Any(sig => V6SignatureCompatibility.MatchesArity(sig, call.Signature));
+                        failure = Earlier(failure, work.Error("binder", arityMatch ? "E_TYPE" : "E_ARITY",
+                            arityMatch ? "Live callable signature is incompatible with the call."
+                                       : "Live callable arity is incompatible with the call.", callSpan));
+                    }
+                    continue;
+                }
+            }
+            hasExternal = true;
+        }
+        if (sources.Count == 0 && !hasExternal && selected.Length == 0)
+            hasExternal = true;
+        return new(sources, hasExternal, sources.Count == 0 && !hasExternal ? failure : null);
+    }
+
+    private bool LiveMatchesStorage(Fact[] live, V6StorageIdentity selectedStorage, SourceSpan span)
+    {
+        work.Charge(span, live.Length);
+        foreach (var fact in live)
+            if (!fact.Exact || fact.Storage == selectedStorage)
+                return true;
+        return false;
     }
 
     private void Schedule(Context context, int pc)
@@ -557,36 +667,53 @@ internal sealed class V6CaptureFlow
                     break;
                 }
                 default:
-                    if (op.Value.Call is { } call && graphs.TryGetValue(call.Callable.SymbolId, out var target))
+                    if (op.Value.Call is not null)
                     {
-                        var callee = ContextFor(context.Root < 0 ? op.Id : context.Root, op.Id, target);
-                        work.Charge(op.Value.Span);
-                        if (!callee.Waiters.Contains((context, pc)))
+                        var resolved = ResolveCallTargets(op, state);
+                        if (resolved.Sources.Count == 0)
                         {
-                            work.Reserve(op.Value.Span, 3);
-                            callee.Waiters.Add((context, pc));
+                            if (resolved.HasExternal)
+                                externalInvocations.Add(op.Id);
+                            Send(context, pc + 1, Complete(op, state, externalCall: true));
+                            break;
                         }
-                        var entry = DropScope(state, target.Owner) with
+                        var formals = Formals(op, state);
+                        foreach (var target in resolved.Sources)
                         {
-                            Values = State.Empty.Values, Repeat = State.Empty.Repeat,
-                            Formals = Formals(op, state), Mutations = State.Empty.Mutations,
-                            UnknownMutation = false, UnknownRebind = false
-                        };
-                        Send(callee, 0, entry);
-                        if (callee.Exit is { } exit)
-                        {
-                            var next = target.Pure ? state : Return(state, exit, target.Owner);
-                            Send(context, pc + 1, Complete(op, next,
-                                exit.Values.GetValueOrDefault(target.Root)));
+                            var callee = ContextFor(context.Root < 0 ? op.Id : context.Root, op.Id, target);
+                            work.Charge(op.Value.Span);
+                            if (!callee.Waiters.Contains((context, pc)))
+                            {
+                                work.Reserve(op.Value.Span, 3);
+                                callee.Waiters.Add((context, pc));
+                            }
+                            var entry = DropScope(state, target.Owner) with
+                            {
+                                Values = State.Empty.Values, Repeat = State.Empty.Repeat,
+                                Formals = formals, Mutations = State.Empty.Mutations,
+                                UnknownMutation = false, UnknownRebind = false
+                            };
+                            Send(callee, 0, entry);
+                            if (callee.Exit is { } exit)
+                            {
+                                var next = target.Pure ? state : Return(state, exit, target.Owner);
+                                Send(context, pc + 1, Complete(op, next,
+                                    exit.Values.GetValueOrDefault(target.Root)));
+                            }
+                            else if (target.Pure && !needed[op.Id])
+                            {
+                                // A pure recursive edge has an identity binding
+                                // transfer even before its result summary converges.
+                                Send(context, pc + 1, Complete(op, state, []));
+                            }
+                            // Otherwise wait for the callee exit. No speculative
+                            // caller-entry substitution is published as a proof.
                         }
-                        else if (target.Pure && !needed[op.Id])
+                        if (resolved.HasExternal)
                         {
-                            // A pure recursive edge has an identity binding
-                            // transfer even before its result summary converges.
-                            Send(context, pc + 1, Complete(op, state, []));
+                            externalInvocations.Add(op.Id);
+                            Send(context, pc + 1, Complete(op, state, externalCall: true));
                         }
-                        // Otherwise wait for the callee exit. No speculative
-                        // caller-entry substitution is published as a proof.
                     }
                     else
                         Send(context, pc + 1, Complete(op, state));
@@ -1638,7 +1765,7 @@ internal sealed class V6CaptureFlow
         };
     }
 
-    private State Complete(V6SemanticOperation op, State state, Witness[]? callResult = null)
+    private State Complete(V6SemanticOperation op, State state, Witness[]? callResult = null, bool externalCall = false)
     {
         var node = op.Value;
         var span = node.Span;
@@ -1679,7 +1806,7 @@ internal sealed class V6CaptureFlow
             state = Invalidate(state, null, false);
         else if (node.Call is { } call)
         {
-            if (!graphs.ContainsKey(call.Callable.SymbolId))
+            if (externalCall || !graphs.ContainsKey(call.Callable.SymbolId))
             {
                 // Host effects are opaque; do not erase known route ceilings.
                 // Unknown closure writes add an alternative, not a forged grant.
@@ -1837,7 +1964,10 @@ internal sealed class V6CaptureFlow
         work.Reserve(sourceSpan, contexts.Count * 3L);
         if (contexts.Count > 1)
             work.ChargeProduct(sourceSpan, contexts.Count, System.Numerics.BitOperations.Log2((uint)contexts.Count) + 1);
-        foreach (var context in contexts.Values.OrderBy(value => value.Root).ThenBy(value => value.Site))
+        foreach (var context in contexts.Values
+            .OrderBy(value => value.Root)
+            .ThenBy(value => value.Site)
+            .ThenBy(value => value.Graph.Summary?.DeclarationId ?? -1))
         {
             work.Charge(sourceSpan, context.Inputs.Count);
             work.Reserve(sourceSpan, context.Inputs.Count * 3L);
@@ -1907,6 +2037,11 @@ internal sealed class V6CaptureFlow
                     }
                     if (!valid && conditionFailure is not null)
                         rejected = Earlier(rejected, conditionFailure);
+                }
+                if (context.Graph.Steps[entry.Key].Kind == StepKind.Operation && op.Value.Call is not null)
+                {
+                    if (ResolveCallTargets(op, state).Failure is { } callFailure)
+                        rejected = Earlier(rejected, callFailure);
                 }
                 if (op.PersistentOperandId is int operand && op.Escape is not null)
                 {
@@ -2043,27 +2178,48 @@ internal sealed class V6CaptureFlow
 
         if (rejected is not null)
             throw rejected;
+        var rootInvocations = new Dictionary<int, List<Context>>();
+        foreach (var context in contexts.Values)
+        {
+            if (context.Root < 0 || context.Site != context.Root || context.Graph.Summary is null)
+                continue;
+            work.Charge(sourceSpan);
+            if (!rootInvocations.TryGetValue(context.Root, out var list))
+                rootInvocations.Add(context.Root, list = []);
+            list.Add(context);
+        }
         var invocations = new List<V6InvocationCaptures>();
         foreach (var op in plan)
         {
             work.Charge(op.Value.Span);
-            if (op.Value.Call is not { } call || !graphs.TryGetValue(call.Callable.SymbolId, out var graph))
+            if (op.Value.Call is not { } call)
                 continue;
-            var summary = graph.Summary!;
+            if (!rootInvocations.TryGetValue(op.Id, out var invoked) || invoked.Count == 0)
+                continue;
+            if (invoked.Count > 1)
+                invoked.Sort((a, b) => a.Graph.Summary!.DeclarationId.CompareTo(b.Graph.Summary!.DeclarationId));
+            var primary = invoked.Count == 1
+                ? invoked[0].Graph.Summary!
+                : invoked.FirstOrDefault(c => c.Graph.Summary!.SymbolId == call.Callable.SymbolId)?.Graph.Summary
+                    ?? invoked[0].Graph.Summary!;
+            var resultOps = invoked.Count == 1
+                ? primary.ResultOperations
+                : invoked.SelectMany(c => c.Graph.Summary!.ResultOperations).Distinct().Order().ToArray();
             var captures = captureSets.GetValueOrDefault(op.Id) ?? [];
             var persistence = persistenceSets.GetValueOrDefault(op.Id) ?? [];
             var observed = contributionSets.GetValueOrDefault(op.Id);
-            work.Charge(op.Value.Span, captures.Count + persistence.Count + summary.ResultOperations.Count);
+            work.Charge(op.Value.Span, captures.Count + persistence.Count + resultOps.Count);
             work.Reserve(op.Value.Span, 3L * captures.Count + 2L * persistence.Count +
-                4L * summary.ResultOperations.Count + 8);
+                4L * resultOps.Count + 8);
             if (captures.Count > 1)
                 work.ChargeProduct(op.Value.Span, captures.Count, System.Numerics.BitOperations.Log2((uint)captures.Count) + 1);
-            var contributions = summary.ResultOperations.Select(id =>
+            var contributions = resultOps.Select(id =>
                 new V6InvocationContribution(id, observed?.GetValueOrDefault(id) ??
                     plan[id].Escape ?? plan[plan[id].PersistentOperandId!.Value].Value.CarrierProof)).ToArray();
-            var safe = contexts.TryGetValue((op.Id, op.Id), out var invocation) &&
-                invocation.Exit is not null && contributions.All(value => value.Carrier.Safety == V6CarrierSafety.KnownSafe);
-            invocations.Add(new(op.Id, summary.DeclarationId,
+            var safe = !externalInvocations.Contains(op.Id) &&
+                invoked.All(invocation => invocation.Exit is not null) &&
+                contributions.All(value => value.Carrier.Safety == V6CarrierSafety.KnownSafe);
+            invocations.Add(new(op.Id, primary.DeclarationId,
                 captures.OrderBy(value => value.Permission?.Span.Start.ByteOffset ?? plan[value.TemplateOperationId].Value.Span.Start.ByteOffset)
                     .ThenBy(value => value.InvocationOperationId).ThenBy(value => value.TemplateOperationId).ToArray(),
                 contributions, safe)

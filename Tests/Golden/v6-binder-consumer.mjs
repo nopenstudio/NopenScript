@@ -19,10 +19,10 @@ for (const item of results) {
 console.log(JSON.stringify(summary));
 
 assert.equal(run.status, 0, run.stderr || run.stdout);
-assert.equal(results.length, 7, 'Expected 7 typed consumer check groups.');
-assert.equal(summary.passed, 7);
+assert.equal(results.length, 8, 'Expected 8 typed consumer check groups.');
+assert.equal(summary.passed, 8);
 assert.equal(summary.failed, 0);
-assert.equal(summary.total, 7);
+assert.equal(summary.total, 8);
 for (const item of results) {
   assert.equal(item.status, 'PASS', item.detail ?? item.name);
 }

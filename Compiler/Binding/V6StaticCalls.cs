@@ -513,6 +513,10 @@ internal static partial class V6StaticBinder
             var symbol = symbolById[route.SymbolId];
             if (symbol.Kind != V6DeclarationKind.Callable)
                 throw work.Error("binder", "E_NOT_CALLABLE", "Selected entity is not callable.", callSpan);
+            if (target.Category != "BARE" &&
+                reference.OperationBinding is { PayloadValid: true } binding &&
+                binding.Value.Kind is not (V6ValueKind.Command or V6ValueKind.Unknown))
+                throw work.Error("binder", "E_NOT_CALLABLE", "Selected target is not callable.", callSpan);
             var signatures = hostBySymbol.TryGetValue(route.SymbolId, out var host) ? host.Signatures : [];
             if (signatures.Count == 0 && symbol.Signatures.Count != 0)
                 signatures = SourceSignatures(symbol);
@@ -627,10 +631,18 @@ internal static partial class V6StaticBinder
                 parts.Add(destination);
             parts.AddRange(args);
             parts.Add(reference);
+            int? resultLength = null;
+            if (reference.OperationBinding is { PayloadValid: true } current)
+            {
+                if (current.Storage.Version == 0 && resultLengths.TryGetValue(current.Storage.Entity, out var liveLength))
+                    resultLength = liveLength;
+            }
+            else if (!flowState.Rebound.Contains(route.SymbolId) && resultLengths.TryGetValue(route.SymbolId, out var declaredLength))
+                resultLength = declaredLength;
             return new(V6BoundKind.Call, fullSpan ?? target.Span, new(V6ValueKind.Result), parts.ToArray(),
                 OperatorSpan: callSpan, Route: route, Call: new V6BoundCall(accepted.Id, convention, route, receiver, destination, args, accepted, target.Category == "BARE"),
                 RequiresEscapeValidation:true,
-                ListCount: resultLengths.TryGetValue(route.SymbolId, out var length) ? length : null);
+                ListCount: resultLength);
         }
 
         private V6BoundNode[] SplitGrouped(V6BoundNode group, SourceSpan span)

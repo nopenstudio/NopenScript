@@ -19,6 +19,7 @@ internal static class BinderConsumerChecks
             ("invocation context keying distinguishes symbolic, root and nested calls", CheckInvocationContextKeying),
             ("selection, escape and contribution export checkpoints remain connected", CheckSelectionEscapeAndExportCheckpoints),
             ("atomic rejection publishes empty graph, plan, obligations and invocations", CheckAtomicRejectionPublishesEmptyPlan),
+            ("live callable rebinding updates invocation declaration, captures and CallableShape", CheckLiveCallableConsumerContract),
         };
 
         var failures = 0;
@@ -362,6 +363,7 @@ internal static class BinderConsumerChecks
             ("division by zero", Source("1 / 0 tut."), Input(), "binder", "E_DIV_ZERO"),
             ("signed overflow", Source("9223372036854775807 + 1 tut."), Input(), "binder", "E_RANGE"),
             ("rebound Fiil alias Command equality", Source("oluştur |F|: () { 1 tut. } X: F. F: 9. X = 1 tut."), Input(), "binder", "E_TYPE"),
+            ("definitely noncallable rebound Fiil call", Source("oluştur |F|: () { 1 tut. } F: 9. F."), Input(), "binder", "E_NOT_CALLABLE"),
             ("denied Read permission", permSource, deniedInput, "permission", "E_PERMISSION"),
             ("resource exhaustion", Source(""), resourceInput, "binder", "E_RESOURCE"),
         };
@@ -380,5 +382,46 @@ internal static class BinderConsumerChecks
             Require(result.Callables.Count == 0, $"{label}: rejected result must publish 0 Callables.");
             Require(result.Invocations.Count == 0, $"{label}: rejected result must publish 0 Invocations.");
         }
+    }
+
+    private static void CheckLiveCallableConsumerContract()
+    {
+        var panel = new V6HostBinding(["Panel"], "panel", new(V6ValueKind.Int, 7L), null, []);
+        var cond = new V6HostBinding(["C"], "cond", new(V6ValueKind.Int), null, []);
+
+        // F rebound to compatible G: invocation record must bind to G's DeclarationId and captures.
+        var rebound = V6Binder.Bind(
+            Source("oluştur |F|: Tam Sayı { 1 tut. } oluştur |G|: Tam Sayı { Panel in tut. } F: G. (1)u F."),
+            Input([panel]));
+        Require(rebound.Diagnostics.Count == 0, "Compatible callable rebind must succeed.");
+        var fSummary = rebound.Callables.Single(c => rebound.Operations[c.DeclarationId].Place?.Route.Path[0] == "f");
+        var gSummary = rebound.Callables.Single(c => rebound.Operations[c.DeclarationId].Place?.Route.Path[0] == "g");
+        var callOp = rebound.Operations.Single(op => op.Execution == V6ExecutionShape.Invocation);
+        var inv = rebound.Invocations.Single(i => i.OperationId == callOp.Id);
+        Require(inv.DeclarationId == gSummary.DeclarationId && inv.DeclarationId != fSummary.DeclarationId,
+            "Rebound invocation must record live callee G's DeclarationId rather than stale F.");
+        Require(inv.Contributions.Select(c => c.TemplateOperationId).SequenceEqual(gSummary.ResultOperations),
+            "Rebound invocation contributions must reference live callee G's result operations.");
+        Require(inv.Captures.Any(c => c.Route.EntityId == "panel" && c.Permission?.Required == V6Rights.Read),
+            "Rebound invocation captures must record live callee G's Panel Read.");
+        Require(rebound.Obligations.Any(o =>
+            o.Request.Required == V6Rights.Call &&
+            o.Request.SourceCeilings?.Route.Path[0] == "g" &&
+            o.RuntimeChecks.HasFlag(V6RuntimeChecks.CallableShape)),
+            "Call permission fact must carry live G ceiling and CallableShape runtime check.");
+
+        // Mixed conditional rebind (F or G): invocation aggregates contributions from both callees.
+        var mixed = V6Binder.Bind(
+            Source("oluştur |F|: Tam Sayı { 1 tut. } oluştur |G|: Tam Sayı { 2 tut. } C ise { F: G. } (1)u F."),
+            Input([cond]));
+        Require(mixed.Diagnostics.Count == 0, "Conditional compatible callable rebind must succeed.");
+        var mixedCall = mixed.Operations.Single(op => op.Execution == V6ExecutionShape.Invocation);
+        var mixedInv = mixed.Invocations.Single(i => i.OperationId == mixedCall.Id);
+        Require(mixedInv.Contributions.Count == 2,
+            $"Mixed F/G invocation must include both callees' contribution sites, got {mixedInv.Contributions.Count}.");
+        Require(mixed.Obligations.Any(o =>
+            o.Request.Required == V6Rights.Call &&
+            o.RuntimeChecks.HasFlag(V6RuntimeChecks.CallableShape)),
+            "Mixed call must retain CallableShape runtime check.");
     }
 }

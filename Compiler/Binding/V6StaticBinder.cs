@@ -83,7 +83,81 @@ internal static partial class V6StaticBinder
             }
         }
 
-        internal V6BoundNode Bind() => PropagateEffects(Node(syntax.Root, scopes[0], null, 0));
+        internal V6BoundNode Bind() => ValidateSelectedCalls(PropagateEffects(Node(syntax.Root, scopes[0], null, 0)));
+
+        private V6BoundNode ValidateSelectedCalls(V6BoundNode root)
+        {
+            var sourceByEntity = new Dictionary<string, IReadOnlyList<V6ManifestSignature>>(StringComparer.Ordinal);
+            var hostByEntity = new Dictionary<string, List<V6ManifestSignature>>(StringComparer.Ordinal);
+            foreach (var host in hostBySymbol.Values)
+            {
+                if (host.Signatures.Count == 0)
+                    continue;
+                work.ChargeLength(root.Span, host.EntityId.Length);
+                if (!hostByEntity.TryGetValue(host.EntityId, out var list))
+                    hostByEntity.Add(host.EntityId, list = []);
+                list.AddRange(host.Signatures);
+            }
+
+            var calls = new List<V6BoundNode>();
+            var visited = new HashSet<V6BoundNode>(ReferenceEqualityComparer.Instance);
+            var pending = new Stack<V6BoundNode>();
+            pending.Push(root);
+            while (pending.TryPop(out var node))
+            {
+                work.Charge(node.Span);
+                if (!visited.Add(node))
+                    continue;
+                if (node.Kind == V6BoundKind.Declaration && node.DeclaredSignatures is { Count: > 0 } declared &&
+                    node.Route is { } declRoute)
+                {
+                    work.ChargeLength(node.Span, declRoute.EntityId.Length);
+                    sourceByEntity[declRoute.EntityId] = declared;
+                }
+                if (node.Kind == V6BoundKind.Call && node.Call is not null)
+                    calls.Add(node);
+                work.Charge(node.Span, node.Children.Count);
+                for (var i = node.Children.Count - 1; i >= 0; i--)
+                    pending.Push(node.Children[i]);
+            }
+
+            V6BindFailure? earliest = null;
+            foreach (var node in calls)
+            {
+                var call = node.Call!;
+                var reference = node.Children[^1];
+                var callSpan = node.OperatorSpan ?? node.Span;
+                if (reference.OperationBinding is not { PayloadValid: true } binding)
+                    continue;
+                if (binding.Value.Kind is not (V6ValueKind.Command or V6ValueKind.Unknown))
+                {
+                    var err = work.Error("binder", "E_NOT_CALLABLE", "Selected target is not callable.", callSpan);
+                    if (earliest is null || Compare(err, earliest) < 0)
+                        earliest = err;
+                    continue;
+                }
+                if (binding.Value.Kind == V6ValueKind.Command && binding.Storage.Version == 0)
+                {
+                    work.ChargeLength(callSpan, binding.Storage.Entity.Length);
+                    IReadOnlyList<V6ManifestSignature>? live = sourceByEntity.TryGetValue(binding.Storage.Entity, out var src)
+                        ? src
+                        : hostByEntity.TryGetValue(binding.Storage.Entity, out var hst) ? hst : null;
+                    if (live is { Count: > 0 } && !live.Any(sig => V6SignatureCompatibility.Matches(sig, call.Signature, callSpan, work)))
+                    {
+                        var arityMatch = live.Any(sig => V6SignatureCompatibility.MatchesArity(sig, call.Signature));
+                        var err = work.Error("binder", arityMatch ? "E_TYPE" : "E_ARITY",
+                            arityMatch ? "Live callable signature is incompatible with the call."
+                                       : "Live callable arity is incompatible with the call.",
+                            callSpan);
+                        if (earliest is null || Compare(err, earliest) < 0)
+                            earliest = err;
+                    }
+                }
+            }
+            if (earliest is not null)
+                throw earliest;
+            return root;
+        }
 
         private V6BoundNode Node(V6SyntaxCandidate node, Scope scope, Frame? frame, int depth)
         {
