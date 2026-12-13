@@ -1,0 +1,439 @@
+# NS-COMPILER-FULL-001 — production coverage ledger
+
+Authority: [Issue #39](https://github.com/nopenstudio/NopenScript/issues/39) · [CONTROL #20](https://github.com/nopenstudio/NopenScript/issues/20) · [roadmap #3](https://github.com/nopenstudio/NopenScript/issues/3).
+Normative sources: [v6.0 incl. SELF erratum](https://github.com/nopenstudio/NopenScript/blob/2f0eca7d0703b944c502b67f646602a0e02e3d2a/Specifications/v6.0/NS-003-SOZ-DIZIMI-v6.0.md), [grammar](https://github.com/nopenstudio/NopenScript/blob/2f0eca7d0703b944c502b67f646602a0e02e3d2a/Specifications/v6.0/grammar.ebnf), [operators](https://github.com/nopenstudio/NopenScript/blob/2f0eca7d0703b944c502b67f646602a0e02e3d2a/Specifications/v6.0/operators.json), [tooling](https://github.com/nopenstudio/NopenScript/blob/2f0eca7d0703b944c502b67f646602a0e02e3d2a/Specifications/v6.0/tooling.json), [ABI 1.1 R2](https://github.com/nopenstudio/NopenScript/blob/2f0eca7d0703b944c502b67f646602a0e02e3d2a/Specifications/NS-004-ABI-v1.1.md).
+Performance: [#28](https://github.com/nopenstudio/NopenScript/issues/28). Application exams: [#23](https://github.com/nopenstudio/NopenScript/issues/23).
+No Runtime, VM, Engine, OS or .hardapp work, no merge or release.
+
+## CP00 — inventory, not a tested checkpoint
+
+- Authorized base / S1: `2f0eca7d0703b944c502b67f646602a0e02e3d2a`. Tree: `136b71d0fb22622ef9d130f9f664af887877fd20`.
+- Binder ancestor: `61f1f011298c4eeb9f8a939253cacdfe089049f0`; main: `14db51edf787a446a0cf19d57f5aa351fcf101c5`; draft PR #38: `e2386cf39675adbfd2a049e4275fa43a380f969b`. Checked remote refs and open PRs before opening `work/ns-compiler-full-001`. No other active Compiler writer evidenced in those refs or current CONTROL records. External-session state cannot be independently observed; Owner's Runtime HOLD is recorded in #39 and #20, not an assertion that an external session was stopped by this worker. Existing refs and PRs remain untouched.
+- CP00 ledger records source inventory only. Exact checkpoint SHA is the containing Git commit; use `git rev-parse HEAD` on the production branch and verify the parent before continuing. A commit cannot embed its own SHA without changing it.
+- **BLOCKED_TEST_ENV:** local `dotnet build Compiler/Nopen.Compiler.csproj -c Release --disable-build-servers -m:1` and `dotnet build Tests/Golden/V6Frontend -c Release --disable-build-servers -m:1` both returned shell exit 127 (dotnet: command not found). `git ls-remote https://github.com/nopenstudio/NopenScript.git HEAD` returned 128 (Could not resolve host: github.com). Node v22.16.0 available. GitHub connector can read/write authorized source objects but is not a build runner. No fresh Release DLL, no production test execution, no compiled project output; no CI change.
+- Owner-reported ordinary Binder 122 PASS + 3 ROOT_RESOLVED, Android capacity 24/24 and ~472 MiB peak RSS are **historical evidence on the ancestor**, not a test result for this branch. Independent Binder/SEC006 acceptance, target hardware acceptance, CI and review remain open.
+- S1 observed in exact source: AppLowering accepts only root Emit/Evaluate and pure value expression operations; rejects Place/Permission/Selection, Bind, declarations, calls, control flow. AppEmitter writes one root function and one source. Program accepts one source and .app output. No project manifest reader or general linker in this base.
+- The S1 test has two historical unsupported-boundary assertions for Bind/Conditional. When these become supported, preserve the original test as historical and report the new behavior/successor evidence explicitly; do not silently change its expected outcome. The S1 demo byte-identical requirement and other tests remain mandatory.
+
+Status: PRESENT = source exists at base (not independently verified); PARTIAL = incomplete implementation; TODO = no required implementation observed; BLOCKED_SCHEMA = a canonical input contract is not yet located; PENDING = no current execution; IMPLEMENTED_UNVERIFIED = new code exists, tests not executed. A verified PASS requires exact SHA, command and actual exit/result. No row marked PASS below.
+
+## Feature inventory (C1–C4)
+
+| Gate | Requirement | Status | Source / contract | Test / remaining evidence |
+| --- | --- | --- | --- | --- |
+| C1 | Source decoding, BOM, line endings, UTF-8/scalar spans | PRESENT | Compiler/Syntax/SourceText.cs; Lexer.cs | SRC/LEX historical; FrontendChecks |
+| C1 | Unicode 15 NFC/Turkish spelling, whitespace, token categories, comments | PRESENT | Compiler/Syntax/Unicode15.cs; V60/SourceCategories.cs | LexerAdapter; v6-frontend |
+| C1 | INT, DEC, BYTE, CHAR, TEXT, MACRO; literal ranges and syntax | PRESENT | Compiler/Syntax/Lexer.cs; Binding/V6StaticValues.cs; V6Arithmetic.cs | Lexer/Parser/Binder; emitter-s1 (value literals) |
+| C1 | Packed grammar, precedence, four named role spellings, postfix non-name roles, SELF erratum | PRESENT | Compiler/Syntax/V60; Specifications/v6.0/grammar.ebnf | v6-frontend; ECTX-001; self-bind |
+| C1 | Scope, shadowing, declaration identity, role collision, imports and alias metadata | PRESENT | Compiler/Declarations; Binding/V6StaticRoutes.cs | v6-declaration; DeclarationChecks; MetadataChecks |
+| C1 | Diagnostics, exact producing stage, first/related span, atomic failure and resource bounds | PRESENT | V6Binder.cs; V6BindingWork.cs; SourceText.cs | v6-binder.mjs --ledger; BinderChecks; resource probes |
+| C1 | Ordinary overloads, typed signatures, external/inner roles, callable priority and alias flow | PRESENT | V6StaticCalls.cs; V6SourceSignatures.cs; V6SignatureCompatibility.cs; V6CaptureFlow.cs | v6-binder-callable*.mjs; review/core/continuation/thinking-r2 |
+| C1 | Permission/lifetime, storage identities, evaluated binding alternatives, capture/persistence and borrow checks | PRESENT; INDEPENDENT GATE OPEN | V6SemanticProgram.cs; V6CaptureFlow.cs; V6PermissionGate.cs | ordinary existing regressions; independent SEC006 acceptance not performed here |
+| C1 | Integrated Binder -> explicit typed production IR, function/capture/symbol/type/permission/diagnostic contract | PARTIAL | Compiler/Emission/AppIr.cs only root stack of values; V6SemanticProgram.cs | emitter-s1; new per-feature IR/bytecode tests needed |
+| C2 | Scalar constants, explicit lists, parentheses, unary minus, NOT, + - * / =, expression drop, root Tut | PRESENT (S1) | AppIr.cs; AppEmitter.cs | Tests/emitter-s1.mjs; EMIT.APP |
+| C2 | Flat ile vs explicit nested group, GROUP Result | TODO | Binder GroupedResult; ABI 5 GROUP 0x11 | new wire shape/order tests |
+| C2 | Literal/aggregate selectors, multi-axis/chained/subscript, original coordinate spans | TODO | V6SelectionCheck; ABI SELECT 0x12 and MARK_SPAN 0x1F | new wire selector and exact diagnostics |
+| C2 | NESNE/local slots, declaration initialization, alias/value Bind, source/host/global bindings | TODO | ABI LOCAL/GLOBAL/SLOT_REF/NEW/BIND/HOST_REF; evaluated binding alternatives | new local/alias/global emit tests |
+| C2 | Child declaration/init, lexical owner and access, Enter chain, exact child slots | TODO | ABI CHILD/NEW_CHILD/ENV_ENTER/ENV_EXIT | new child and lexical scope tests |
+| C2 | Read/Configure/Transfer and source-bound SELF/SELF Bind; selected owner and payload | TODO | ABI READ/SELF/SELECT; grant requests distinct from grants | new role placement and source map tests |
+| C2 | ROW locator, Read/Configure, row replacement, destroy/clear, live revalidation | TODO | ABI ROW_TARGET/REPLACE/DESTROY/CLEAR_ROW/READ_ROW | new typed stack and role/source map tests; Runtime enforcement separate |
+| C2 | Ordinals, PARAM, PARAM_REF, PARAM_ROW, DESTINATION; typed VALUE/REF/ROW slots | TODO | ABI 8.1-8.3; V6ManifestParameter | new signature and ordinal lowering tests |
+| C2 | Ordinary/external/inner/combined/grouped/indexed/bare/explicit and pipeline calls | TODO | ABI MAKE_ARG/MAKE_ROW_ARG/PREP_INNER/CALL_STATIC/CALL_IMPORT/CALL_REF/CALL_INNER | new call order, signature, argument and capture tests |
+| C2 | Source callable bodies, typed FUNC/SIG/PARAM, lexical capture sites and parent | TODO | ABI FUNC, NEW, NEW_CHILD; V6CallableSummary | new closure and function layout tests |
+| C2 | Independent executing blocks, if, repeat, END/Result/Tut channels | TODO | ABI EXEC_BLOCK/BR_FALSE/JUMP/REPEAT_MARK/END/IS_INIT/HAS_CHILD | new CFG/stack/env verifier tests |
+| C2 | All normatively allowed wire fields, .app root/function coverage and independent structural validation | PARTIAL | AppEmitter.cs; ABI 4-5, section inventory below | emitter-s1; independent format/verify tests needed |
+| C3 | Approved XML manifest schema and explicit project/language mode | BLOCKED_SCHEMA | v6 6.3: historical Foundation Project.xml; FOUNDATION.md says schemas unspecified; issue #15 scope only | need canonical versioned schema or exact approved artifact; do not invent fields |
+| C3 | .nt versioned whitelist aliases (including collision and no role aliases) | PARTIAL / BLOCKED_FILE_SCHEMA | V6DeclarationInput.NtMode and V6ProjectAlias metadata; operators.json; v6 6.3 | existing alias metadata cases; no approved on-disk schema found in base |
+| C3 | Multi-source collection, project-scope collisions, module order, per-file maps | TODO | v6 3/6, ABI SOURCE/MAP; no project loader in Program.cs | two-file, medium, 100+ meaningful file project tests |
+| C3 | NNBL library export, canonical provider/symbol, structural signature matching, version and dependency graph | TODO | ABI 4/5/8; .nbl fixture; issue #15 | new compiler import/export/link tests; Runtime loader separate |
+| C3 | Native NPM2 configured descriptor consumption, provider manifest validation | TODO | ABI 7/8; demo.npm2 fixture | new compiler-side manifest validation; native execution separate |
+| C3 | Offline deterministic clean build and failed-build output preservation | PARTIAL | Program.cs single-source temp+move; no project cache/loader | emitter-s1; two clean multi-file builds and exact SHA/size |
+| C3 | Real applications: console number guessing; snake core; local API/bot source | TODO | issue #23; dependencies and host contracts must be explicit | actual .ns projects, compiler outputs/hashes only; Runtime transcript PENDING_RUNTIME |
+| C4 | Optimization: equivalence, source maps, metadata, effects, no check removal without proof | TODO | v6 9; #28; existing Binder performance reports | before/after matched Release, build time/RSS/size, correctness, two clean final rounds |
+| C4 | Production CLI compile, validate, format, diagnostics, symbols, signatures, grant-requests | PARTIAL | Program.cs supports --version and compile <source.ns> -o ... --module; tooling.json | new CLI and project tests; no invented command semantics |
+| C4 | Platform/scale, documentation, full mandatory corpus, exact artifacts, independent acceptance | TODO | issue #39; Tests/Golden; README; #23/#28 | Release + full affected tests + real projects + two clean deterministic rounds |
+
+## ABI field inventory
+
+| Section | Normative fields / checks | Current emitter status |
+| --- | --- | --- |
+| Header/directory | NAPP, ABI 1.1, 48 B, 13 aligned records, entry/module/flags/size | S1 PRESENT; NNBL entry NONE pending |
+| 1 STR | strict UTF-8; bytewise sorted unique; NUL restrictions on names | S1 PRESENT; additional path/symbol/provider strings pending |
+| 2 TYPE | built-in 1..8 and nominal 9 with owner/name; canonical tuple | Only Result in S1 |
+| 3 CONST | NULL, integer, finite decimal, byte, char, text, child-first list; first-use interning | Scalar kinds in S1; NULL/list CONST pending where applicable |
+| 4 PARAM | type, requested/required roles, mode, reserved | Empty S1 |
+| 5 SIG | explicit range, destination/receiver, Result, convention; structural interning | One zero-arity ordinary S1 |
+| 6 FUNC | name/signature/code range/local count/max stack/flags/lexical parent/capture site | One root S1 |
+| 7 CODE | 16 B instruction records; operands/index/stack/env/control-flow; existing opcodes only | S1 scalar/list/root operations |
+| 8 SOURCE | one record per source display name and byte length | Single source S1 |
+| 9 MAP | PC per instruction, source index, UTF-8 extent, scalar positions, operand origin MARK_SPAN | S1 instruction map; multiple files and markers pending |
+| 10 IMPORT | configured provider kind/name/symbol/signature, unique sorted keys | Empty S1 |
+| 11 EXPORT | only NNBL non-root/non-block bare function, sorted symbol | Empty S1 |
+| 12 GLOBAL | name/type/initial CONST or NONE; canonical keys | Empty S1 |
+| 13 POLICY_REQUEST | host root/path/request/nominal, sorted key; not grants | Empty S1 |
+| ABI 7/8 NPM2 | length/version, symbol/slot descriptors, type/role/mode/nominal, canonical keys | Compiler consumption pending |
+| ABI 5 verifier | record validation; operand ranges; stack V/L/Lrow/A; CFG join/env/capture checks; maxStack | S1 stack height only; general typed verifier pending |
+
+## Corpus register — original IDs retained
+
+Base contains 231 historical records, 231 migration records, 84 candidate vectors, 6 binary fixtures and the existing three-case ROOT overlay. Counts are records, not executed tests. Original format/verify/link tests target the loader/verifier/linker; compiler-side compatibility tests must be added without claiming the Runtime originals have passed. The three superseded historical dispositions are not silently counted as passes.
+
+| Historical ID | Target stage | Producing stage | Existing disposition | Current verification | Original gate |
+| --- | --- | --- | --- | --- | --- |
+| SRC.UTF8-PRECEDENCE | source | source | retained | PENDING_COMPILER | NS-006-A |
+| SRC.UTF8-BEFORE-TAG | source | source | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BYTE-SUFFIX | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.TURKISH-NFC | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.MACRO | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.NUL-SUPPLEMENTARY | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.EXPLICIT | token | token | superseded | PENDING_COMPILER | NS-006-A |
+| LEX.BOM-SUBSCRIPT | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BYTE-LONG | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BYTE-THIRD | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BYTE-SHORT | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.NUL | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.NUL-COMMENT | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BOM-MACRO | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BOM-CRLF | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BOM-COMMENT | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.BAD-ESCAPE | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.CHAR-COMBINING | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.SEMICOLON | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.MACRO-NBSP | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.APOSTROPHE | token | token | superseded | PENDING_COMPILER | NS-006-A |
+| LEX.MALFORMED-MACRO | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.DOT-ORDINAL | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.DECIMAL-SPANS | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.QUALIFIED-BOUNDARY | token | token | retained | PENDING_COMPILER | NS-006-A |
+| LEX.DECODE-PRECEDENCE | token | source | retained | PENDING_COMPILER | NS-006-A |
+| PAR.EMPTY | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.PRECEDENCE | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.ORDINAL | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.INDEX-NESTED | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.INDEX-UNICODE | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.ZERO-VS-OBJECT | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.PIPELINES | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.EMPTY-GROUP | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.PAREN | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.BRACKET | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.UNTERMINATED | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.OLD-BLOCK | token | token | superseded | PENDING_COMPILER | NS-006-A |
+| PAR.OLD-BLOCK-BALANCED | parser | parser | migrated | PENDING_COMPILER | NS-007-parser |
+| BIND.PARSE-BEFORE-TYPE | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| PAR.FIVE-SUFFIX-NO-COMMA | parser | parser | migrated | PENDING_COMPILER | NS-007-parser |
+| PAR.QUALIFIED-BOUNDARY | parser | parser | retained | PENDING_COMPILER | NS-007-parser |
+| BIND.LEGACY-NAMES | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.CHILD | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.CHILD-ALIAS | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.CHILD-ARG | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.SELF-CHILD | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.CHAIN | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.NO-ENTER | binder | permission | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.SECOND-ENTER | binder | permission | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.SELF-ESCAPE | binder | permission | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.READS | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.GROUP-LIST | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.GROUP-SLOTS | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.ARITY | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.TYPE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.GROUP-AMBIG | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.GROUP-TRANSFER | binder | permission | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.DEST-TRANSFER | binder | permission | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.PANEL-CONFIGURE | binder | permission | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.ORDINAL | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.ROOT-SELF | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.NOT-CALLABLE | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.DUPLICATE | declaration | declaration | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BUILTIN-REDECLARE | declaration | declaration | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.SIGNED-MIN-POSTFIX | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-10 | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-11 | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-DEST | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-ROWLESS | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.EXTERNAL | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.COMBINED | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.TYPED-BODY | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.TYPED-BODY-INT | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.READ-PARAM | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.SIBLINGS | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.SHADOW | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.ORDINARY | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.OPERAND-CALLABLE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.DIV-ZERO | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.MIN-DIV | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.OVERFLOW | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.DEC-OVERFLOW | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.EMPTY | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.MIX | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-SUB | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-MUL | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-DIV | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-NEG | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-NOT | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BAD-BRANCH | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.KOMUT-EQ | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INDEX-ZERO | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INDEX-NEGATIVE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INDEX-TYPE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.EXAMPLE-TRANSFER | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.EXAMPLE-CONFIGURE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.EXAMPLE-INNER-DEST | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.OPERATOR-SECOND-SPAN | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.NFC-DUP | declaration | declaration | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.UNSIGNED-OVERFLOW | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.BYTE-SIGNATURE | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.CHAR-SIGNATURE | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.BYTE-CONDITION | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.STRING-CONDITION | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.COMBINED-GRANT | binder | permission | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.TYPE-BEFORE-PERMISSION | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-CALL-GRANT | binder | permission | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-OWNER-GRANT | binder | permission | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-NO-DEST | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.MULTIWORD | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.QUALIFIED-OLD-ALIAS | declaration | declaration | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INDEX-COMPUTED | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.TURKISH-KEYS | binder | binder | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.INNER-BORROW-BIND | binder | permission | retained | PENDING_COMPILER | NS-007-binder |
+| BIND.READ-ARG | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.FIVE-SUFFIX | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| BIND.MULTIWORD-AMBIG | binder | binder | migrated | PENDING_COMPILER | NS-007-binder |
+| EMIT.APP | emit | emit | retained | PENDING_COMPILER | NS-009-emitter |
+| WIRE.APP | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.NBL | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.MAJOR | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.MINOR | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.DIR | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.UTF8 | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.CONST | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.OPCODE | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.NBL-ENTRY | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.PARAM-MODE | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.PARAM-NOMINAL | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.SIG-DEST | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.TRUNCATE | format | format | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-loader |
+| WIRE.UNDERFLOW | verify | verify | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-verifier |
+| WIRE.CONST-INDEX | verify | verify | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-verifier |
+| WIRE.ROW-STACK | verify | verify | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-verifier |
+| WIRE.ORDINAL | verify | verify | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-verifier |
+| WIRE.NBL-LINK | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| WIRE.NPM-MAGIC | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| WIRE.PROVIDER | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| WIRE.UNTRUSTED | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| WIRE.NPM-ROW-MODE | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| NAT.DESCRIPTORS | link | link | retained | PENDING_COMPILER_COMPAT / PENDING_RUNTIME_ORIGINAL | NS-010-linker |
+| RUN.ADD | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SUB | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.MUL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DIV | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DIV-DEC | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.BYTE-PROMOTION | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SIGNED-MIN | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.STRING | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.EQ-STRICT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.EQ-SHAPE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.NOT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-SINGLE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-LIST | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-NESTED | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-EXPLICIT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-CONCAT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.LIST-CONCAT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.EMPTY-LIST | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.EMPTY-RESULT | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.EXPLICIT | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.DYNAMIC-INDEX | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DYNAMIC-ZERO | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DYNAMIC-NULL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.PARAM-RESULT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-SUM | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.NULL-SHAPE | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROOT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.BLOCK-READ | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.BLOCK-READ-SAME | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.BRANCH | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.REBIND | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DESTROY | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.CLEAR-ROW | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SHAPE-PAYLOAD | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.CHILD-ALIAS-ENTER | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.CHILD-ALIAS-DENIED | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| WIRE.APP-EXEC | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| WIRE.NBL-CALL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SIG3 | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SIG3-TYPE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ORDINARY-SELF | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.IMPORT-CALL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW-GRANT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW-STALE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW-REBOUND | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW-RHS | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.STATIC-DESTROY | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.STATIC-REBIND | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.STATIC-ALIAS | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.STATIC-NO-CALL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.LIST-DUPLICATES | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.CHAR-EQUALITY | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.SEQUENCE-ORDER | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROOT-CONTINUES | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ALIAS-ROW | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ALIAS-ROW-DENIED | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.CLOSURE-LEXICAL | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.INNER-SELF | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-CHAIN | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.DESTROY-ALIAS | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.ALIAS-CONFIGURE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.NT-EXPLICIT-ALIAS | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.EQ-NESTING-UNEQUAL | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.GROUP-EMPTY-LIST | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.READ-ARITHMETIC | runtime | runtime | migrated | PENDING_RUNTIME | NS-011-execution |
+| RUN.CHILD-SCOPED-IDENTITY | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.INDEX-COMPUTED | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.INDEX-MULTI | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.INDEX-THREE | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.INDEX-NESTED | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| RUN.ROW-CLEAR-THEN-SELECT | runtime | runtime | retained | PENDING_RUNTIME | NS-011-execution |
+| NAT.ROW | native | native | retained | PENDING_RUNTIME | NS-010-native-hook |
+| NAT.TOKEN-EXPIRED | native | native | retained | PENDING_RUNTIME | NS-010-native-hook |
+| NAT.TOKEN-THREAD | native | native | retained | PENDING_RUNTIME | NS-010-native-hook |
+| LIFE.BORROW-READ-CEILING | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.BORROW-REBORROW | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.BORROW-AGGREGATE | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.BORROW-CLOSURE | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.BORROW-TUT | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.TUT-ATTENUATE | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.ARG | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.RESULT | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.ROW | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.JOURNAL | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.OOM | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.CYCLE | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.DYNAMIC-TUT | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+| LIFE.REPEAT | lifecycle | runtime | retained | PENDING_RUNTIME | NS-008-ownership/NS-010-integration |
+
+| v6 candidate ID | Target stage | Producing stage | Current verification |
+| --- | --- | --- | --- |
+| OP.READ.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.READ.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.READ.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.READ.prefixSeparated | binder | binder | PENDING_COMPILER |
+| OP.TRANSFER.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.TRANSFER.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.TRANSFER.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.TRANSFER.prefixSeparated | binder | binder | PENDING_COMPILER |
+| OP.CONFIGURE.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.CONFIGURE.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.CONFIGURE.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.CONFIGURE.prefixSeparated | binder | binder | PENDING_COMPILER |
+| OP.INNER.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.INNER.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.INNER.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.INNER.prefixSeparated | binder | binder | PENDING_COMPILER |
+| OP.ENTER.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.ENTER.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.ENTER.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.ENTER.prefixSeparated | binder | binder | PENDING_COMPILER |
+| OP.EXPLICIT.postfixJoined | binder | binder | PENDING_COMPILER |
+| OP.EXPLICIT.postfixSeparated | binder | binder | PENDING_COMPILER |
+| OP.EXPLICIT.prefixJoined | binder | binder | PENDING_COMPILER |
+| OP.EXPLICIT.prefixSeparated | binder | binder | PENDING_COMPILER |
+| DECL.POSTFIX.ORDER-A | declaration | declaration | PENDING_COMPILER |
+| DECL.POSTFIX.ORDER-B | declaration | declaration | PENDING_COMPILER |
+| DECL.PREFIX | declaration | declaration | PENDING_COMPILER |
+| DECL.POSTFIX.READ | declaration | declaration | PENDING_COMPILER |
+| DECL.NFC | declaration | declaration | PENDING_COMPILER |
+| DECL.TURKISH | declaration | declaration | PENDING_COMPILER |
+| DECL.ORDINARY | binder | binder | PENDING_COMPILER |
+| DECL.CHILD | declaration | declaration | PENDING_COMPILER |
+| DECL.SIBLINGS | declaration | declaration | PENDING_COMPILER |
+| DECL.SHADOW | declaration | declaration | PENDING_COMPILER |
+| DECL.IMPORT | declaration | declaration | PENDING_COMPILER |
+| DECL.ALIAS | declaration | declaration | PENDING_COMPILER |
+| DECL.SEPARATED | declaration | declaration | PENDING_COMPILER |
+| DECL.DISTINCT-OWNER | declaration | declaration | PENDING_COMPILER |
+| RESOLVE.AMBIG | binder | binder | PENDING_COMPILER |
+| RESOLVE.DENIED | permission | permission | PENDING_COMPILER |
+| LEX.CHAR | token | token | PENDING_COMPILER |
+| LEX.BYTE | token | token | PENDING_COMPILER |
+| LEX.TEXT | token | token | PENDING_COMPILER |
+| LEX.OLD-APOSTROPHE | token | token | PENDING_COMPILER |
+| LEX.RIGHT-APOSTROPHE | token | token | PENDING_COMPILER |
+| CALL.FIRST | binder | binder | PENDING_COMPILER |
+| CALL.LATER | binder | binder | PENDING_COMPILER |
+| CALL.MISSING-VERB | parser | parser | PENDING_COMPILER |
+| CALL.MISSING-COMMA | parser | parser | PENDING_COMPILER |
+| CALL.RAW-SUM | parser | parser | PENDING_COMPILER |
+| CALL.PAREN-SUM | binder | binder | PENDING_COMPILER |
+| SELECT.postfixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.postfixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.prefixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.prefixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.NESTED | parser | parser | PENDING_COMPILER |
+| ORD.PREFIX | binder | binder | PENDING_COMPILER |
+| ORD.TRANSFER-NOT-VALUE | parser | parser | PENDING_COMPILER |
+| CALL.LITERAL-POSTFIX | binder | binder | PENDING_COMPILER |
+| CALL.LITERAL-PREFIX | parser | parser | PENDING_COMPILER |
+| CALL.ROLE-NOT-A-VERB | parser | parser | PENDING_COMPILER |
+| SELECT.SCOPED.ASCII.postfixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.UNICODE.postfixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.ASCII.postfixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.UNICODE.postfixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.ASCII.prefixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.UNICODE.prefixJoined | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.ASCII.prefixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.UNICODE.prefixSeparated | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.PATH-PREFIX | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.TWO-ENTER | binder | binder | PENDING_COMPILER |
+| SELECT.PATH-CEILING-DENIED | permission | permission | PENDING_COMPILER |
+| SELECT.SCOPED.TUT.PRE | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.TUT.POST | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.ARG.PRE | binder | binder | PENDING_COMPILER |
+| SELECT.SCOPED.ARG.POST | binder | binder | PENDING_COMPILER |
+| CALL.WITH-COMMA | binder | binder | PENDING_COMPILER |
+| CALL.NONNAME-SEPARATED-POSTFIX | parser | parser | PENDING_COMPILER |
+| LEX.EMPTY-CHAR | token | token | PENDING_COMPILER |
+| SELECT.SCOPED.MISSING-BASE | parser | parser | PENDING_COMPILER |
+| SELECT.SCOPED.MISSING-COORDINATE | parser | parser | PENDING_COMPILER |
+| DECL.NT-ILE-ALIAS | declaration | declaration | PENDING_COMPILER |
+| DECL.SAME-KEY-DUPLICATE | declaration | declaration | PENDING_COMPILER |
+| CALL.CALLABLE-GRANT-DENIED | permission | permission | PENDING_COMPILER |
+
+| Fixture | Path under Tests/Golden | Bytes | Frozen SHA-256 | Current verification |
+| --- | --- | --- | --- | --- |
+| app | fixtures/demo.app | 744 | 490a7245b71c9f191b09608819f94cda069e22e08d281aaf366275aa05e8a4ce | NOT RUN (integrity pending) |
+| nbl | fixtures/demo.nbl | 632 | 1ed30386e82d6de6456cd48f0436f4537677e8965cb5e184a73e024b81ddbf8b | NOT RUN (integrity pending) |
+| param | fixtures/param.bin | 144 | 7123e1f423731bc4234198a29432b22b5f2742a0edd60295b89b5ef2accd8c94 | NOT RUN (integrity pending) |
+| sig | fixtures/sig.bin | 96 | 1be2f3bf9fef3623d58b9336324e5a64918180cc6e6a2ba59db63c7b38eee00b | NOT RUN (integrity pending) |
+| npm | fixtures/demo.npm2 | 278 | 58226099521a8518eb8407002cef3d00bf7eef21caf82430de43dec56f164059 | NOT RUN (integrity pending) |
+| row-code | fixtures/row-code.bin | 80 | 9e73d4a825c969e21fee353fe7c63921339f5973a7716c96ac2a604484b240bf | NOT RUN (integrity pending) |
+
+Overlay authority: [ROOT resolution](https://github.com/nopenstudio/NopenScript/pull/38#issuecomment-7456449901), `Tests/Golden/v6.0/binder-resolution.json`: BIND.SELF-CHILD/SELF-CHILD, BIND.SELF-ESCAPE/SELF-ESCAPE, BIND.GROUP-AMBIG/MANIFEST-AMBIG; all current runs PENDING.
+
+## Resume and test procedure
+
+From repository root, on the authorized production branch, verify exact HEAD and read this ledger first. Do not wait for an intermediate assignment. A build failure reopens the affected checkpoint. Run all available prior production regressions after ordinary fixes; never run an old DLL as current evidence.
+
+```sh
+git rev-parse HEAD
+dotnet build Compiler/Nopen.Compiler.csproj -c Release --disable-build-servers -m:1
+dotnet build Tests/Golden/V6Frontend -c Release --disable-build-servers -m:1
+bash Tests/smoke-compiler.sh
+node scripts/generate_v6_grammar.mjs --check
+node Tests/Golden/run.mjs check
+node Tests/Golden/v6-frontend.mjs --self-bind
+node Tests/Golden/v6-declaration.mjs
+node Tests/Golden/v6-binder.mjs --ledger
+node Tests/Golden/v6-binder-review.mjs
+node Tests/Golden/v6-binder-review.mjs --core
+node Tests/Golden/v6-binder-review.mjs --continuation
+node Tests/Golden/v6-binder-review.mjs --thinking-r2
+node Tests/Golden/v6-binder-komut-eq.mjs
+node Tests/Golden/v6-binder-callable.mjs
+node Tests/Golden/v6-binder-callable-priority.mjs
+node Tests/Golden/v6-binder-consumer.mjs
+node Tests/Golden/v6-binder-ordinary-arithmetic.mjs
+node Tests/emitter-s1.mjs
+```
+
+Run the existing owner-approved ordinary Binder probes and measurement adapter (`--binder-probes`, `--binder-core-measurements`) with the rebuilt Release DLL. Independent SEC006 defensive acceptance remains an external gate; this worker does not recreate its unavailable artifact. Before final acceptance, add the required IR/format/link/CLI/project/scale cases, collect actual exit codes, hashes and sizes, compare with historical fixture hashes, and execute two clean complete rounds. Current status: **PARTIAL / BLOCKED_TEST_ENV; no technical acceptance**.
