@@ -33,7 +33,8 @@ public static class V6Binder
                 return new(phase, null, declarations.Diagnostics.Select(d =>
                     new V6BindingDiagnostic(phase, d.Code, d.Message, d.Primary, d.Related)).ToArray(), [],
                     work.Used, work.Limit);
-            var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work);
+            var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work,
+                deferUncertainCallDiagnostics: verifyPermissions);
             if (!verifyPermissions)
                 return new("binder", root, [], [], work.Used, work.Limit);
             var operations = V6SemanticProgram.FromSelected(root, work);

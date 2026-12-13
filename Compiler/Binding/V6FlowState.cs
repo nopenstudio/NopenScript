@@ -160,13 +160,16 @@ internal static partial class V6StaticBinder
                     Transfer(new(null, null, true, symbolById[call.Callable.SymbolId].Signatures.Count > 0 ||
                         flowState.Rebound.Contains(call.Callable.SymbolId) ||
                         call.Explicit.Any(static operand => operand.Value.Kind == V6ValueKind.Command)));
-                    if (call.Receiver is { } receiver)
-                        RecordMutation(receiver, call.Signature.Receiver);
-                    if (call.Destination is { } destination)
-                        RecordMutation(destination, call.Signature.Destination);
-                    work.Charge(node.Span, call.Explicit.Count);
-                    for (var i = 0; i < call.Explicit.Count; i++)
-                        RecordMutation(call.Explicit[i], call.Signature.Explicit[i]);
+                    if (node.DeferredCallFailure is null)
+                    {
+                        if (call.Receiver is { } receiver)
+                            RecordMutation(receiver, call.Signature.Receiver);
+                        if (call.Destination is { } destination)
+                            RecordMutation(destination, call.Signature.Destination);
+                        work.Charge(node.Span, call.Explicit.Count);
+                        for (var i = 0; i < call.Explicit.Count; i++)
+                            RecordMutation(call.Explicit[i], call.Signature.Explicit[i]);
+                    }
                 }
                 // Children have already transferred in evaluation order.
             }

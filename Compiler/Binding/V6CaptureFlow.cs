@@ -669,6 +669,12 @@ internal sealed class V6CaptureFlow
                 default:
                     if (op.Value.Call is not null)
                     {
+                        if (op.Value.DeferredCallFailure is not null)
+                        {
+                            externalInvocations.Add(op.Id);
+                            Send(context, pc + 1, Complete(op, state, externalCall: true));
+                            break;
+                        }
                         var resolved = ResolveCallTargets(op, state);
                         if (resolved.Sources.Count == 0)
                         {
@@ -1959,6 +1965,7 @@ internal sealed class V6CaptureFlow
         var contributionSets = new Dictionary<int, Dictionary<int, V6CarrierProof>>();
         var captureKeys = new HashSet<(int Root, int Site, int Template, int Fact)>();
         var direct = new List<V6CaptureBinding>();
+        var deferredCalls = new Dictionary<int, (bool AllNonCallable, V6BindFailure? NonCallableFailure)>();
         V6BindFailure? rejected = null;
         work.Charge(sourceSpan, contexts.Count);
         work.Reserve(sourceSpan, contexts.Count * 3L);
@@ -2040,7 +2047,16 @@ internal sealed class V6CaptureFlow
                 }
                 if (context.Graph.Steps[entry.Key].Kind == StepKind.Operation && op.Value.Call is not null)
                 {
-                    if (ResolveCallTargets(op, state).Failure is { } callFailure)
+                    var callFailure = ResolveCallTargets(op, state).Failure;
+                    if (op.Value.DeferredCallFailure is not null)
+                    {
+                        var prior = deferredCalls.TryGetValue(op.Id, out var existing)
+                            ? existing : (AllNonCallable: true, NonCallableFailure: (V6BindFailure?)null);
+                        deferredCalls[op.Id] = callFailure is { Diagnostic.Code: "E_NOT_CALLABLE" }
+                            ? (prior.AllNonCallable, Earlier(prior.NonCallableFailure, callFailure))
+                            : (false, prior.NonCallableFailure);
+                    }
+                    else if (callFailure is not null)
                         rejected = Earlier(rejected, callFailure);
                 }
                 if (op.PersistentOperandId is int operand && op.Escape is not null)
@@ -2087,14 +2103,31 @@ internal sealed class V6CaptureFlow
                 {
                     // Rebinding a lexical slot checks Bind permission on the target
                     // slot itself, never inheriting source ceilings from its prior occupant.
-                    if (context.Root >= 0 && context.Graph.Owner >= 0 &&
+                    var slotDefault = Default(bindOp.Target);
+                    var slotRequest = op.Permission is { } perm && slotDefault.Borrowed && !perm.Borrowed
+                        ? perm with { Borrowed = true } : op.Permission;
+                    if (context.Root < 0)
+                    {
+                        if (slotRequest is not null && !SameRequest(op.Permission, slotRequest) &&
+                            captureKeys.Add((context.Root, context.Site, op.Id, -1)))
+                        {
+                            work.Reserve(op.Value.Span, 6);
+                            direct.Add(new V6CaptureBinding(op.Id, bindOp.Target, V6ValueKind.Unknown, null,
+                                !slotDefault.Exact, slotRequest)
+                            {
+                                InvocationOperationId = context.Site,
+                                StorageVersion = slotDefault.Storage.Version,
+                                StorageEntityId = slotDefault.Storage.Entity
+                            });
+                        }
+                    }
+                    else if (context.Graph.Owner >= 0 &&
                         !Inside(bindOp.Target.ScopeId, context.Graph.Owner) &&
                         captureKeys.Add((context.Root, context.Site, op.Id, -1)))
                     {
-                        var slotDefault = Default(bindOp.Target);
                         work.Reserve(op.Value.Span, 6);
                         var binding = new V6CaptureBinding(op.Id, bindOp.Target, V6ValueKind.Unknown, null,
-                            !slotDefault.Exact, op.Permission)
+                            !slotDefault.Exact, slotRequest)
                         {
                             InvocationOperationId = context.Site,
                             StorageVersion = slotDefault.Storage.Version,
@@ -2174,6 +2207,18 @@ internal sealed class V6CaptureFlow
                     direct.AddRange(directAt);
                 }
             }
+        }
+
+        foreach (var op in plan)
+        {
+            if (op.Value.DeferredCallFailure is not { } deferredFailure)
+                continue;
+            work.Charge(op.Value.Span);
+            if (deferredCalls.TryGetValue(op.Id, out var status) &&
+                status.AllNonCallable && status.NonCallableFailure is { } nonCallable)
+                rejected = Earlier(rejected, nonCallable);
+            else
+                rejected = Earlier(rejected, deferredFailure);
         }
 
         if (rejected is not null)

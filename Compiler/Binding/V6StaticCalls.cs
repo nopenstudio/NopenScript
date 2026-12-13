@@ -351,6 +351,7 @@ internal static partial class V6StaticBinder
                 return singleOperand is null ? BindCall([]) : BindOperands([singleOperand]);
 
             V6BoundNode? selected = null;
+            V6BoundNode? deferred = null;
             V6BindFailure? failure = null;
             foreach (var family in packed.Of(argumentNode))
             {
@@ -366,11 +367,21 @@ internal static partial class V6StaticBinder
                         failure = error;
                     continue;
                 }
+                if (candidate.FirstDeferredFailure is { } candidateDeferred)
+                {
+                    if (deferred is null || Compare(candidateDeferred, deferred.FirstDeferredFailure!) < 0)
+                        deferred = candidate;
+                    continue;
+                }
                 if (selected is not null && Divergence(selected, candidate) is { } different)
                     throw work.Error("binder", "E_AMBIG", "Distinct complete argument alternatives.", different);
                 selected ??= candidate;
             }
-            return selected ?? throw failure ?? work.Error("binder", "E_ARITY", "Call arguments have no complete derivation.", argumentNode.Span);
+            if (selected is not null)
+                return selected;
+            if (deferred is not null && (failure is null || Compare(deferred.FirstDeferredFailure!, failure) <= 0))
+                return deferred;
+            throw failure ?? work.Error("binder", "E_ARITY", "Call arguments have no complete derivation.", argumentNode.Span);
 
             V6BoundNode BindOperands(V6SyntaxCandidate[] operands)
             {
@@ -384,7 +395,7 @@ internal static partial class V6StaticBinder
                     if (unique is not null)
                         return BindCall([argumentRole is null ? unique : ApplyRole(unique, argumentRole)]);
                 }
-                var (_, signatures) = Callable(target, scope, exactOwner);
+                var (callableRef, signatures) = Callable(target, scope, exactOwner);
                 V6BoundNode? best = null;
                 V6BindFailure? rejected = null;
                 foreach (var signature in signatures)
@@ -454,8 +465,30 @@ internal static partial class V6StaticBinder
                     }
                     finally { flowState = savedFlow; flow = savedVersion; }
                 }
-                return best ?? throw rejected ?? work.Error("binder", "E_ARITY", "No signature accepts the arguments.",
+                if (best is not null)
+                    return best;
+                var finalError = rejected ?? work.Error("binder", "E_ARITY", "No signature accepts the arguments.",
                     target.Surface?.RoleSpan ?? target.Span);
+                if (deferUncertainCallDiagnostics && target.Category != "BARE" &&
+                    finalError.Diagnostic.Code is "E_ARITY" or "E_TYPE" &&
+                    IsUncertainCallable(callableRef))
+                {
+                    V6BoundNode[]? boundArgs = null;
+                    try
+                    {
+                        boundArgs = BindOrdered(operands, operand =>
+                        {
+                            var boundOperand = Node(operand, scope, frame, depth);
+                            return node.Category == "grouped" && argumentRole is not null
+                                ? ApplyRole(boundOperand, argumentRole) : boundOperand;
+                        });
+                    }
+                    catch (V6BindFailure) { boundArgs = null; }
+                    if (boundArgs is not null)
+                        return DeferredCall(target, target.Surface?.RoleSpan ?? target.Span, callableRef.Route!,
+                            convention, receiver, destination, boundArgs, callableRef, signatures[0], node.Span, finalError);
+                }
+                throw finalError;
             }
 
             V6BoundNode SolveOperand(V6SyntaxCandidate source, Func<V6BoundNode,V6BoundNode> constrain,
@@ -501,6 +534,37 @@ internal static partial class V6StaticBinder
             V6BoundNode BindCall(V6BoundNode[] ordered, V6ManifestSignature? signature = null) =>
                 CallWithTarget(target, scope, convention, receiver, destination, ordered, exactOwner, node.Span,
                     node.Category == "grouped", signature);
+        }
+
+        private static bool IsUncertainCallable(V6BoundNode reference) =>
+            reference.OperationBinding is not { PayloadValid: true } binding ||
+            binding.Value.Kind == V6ValueKind.Unknown;
+
+        private static V6BoundNode DeferredCall(V6SyntaxCandidate target, SourceSpan callSpan, V6Route route,
+            V6CallConvention convention, V6BoundNode? receiver, V6BoundNode? destination, V6BoundNode[] args,
+            V6BoundNode reference, V6ManifestSignature fallbackSignature, SourceSpan? fullSpan, V6BindFailure failure)
+        {
+            reference = reference with
+            {
+                Request = new(route, V6Rights.Call, V6Rights.Call, callSpan, Borrowed: reference.Borrowed)
+                    { SourceCeilings = reference.AliasCeilings, AuthorityMask = reference.AuthorityMask },
+                OperatorSpan = callSpan, Requested = V6Rights.Call
+            };
+            var parts = new List<V6BoundNode>();
+            if (receiver is not null)
+                parts.Add(receiver);
+            if (destination is not null)
+                parts.Add(destination);
+            parts.AddRange(args);
+            parts.Add(reference);
+            return new(V6BoundKind.Call, fullSpan ?? target.Span, new(V6ValueKind.Result), parts.ToArray(),
+                OperatorSpan: callSpan, Route: route,
+                Call: new V6BoundCall(fallbackSignature.Id, convention, route, receiver, destination, args, fallbackSignature, false),
+                RequiresEscapeValidation: true)
+            {
+                DeferredCallFailure = failure,
+                FirstDeferredFailure = failure,
+            };
         }
 
         private (V6BoundNode Reference, IReadOnlyList<V6ManifestSignature> Signatures) Callable(
@@ -594,8 +658,15 @@ internal static partial class V6StaticBinder
                 acceptedReceiver = actualReceiver;
             }
             if (accepted is null)
-                throw work.Error("binder", typeFailure is not null ? "E_TYPE" : "E_ARITY",
+            {
+                var err = work.Error("binder", typeFailure is not null ? "E_TYPE" : "E_ARITY",
                     "No signature accepts the arguments.", typeFailure ?? callSpan);
+                if (selectedSignature is null && deferUncertainCallDiagnostics &&
+                    target.Category != "BARE" && IsUncertainCallable(reference))
+                    return DeferredCall(target, callSpan, route, convention, receiver, destination, args,
+                        reference, signatures[0], fullSpan, err);
+                throw err;
+            }
             args = acceptedArgs!;
             receiver = acceptedReceiver;
             convention = accepted.Convention;

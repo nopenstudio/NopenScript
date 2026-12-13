@@ -37,7 +37,7 @@ internal static partial class V6StaticBinder
                     continue;
                 if (node.Kind == V6BoundKind.Declaration)
                     caller = node.DeclaredSignatures is [{ } declared] ? Effects(declared,node.Span) : null;
-                if (caller is not null && node.Call is { } call)
+                if (caller is not null && node.Call is { } call && node.DeferredCallFailure is null)
                 {
                     var callee = Effects(call.Signature,node.Span);
                     work.Charge(node.Span,call.Explicit.Count + 2);
@@ -100,7 +100,7 @@ internal static partial class V6StaticBinder
                     work.Charge(node.Span,children.Count);
                     children=children.Select(child=>changed[child]).ToArray();
                 }
-                if (node.Call is { } call)
+                if (node.Call is { } call && node.DeferredCallFailure is null)
                 {
                     var signature=Updated(call.Signature,node.Span);
                     if (!ReferenceEquals(signature,call.Signature) || !ReferenceEquals(children,node.Children))

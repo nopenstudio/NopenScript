@@ -7,19 +7,21 @@ namespace Nopen.Compiler.Binding;
 internal static partial class V6StaticBinder
 {
     internal static V6BoundNode Bind(V6ProgramSyntax syntax, V6DeclarationResult declarations,
-        IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work)
+        IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work,
+        bool deferUncertainCallDiagnostics = false)
     {
         ArgumentNullException.ThrowIfNull(syntax);
         ArgumentNullException.ThrowIfNull(declarations);
         if (declarations.Diagnostics.Count != 0)
             throw new ArgumentException("Static binding requires a successful declaration result.", nameof(declarations));
-        return new Analysis(syntax, declarations, frames, hosts, work).Bind();
+        return new Analysis(syntax, declarations, frames, hosts, work, deferUncertainCallDiagnostics).Bind();
     }
 
     private sealed partial class Analysis
     {
         private readonly V6ProgramSyntax syntax;
         private readonly V6BindingWork work;
+        private readonly bool deferUncertainCallDiagnostics;
         private readonly V6PackedChildren packed;
         private readonly Dictionary<SourceSpan, Scope> bodies = [];
         private readonly Dictionary<int, Scope> scopes = [];
@@ -40,10 +42,12 @@ internal static partial class V6StaticBinder
         private readonly Dictionary<string,int> resultLengths = new(StringComparer.Ordinal);
 
         internal Analysis(V6ProgramSyntax syntax, V6DeclarationResult declarations,
-            IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work)
+            IReadOnlyList<V6CallableFrame> frames, IReadOnlyList<V6HostBinding> hosts, V6BindingWork work,
+            bool deferUncertainCallDiagnostics)
         {
             this.syntax = syntax;
             this.work = work;
+            this.deferUncertainCallDiagnostics = deferUncertainCallDiagnostics;
             packed = new(work);
             var declaredCallables = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in declarations.Scopes)
@@ -114,7 +118,7 @@ internal static partial class V6StaticBinder
                     work.ChargeLength(node.Span, declRoute.EntityId.Length);
                     sourceByEntity[declRoute.EntityId] = declared;
                 }
-                if (node.Kind == V6BoundKind.Call && node.Call is not null)
+                if (node.Kind == V6BoundKind.Call && node.Call is not null && node.DeferredCallFailure is null)
                     calls.Add(node);
                 work.Charge(node.Span, node.Children.Count);
                 for (var i = node.Children.Count - 1; i >= 0; i--)
@@ -154,7 +158,10 @@ internal static partial class V6StaticBinder
                     }
                 }
             }
-            if (earliest is not null)
+            if (earliest is not null &&
+                (root.FirstDeferredFailure is not { } firstDeferred ||
+                 earliest.Diagnostic.Location.Span!.Value.Start.ByteOffset <
+                 firstDeferred.Diagnostic.Location.Span!.Value.Start.ByteOffset))
                 throw earliest;
             return root;
         }
@@ -174,6 +181,7 @@ internal static partial class V6StaticBinder
                 return terminal;
             }
             V6BoundNode? selected = null;
+            V6BoundNode? deferred = null;
             V6BindFailure? failure = null;
             foreach (var family in packed.Of(node))
             {
@@ -187,6 +195,12 @@ internal static partial class V6StaticBinder
                 }
 
                 value = AnnotateEffects(value);
+                if (value.FirstDeferredFailure is { } valueDeferred)
+                {
+                    if (deferred is null || Compare(valueDeferred, deferred.FirstDeferredFailure!) < 0)
+                        deferred = value;
+                    continue;
+                }
                 if (selected is not null && node.Category == "statement")
                 {
                     if (PreferBare(selected,value))
@@ -209,18 +223,33 @@ internal static partial class V6StaticBinder
                 selected ??= value;
             }
             if (selected is null)
-                throw failure ?? work.Error("binder", "E_BINDER_UNSUPPORTED",
-                    $"No supported production for {node.Category}.", node.Span);
+            {
+                if (deferred is not null && (failure is null || Compare(deferred.FirstDeferredFailure!, failure) <= 0))
+                    selected = deferred;
+                else
+                    throw failure ?? work.Error("binder", "E_BINDER_UNSUPPORTED",
+                        $"No supported production for {node.Category}.", node.Span);
+            }
             bound.Add(key, selected);
             return selected;
         }
 
         private static V6BoundNode AnnotateEffects(V6BoundNode node)
         {
-            if (node.HasFlowEffects || node.DeclaredSignatures is not null)
+            var firstDeferred = node.FirstDeferredFailure ?? node.DeferredCallFailure;
+            if (firstDeferred is null)
+                foreach (var child in node.Children)
+                    if (child.FirstDeferredFailure is { } childDeferred)
+                    {
+                        firstDeferred = childDeferred;
+                        break;
+                    }
+            var hasEffects = node.HasFlowEffects || (node.DeclaredSignatures is null &&
+                (node.Bind is not null || node.Call is not null || node.Children.Any(child => child.HasFlowEffects) ||
+                 node.Kind == V6BoundKind.SelfBind));
+            if (hasEffects == node.HasFlowEffects && ReferenceEquals(firstDeferred, node.FirstDeferredFailure))
                 return node;
-            return node.Bind is not null || node.Call is not null || node.Children.Any(child => child.HasFlowEffects) ||
-                node.Kind == V6BoundKind.SelfBind ? node with { HasFlowEffects = true } : node;
+            return node with { HasFlowEffects = hasEffects, FirstDeferredFailure = firstDeferred };
         }
 
         private bool PreferBare(V6BoundNode call, V6BoundNode access)
@@ -463,16 +492,24 @@ internal static partial class V6StaticBinder
                     ApplyLoopHeader(children, scope, node.Span);
                     try
                     {
-                        var statements = new V6BoundNode[children.Length];
+                        var statements = new List<V6BoundNode>(children.Length);
+                        V6BindFailure? deferredInProgram = null;
                         for (var index = 0; index < children.Length; index++)
                         {
-                            var statement = BindChild(children[index]);
-                            statements[index] = statement;
+                            V6BoundNode statement;
+                            try { statement = BindChild(children[index]); }
+                            catch (V6BindFailure error) when (deferredInProgram is not null &&
+                                error.Diagnostic.Code is not ("E_RESOURCE" or "E_BINDER_UNSUPPORTED"))
+                            {
+                                break;
+                            }
+                            statements.Add(statement);
+                            deferredInProgram ??= statement.FirstDeferredFailure;
                             ApplyEffects(statement, statement.Bind is null);
                             if (statement.Bind is not null)
                                 ApplyBinding(statement);
                         }
-                        return Wrap(V6BoundKind.Program,statements);
+                        return Wrap(V6BoundKind.Program, statements.ToArray());
                     }
                     finally
                     {

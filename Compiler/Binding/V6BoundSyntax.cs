@@ -73,6 +73,8 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     public V6Route? LocatorRoute { get; init; }
     internal V6RouteCeiling? AliasCeilings { get; init; }
     public IReadOnlyList<V6BoundNode>? ResultContributions { get; init; }
+    internal V6BindFailure? DeferredCallFailure { get; init; }
+    internal V6BindFailure? FirstDeferredFailure { get; init; }
 }
 public sealed record V6BindOperation(V6Route Target, V6Route? Source, bool IsAlias);
 public sealed record V6BindingDiagnostic(string Stage, string Code, string Message, V6DeclarationLocation Location,
