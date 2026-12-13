@@ -37,3 +37,8 @@ Grounded in frozen [Language v6.0 §3 / §4 / §6.2](../Specifications/v6.0/NS-0
 - **Unavailable Reviewer-02 artifact (`567e4c84...`):** Remains `NOT AVAILABLE / NOT RUN`; neither reconstructed nor substituted.
 - **`RES002` acceptance:** All 24 local `--binder-core-measurements` workloads pass under unchanged caps (`4096..16M` work, `2_000_000` materialization); independent verification and target-environment RSS acceptance remain open.
 - **CI / Independent acceptance / Next phase:** GitHub CI remains `BLOCKED`; fresh independent reviewer execution, owner verification, and ROOT disposition are required before technical Binder acceptance or NS-008 authorization.
+
+## Follow-up closure
+
+P2 direct-vs-nested `E_NOT_CALLABLE` diagnostic priority consistency and `Bind` borrowed-slot metadata tightening are documented in [NS-007-GEMINI-TRIAL-003.md](./NS-007-GEMINI-TRIAL-003.md).
+
