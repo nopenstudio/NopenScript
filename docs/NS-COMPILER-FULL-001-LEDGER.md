@@ -49,6 +49,22 @@ Parent CP02 `905a21445d3527d4f68bf3b85c65f29a490dd910`. New production code is s
 - `Tests/compiler-project.mjs` exercises actual library/app compilation, malformed-format rejection, explicit provider linking, NPM2 metadata, aliases, spans, CLI and deterministic atomic output. NOT RUN. No native execution, Runtime or .hardapp changes.
 - Outstanding: complete nominal receiver/inner lowering, complex row and nested lexical capture variants, full source/project schemas and source-map support across multiple files in one module, general global/policy emission, measured optimization, Termux build/test and independent acceptance.
 
+## CP04 — Termux qualification runner and multi-module workloads (NOT RUN)
+
+Parent CP03 `d76e9ab16004cf83623050745aacb9f358c3e815`.
+
+- `Tests/compiler-full-termux.sh`: two clean Release rounds by default, exact HEAD / tracked-worktree checks, per-command exit codes and timings, environment information, separate logs, no stale DLL execution on build failure. Runs grammar, golden corpus, lexer/parser, declaration, Binder regressions/probes, ordinary resource measurements, emitter successors, typed IR, project and scale tests. Command EXIT_0 is intentionally not a per-vector PASS assertion; examine recorded BLOCKED/PENDING/ROOT_RESOLVED. Original superseded emitter tests and independent SEC006/Runtime gates explicitly NOT_RUN. Existing test files remain unchanged.
+- `Examples/NS-COMPILER-FULL-001`: checked-in nine-module inventory workflow and app, using actual language bodies for arithmetic, lexical alias, object child, condition and result selection. `Tests/compiler-scale.mjs` compiles that project twice and a deterministic 108-module inventory workload plus app twice in separate output directories, comparing complete packages and logging hashes, sizes and timings. These are separate modules, not same-module source merge, and not independent #23 application acceptance.
+- No runtime or native code is executed; source-only handoff. All new test assertions and builds remain NOT RUN until Termux. This checkpoint does not establish that all sample sources compile or that any throughput threshold is met.
+
+Owner invocation after fetching the exact checkpoint:
+
+```sh
+bash Tests/compiler-full-termux.sh --expected-head "$(git rev-parse HEAD)"
+```
+
+Use the log path printed by the script to return the actual result, including `environment.txt`, `summary.tsv`, per-suite logs. For a quick first compile gate use `--rounds 1`; qualification requires both rounds and independent review.
+
 ## Feature inventory (C1–C4)
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |
