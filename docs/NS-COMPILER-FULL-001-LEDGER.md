@@ -65,6 +65,26 @@ bash Tests/compiler-full-termux.sh --expected-head "$(git rev-parse HEAD)"
 
 Use the log path printed by the script to return the actual result, including `environment.txt`, `summary.tsv`, per-suite logs. For a quick first compile gate use `--rounds 1`; qualification requires both rounds and independent review.
 
+## CP05 — lowering review, conservative optimization, exact-owner limits (IMPLEMENTED_UNVERIFIED)
+
+Parent CP04 `e64177670cb1c12938d57cee154a64c27c7a0e58`. Source-only production continues; no SDK execution claimed.
+
+- Pure arithmetic and aggregate lowering now uses an iterative work stack, preserving source operand order. Complex recursive expression paths have a bounded depth. Qualified single-family selection lowers the selected owner prefix from its semantic inputs, rather than silently reconstructing a canonical owner.
+- Typed inner PREP_INNER/CALL_INNER path is implemented for a pre-existing ABI-representable receiver signature and exact owner relation. The Binder's source-only ExactOwnerSymbolId without a nominal ABI identity is still rejected. No nominal identity is invented. General source inner/external convention establishment and full ROW-chain lowering remain open.
+- Object initializer review found that looking up an owner after potentially rebinding it could select a different entity. Until an exact lexical owner carrier is implemented, the emitter refuses owner-changing initializer bodies and captured implicit owner access rather than generating incorrect code. This is a real remaining lowering gap, not acceptance; explicit qualified paths retain their evaluated owner.
+- Optional `--optimize` removes only fresh base-local declaration guards before any effectful initializer, and only when the entire bound program has no Repeat marker. No child/permission checks removed, default unoptimized code retained for original fixtures. No arithmetic carrier substitution. Actual optimized/unoptimized CODE, MAP and size checks, repeat and object non-elision controls, qualified selection and arithmetic-chain checks are in `Tests/emitter-lowering.mjs`. These tests are NOT RUN; equivalence and measurements await Termux and reviewer.
+- Termux runner now includes this suite. No existing test oracle or frozen specification modified.
+
+### Source handoff
+
+**PARTIAL_SOURCE / IMPLEMENTED_UNVERIFIED.** CP02–CP05 source delivered for Termux. It is not accurate to label this the full Nopen Compiler.
+
+Remaining concrete scope:
+1. Build and execute all ordinary suites on the exact delivered SHA; fix actual C# compiler errors and test failures, repeat two clean rounds. All new tests/builds NOT RUN.
+2. Full general inner/external source conventions, exact nominal and captured object owners, nested parameter captures and chained ROW/location lowering. General source mutation and host-policy/global emission not complete. No substitute grants or synthetic identity.
+3. Normative XML/.nt on-disk schema and full single-module multi-source declaration/source-map assembly remain incomplete. Explicit independent module compilation and libraries are implemented but unverified.
+4. Full formatter coverage, complete application exams #23, independent ABI/SEC006 acceptance, measured performance/optimization beyond the bounded source pass. No Runtime/.hardapp implementation or execution.
+
 ## Feature inventory (C1–C4)
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |
@@ -97,7 +117,7 @@ Use the log path printed by the script to return the actual result, including `e
 | C3 | Native NPM2 configured descriptor consumption, provider manifest validation | IMPLEMENTED_UNVERIFIED — CP03 metadata | ABI 7/8; demo.npm2 fixture | new compiler-side manifest validation; native execution separate |
 | C3 | Offline deterministic clean build and failed-build output preservation | PARTIAL | Program.cs single-source temp+move; no project cache/loader | emitter-s1; two clean multi-file builds and exact SHA/size |
 | C3 | Real applications: console number guessing; snake core; local API/bot source | TODO | issue #23; dependencies and host contracts must be explicit | actual .ns projects, compiler outputs/hashes only; Runtime transcript PENDING_RUNTIME |
-| C4 | Optimization: equivalence, source maps, metadata, effects, no check removal without proof | TODO | v6 9; #28; existing Binder performance reports | before/after matched Release, build time/RSS/size, correctness, two clean final rounds |
+| C4 | Optimization: equivalence, source maps, metadata, effects, no check removal without proof | PARTIAL — CP05 optional fresh-local guard elision; NOT RUN | v6 9; #28; existing Binder performance reports | before/after matched Release, build time/RSS/size, correctness, two clean final rounds |
 | C4 | Production CLI compile, validate, format, diagnostics, symbols, signatures, grant-requests | PARTIAL | Program.cs supports --version and compile <source.ns> -o ... --module; tooling.json | new CLI and project tests; no invented command semantics |
 | C4 | Platform/scale, documentation, full mandatory corpus, exact artifacts, independent acceptance | TODO | issue #39; Tests/Golden; README; #23/#28 | Release + full affected tests + real projects + two clean deterministic rounds |
 

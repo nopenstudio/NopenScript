@@ -30,6 +30,7 @@ internal static class Program
           --native-import <local> <provider> <symbol>
           --export <name>                     repeat, .nbl output only
           --alias <one-word-name> <core-terminal>
+          --optimize                         proven fresh-local declaration guard elision
         XML and .nt disk schemas require an approved versioned definition.
         Explicit CLI inputs do not define either file schema.
         """;
@@ -40,6 +41,7 @@ internal static class Program
         internal string Source { get; }
         internal string? Output { get; set; }
         internal string Module { get; set; } = "main";
+        internal bool Optimize { get; set; }
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
         internal List<ImportSelection> Imports { get; } = [];
@@ -130,6 +132,9 @@ internal static class Program
                 case "--native-import": result.Imports.Add(new(2, Next(), Next(), Next())); break;
                 case "--export": result.Exports.Add(Next()); break;
                 case "--alias": result.Aliases.Add((Next(), Next())); break;
+                case "--optimize":
+                    if (result.Optimize) throw new UsageException("Duplicate optimization option.");
+                    result.Optimize = true; break;
                 default: throw new UsageException("Unknown option: " + args[i]);
             }
         }
@@ -148,8 +153,8 @@ internal static class Program
             if (result.Libraries.Concat(result.Natives).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
                 throw new UsageException("Output must be distinct from every input.");
         }
-        else if (result.Output is not null || result.Exports.Count != 0)
-            throw new UsageException("Output and exports are compile options.");
+        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize)
+            throw new UsageException("Output, exports and optimization are compile options.");
         return result;
     }
 
@@ -217,7 +222,7 @@ internal static class Program
                 .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");
-            var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60), provider.Imports, exports);
+            var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60), provider.Imports, exports, options.Optimize);
             var output = options.Output!;
             var path = Path.Combine(Path.GetDirectoryName(output)!, $".nopen-{Guid.NewGuid():N}.tmp");
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
