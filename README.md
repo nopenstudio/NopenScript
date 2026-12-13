@@ -1,10 +1,10 @@
 # Nopen Script
 
-Nopen Script is a **compiled-language project under design**. This repository contains the initial buildable foundation, **not** a usable language implementation.
+Nopen Script is a compiled-language project under design. The S1 compiler can emit standalone ABI 1.1 applications for a small subset of v6 source.
 
 ## Components
 
-- `Compiler/` — C# compiler **skeleton**. Source analysis and compilation will belong here; it must not become a source interpreter.
+- `Compiler/` — C# source analysis, binding, and S1 application emission.
 - `Runtime/` — C runtime **skeleton**. Future compiled operations will be executed here, not Turkish source syntax.
 - `Specifications/FOUNDATION.md` — confirmed architectural rules and deliberately unresolved questions.
 - `Tests/` — build and smoke checks.
@@ -37,7 +37,20 @@ bash Tests/smoke-compiler.sh
 bash Tests/smoke-runtime.sh
 ```
 
-Both executables currently accept **only** `--version` and reject other arguments. Neither compiles, interprets, or runs Nopen Script code. The CLI version `0.0.0-foundation` marks this placeholder stage, not a specification/version guarantee.
+## S1 application emission
+
+Compile the example with the production CLI after the Release build.
+
+```sh
+dotnet run --project Compiler/Nopen.Compiler.csproj --configuration Release --no-build -- \
+  compile Examples/NS-009-S1/sample.ns -o ./demo.app --module demo
+cmp ./demo.app Tests/Golden/fixtures/demo.app
+node Tests/emitter-s1.mjs
+```
+
+The compiler produces a little-endian ABI 1.1 `.app` from the integrated v6 Binder result. S1 supports scalar literals, plain lists, parenthesized expressions, arithmetic, equality, negation, and `tut`. The optional module identifier defaults to `main`. Bindings, declarations, calls, selectors, and control flow are outside S1. Diagnostics go to standard error and failed compilation leaves an existing output untouched.
+
+The Runtime CLI currently supports `--version`. S1 verifies the application wire format and does not execute the generated file. The compiler's `0.0.0-foundation` version identifies the development stage.
 
 ## Project discipline
 
