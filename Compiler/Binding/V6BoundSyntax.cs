@@ -64,6 +64,7 @@ public sealed record V6BoundNode(V6BoundKind Kind, SourceSpan Span, V6BoundValue
     internal IReadOnlyList<V6BoundNode>? SelectionAlternatives { get; init; }
     internal V6CaptureValue? OperationBinding { get; init; }
     internal bool IsBindingTarget { get; init; }
+    internal bool IsSelfReference { get; init; }
     internal int? PersistenceOperand { get; init; }
     internal bool HasFlowEffects { get; init; }
     // An explicit read of a previously evaluated carrier, not a second lookup
@@ -132,6 +133,9 @@ public sealed record V6BindingResult(string Stage, V6BoundNode? Root,
     IReadOnlyList<V6BindingDiagnostic> Diagnostics, IReadOnlyList<V6PermissionFact> Obligations,
     int WorkUnits, int WorkLimit)
 {
+    // Keep the exact selected declaration inventory for production lowering.
+    // Do not reconstruct lexical slots by scanning source spelling.
+    internal V6DeclarationResult? Declarations { get; init; }
     public IReadOnlyList<V6SemanticOperation> Operations { get; init; } = [];
     public IReadOnlyList<V6CallableSummary> Callables { get; init; } = [];
     public IReadOnlyList<V6InvocationCaptures> Invocations { get; init; } = [];

@@ -757,7 +757,7 @@ internal static partial class V6StaticBinder
                 return new V6BoundNode(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [],
                     Route: receiver, Borrowed: true, BorrowFrameId: frame?.BorrowFrameId,
                     Request: new(receiver, V6Rights.Access, V6Rights.Access, node.Span, Borrowed: true))
-                { Provenance = V6CarrierProof.ForReference(node.Span, receiver, true, frame?.BorrowFrameId) };
+                { IsSelfReference = true, Provenance = V6CarrierProof.ForReference(node.Span, receiver, true, frame?.BorrowFrameId) };
             }
             if (node.Category is "NAME" or "TARGET" or "READ" or "TRANSFER" or "CONFIGURE" or "INNER" or "ENTER")
                 return NamedSurface(node, scope);

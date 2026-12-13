@@ -1,6 +1,5 @@
 using System.Text;
 using Nopen.Compiler.Binding;
-using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Emission;
 using Nopen.Compiler.Syntax;
 
@@ -49,8 +48,7 @@ internal static class Program
             }
 
             var source = SourceText.FromUtf8(File.ReadAllBytes(input), sourceName);
-            var project = new V6DeclarationInput(moduleName, NtMode: false, [], []);
-            var result = V6Binder.Bind(source, new(project, [], []) { DenyUnlistedCapabilities = true });
+            var result = V6Binder.BindStandalone(source, moduleName);
             if (result.Diagnostics.Count != 0)
             {
                 foreach (var diagnostic in result.Diagnostics)

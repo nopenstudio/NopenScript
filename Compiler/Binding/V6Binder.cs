@@ -12,6 +12,13 @@ public static class V6Binder
     public static V6BindingResult ProjectStatic(SourceText source, V6BindingInput input) =>
         Run(source, input, verifyPermissions: false);
 
+    // The production standalone compiler has no external provider or host
+    // capability input. Unresolved lexical operations remain runtime obligations;
+    // they are not converted into grants. The public Binder APIs retain their
+    // explicit DenyUnlistedCapabilities contract.
+    internal static V6BindingResult BindStandalone(SourceText source, string moduleName) =>
+        Run(source, new(new(moduleName, false, [], []), [], []), verifyPermissions: true);
+
     private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -36,7 +43,7 @@ public static class V6Binder
             var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work,
                 deferUncertainCallDiagnostics: verifyPermissions);
             if (!verifyPermissions)
-                return new("binder", root, [], [], work.Used, work.Limit);
+                return new("binder", root, [], [], work.Used, work.Limit) { Declarations = declarations };
             var operations = V6SemanticProgram.FromSelected(root, work);
             var summaries = V6CallableAnalysis.Build(operations, declarations, work);
             var transfer = V6CaptureFlow.Build(operations, summaries, declarations, input.Hosts, work);
@@ -50,7 +57,8 @@ public static class V6Binder
             var obligations = V6PermissionGate.Verify(root.Span, operations, captures, transfer.DirectPermissions,
                 input.Capabilities, input.DenyUnlistedCapabilities, work);
             return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
-            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures };
+            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures,
+                Declarations = declarations };
         }
         catch (SourceException error)
         {
