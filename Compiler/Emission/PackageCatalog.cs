@@ -10,7 +10,7 @@ internal sealed class PackageException(string code, string path, string message,
     internal string Code { get; } = code;
     internal string PackagePath { get; } = path;
     internal long? Offset { get; } = offset;
-    internal string Stage => code == "E_LINK" ? "link" : code == "E_VERIFY" ? "verify" : "format";
+    internal string Stage => Code == "E_LINK" ? "link" : Code == "E_VERIFY" ? "verify" : "format";
 }
 internal sealed record ProviderCatalog(uint Kind, string Module, string Path,
     IReadOnlyDictionary<string, IrSignature> Exports, IReadOnlyList<IrImport> Imports);

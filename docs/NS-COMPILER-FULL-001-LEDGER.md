@@ -85,6 +85,19 @@ Remaining concrete scope:
 3. Normative XML/.nt on-disk schema and full single-module multi-source declaration/source-map assembly remain incomplete. Explicit independent module compilation and libraries are implemented but unverified.
 4. Full formatter coverage, complete application exams #23, independent ABI/SEC006 acceptance, measured performance/optimization beyond the bounded source pass. No Runtime/.hardapp implementation or execution.
 
+## CP06 — ordinary build recovery (IMPLEMENTED_UNVERIFIED)
+
+Parent CP05 `33d58f69a27ad7a1a23ab2867662856ae34c4914`. Authority: [ROOT consolidated repair order](https://github.com/nopenstudio/NopenScript/pull/40#issuecomment-7741122756).
+
+- Owner evidence as reported by ROOT (archive `compiler-cp05.tar.gz`, SHA-256 `572431e83b13059a7af09b1ded25862752734e9c9733635cf32007fb4febed4d`): Android aarch64 / SDK 10.0.115 / MSBuild 18.0.37 / Node 26.13.1. Five clean commands exit 0, five build commands exit 1, grammar and corpus four commands exit 0. All five build logs report one distinct error, CS9124 in PackageCatalog.cs(10,37), zero warnings; production suites BLOCKED. Six corpus fixture integrity records, 231 pending, zero conformance. Worker read the exact ROOT comment, not the original archive; these are historical Owner results on CP05, not CP06 results.
+- Fix: `PackageException.Stage` reads existing `Code` twice instead of capturing the primary constructor parameter `code`. This removes the duplicate-state diagnostic while preserving the exact link/verify/format classification. No ABI, package validation, permission, diagnostic mapping or test changes.
+- Source review: enumerated all 17 C# paths changed by CP02–CP05, checked primary-constructor initialization/capture patterns and relevant Binder/parser/IR/Emitter/CLI/formatter call signatures against exact base. No additional definite ordinary compilation defect identified. This is a source inspection, not a compiler proof.
+- Local environment: `command -v dotnet`, `command -v csc`, `command -v mono` returned no path; `dotnet --info` exit 127 (command not found). No current clean, build, behavioral regression, measurement or independent acceptance executed. Do not count CP05 command exits as CP06 PASS.
+- Existing PR #40 was already merged under the preceding Owner instruction (merge commit `a12b37055a3715eb08ef86a56ad22becca549366`); its current closed/merged state was verified before this repair. CP06 is on the explicitly authorized production branch only. No new merge, release, force push, Runtime/.hardapp change or new large feature delta.
+- **Outstanding C1–C4:** C1 rebuild and ordinary Binder/front-end regressions; independent defensive acceptance remains open. C2 complete nominal/inner/external calls, captured owners, nested parameters, ROW chains, mutation and global/policy emission. C3 approved XML/.nt disk schema and same-module multi-source assembly; explicit module/package support remains unverified. C4 full formatter, application exams, optimization evidence and two clean qualification rounds. See CP05 and feature inventory; this repair does not change coverage.
+
+Owner next: fetch the branch, verify the exact CP06 commit reported at handoff, and execute `bash Tests/compiler-full-termux.sh --expected-head "$(git rev-parse HEAD)" --rounds 1`. Return `environment.txt`, `summary.tsv` and failing suite logs. Final qualification still requires two clean rounds. **PARTIAL_SOURCE / BUILD_REPAIR_UNVERIFIED; stop for Owner run.**
+
 ## Feature inventory (C1–C4)
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |
