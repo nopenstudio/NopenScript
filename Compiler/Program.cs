@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nopen.Compiler.Binding;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Emission;
@@ -9,6 +11,45 @@ namespace Nopen.Compiler;
 internal static class Program
 {
     private const string Version = "0.0.0-foundation";
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() }
+    };
+    private const string Usage = """
+        Usage:
+          nopen --version | --help
+          nopen compile <source.ns> -o <output.app|output.nbl> [options]
+          nopen validate|diagnostics|symbols|signatures|grant-requests|format <source.ns> [options]
+          nopen inspect-library <file.nbl>
+        Options (explicit, no automatic provider discovery):
+          --module <name>                    default main
+          --reference <file.nbl>              repeat for all linked library dependencies
+          --native-manifest <file.npm2>       read NPM2 descriptors only
+          --import <local> <provider> <symbol>
+          --native-import <local> <provider> <symbol>
+          --export <name>                     repeat, .nbl output only
+          --alias <one-word-name> <core-terminal>
+          --optimize                         proven fresh-local declaration guard elision
+        XML and .nt disk schemas require an approved versioned definition.
+        Explicit CLI inputs do not define either file schema.
+        """;
+
+    private sealed class Options
+    {
+        internal string Command { get; }
+        internal string Source { get; }
+        internal string? Output { get; set; }
+        internal string Module { get; set; } = "main";
+        internal bool Optimize { get; set; }
+        internal List<string> Libraries { get; } = [];
+        internal List<string> Natives { get; } = [];
+        internal List<ImportSelection> Imports { get; } = [];
+        internal List<string> Exports { get; } = [];
+        internal List<(string Name,string Terminal)> Aliases { get; } = [];
+        internal Options(string command,string source){Command=command;Source=source;}
+    }
+    private sealed class UsageException(string message) : Exception(message);
 
     private static int Main(string[] args)
     {
@@ -17,89 +58,217 @@ internal static class Program
             Console.WriteLine($"Nopen Compiler {Version}");
             return 0;
         }
-
-        if (args is ["compile", _, "-o", _] or ["compile", _, "-o", _, "--module", _])
-            return Compile(args[1], args[3], args.Length == 6 ? args[5] : "main");
-
-        Console.Error.WriteLine("Usage: nopen --version | nopen compile <source.ns> -o <output.app> [--module <name>]");
-        return 2;
-    }
-
-    private static int Compile(string input, string output, string requestedModule)
-    {
-        string? temporary = null;
-        var sourceName = Path.GetFileName(input);
+        if (args is ["--help"] or ["-h"])
+        {
+            Console.WriteLine(Usage);
+            return 0;
+        }
         try
         {
-            input = Path.GetFullPath(input);
-            output = Path.GetFullPath(output);
+            if (args is ["inspect-library", _])
+            {
+                var catalog = PackageCatalog.ReadLibrary(Path.GetFullPath(args[1]));
+                Print(new { catalog.Module, catalog.Kind, catalog.Exports, catalog.Imports });
+                return 0;
+            }
+            var options = Parse(args);
+            return Execute(options);
+        }
+        catch (UsageException e)
+        {
+            Console.Error.WriteLine("E_USAGE: " + e.Message);
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
+        catch (PackageException e)
+        {
+            if (args.FirstOrDefault() == "diagnostics")
+                Print(new[]{new {languageVersion="6.0",stage=e.Stage,code=e.Code,severity="error",message=e.Message,
+                    primarySpan=(object?)null,related=Array.Empty<object>(),locator=new {kind="package",packageRef=e.PackagePath,byteOffset=e.Offset}}});
+            else
+                Console.Error.WriteLine($"{e.PackagePath}{(e.Offset is long at ? $":{at}" : "")}: {e.Stage} {e.Code}: {e.Message}");
+            return 1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine($"E_IO: {e.Message}");
+            return 1;
+        }
+        catch (InvalidOperationException e)
+        {
+            // Never publish partial output on an internal lowering failure.
+            Console.Error.WriteLine($"emit E_VERIFY: Internal compiler invariant: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static Options Parse(string[] args)
+    {
+        if (args.Length < 2 || args[0] is not
+            ("compile" or "validate" or "diagnostics" or "symbols" or "signatures" or "grant-requests" or "format"))
+            throw new UsageException("Unknown or missing command.");
+        var result = new Options(args[0], Path.GetFullPath(args[1]));
+        bool moduleSet = false;
+        for (int i = 2; i < args.Length; i++)
+        {
+            string Next()
+            {
+                if (++i >= args.Length) throw new UsageException("Missing option value.");
+                return args[i];
+            }
+            switch (args[i])
+            {
+                case "-o":
+                    if (result.Output is not null) throw new UsageException("Duplicate output.");
+                    result.Output = Path.GetFullPath(Next()); break;
+                case "--module":
+                    if (moduleSet) throw new UsageException("Duplicate module.");
+                    moduleSet = true;
+                    result.Module = ModuleName(Next()) ?? throw new UsageException("Module name must be a single v6 identifier.");
+                    break;
+                case "--reference": result.Libraries.Add(Path.GetFullPath(Next())); break;
+                case "--native-manifest": result.Natives.Add(Path.GetFullPath(Next())); break;
+                case "--import": result.Imports.Add(new(1, Next(), Next(), Next())); break;
+                case "--native-import": result.Imports.Add(new(2, Next(), Next(), Next())); break;
+                case "--export": result.Exports.Add(Next()); break;
+                case "--alias": result.Aliases.Add((Next(), Next())); break;
+                case "--optimize":
+                    if (result.Optimize) throw new UsageException("Duplicate optimization option.");
+                    result.Optimize = true; break;
+                default: throw new UsageException("Unknown option: " + args[i]);
+            }
+        }
+        if (string.Equals(Path.GetExtension(result.Source), ".xml", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetExtension(result.Source), ".nt", StringComparison.OrdinalIgnoreCase))
+            throw new UsageException("Project XML/.nt disk schema has no approved version; supply explicit source and provider options.");
+        if (result.Command == "compile")
+        {
+            if (result.Output is null) throw new UsageException("Output is required.");
+            bool library = string.Equals(Path.GetExtension(result.Output), ".nbl", StringComparison.OrdinalIgnoreCase);
+            if (!library && !string.Equals(Path.GetExtension(result.Output), ".app", StringComparison.OrdinalIgnoreCase))
+                throw new UsageException("Output must be .app or .nbl.");
+            if (library != (result.Exports.Count != 0))
+                throw new UsageException(".nbl requires explicit exports; .app cannot export.");
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!string.Equals(Path.GetExtension(output), ".app", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(input, output, comparison))
-            {
-                Console.Error.WriteLine("E_USAGE: Output must be an .app path distinct from the source path.");
-                return 2;
-            }
+            if (result.Libraries.Concat(result.Natives).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
+                throw new UsageException("Output must be distinct from every input.");
+        }
+        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize)
+            throw new UsageException("Output, exports and optimization are compile options.");
+        return result;
+    }
 
-            var moduleName = ModuleName(requestedModule);
-            if (moduleName is null)
+    private static int Execute(Options options)
+    {
+        string? temporary = null;
+        string sourceName = Path.GetFileName(options.Source);
+        try
+        {
+            var sourceBytes = File.ReadAllBytes(options.Source);
+            var source = SourceText.FromUtf8(sourceBytes, sourceName);
+            var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports);
+            var aliases = new List<V6ProjectAlias>();
+            foreach (var alias in options.Aliases)
             {
-                Console.Error.WriteLine("E_USAGE: Module name must be a single v6 identifier.");
-                return 2;
+                string key;
+                try { key = V6SyntaxContext.CanonicalSpelling(alias.Name); }
+                catch (ArgumentException)
+                {
+                    Console.Error.WriteLine("declaration E_ALIAS: Invalid alias spelling.");
+                    return 1;
+                }
+                if (key.Contains(' ') || key.Contains('.'))
+                {
+                    Console.Error.WriteLine("declaration E_ALIAS: Explicit root aliases must be a single word.");
+                    return 1;
+                }
+                aliases.Add(new(key, alias.Terminal, [], V6DeclarationLocation.Package("command-line:alias")));
             }
-
-            var source = SourceText.FromUtf8(File.ReadAllBytes(input), sourceName);
-            var project = new V6DeclarationInput(moduleName, NtMode: false, [], []);
-            var result = V6Binder.Bind(source, new(project, [], []) { DenyUnlistedCapabilities = true });
+            var project = provider.Project with { NtMode = aliases.Count != 0, Aliases = aliases };
+            var result = V6Binder.BindCompilation(source, project, provider.Hosts);
+            if (options.Command == "diagnostics")
+            {
+                Print(result.Diagnostics.Select(Diagnostic));
+                return result.Diagnostics.Count == 0 ? 0 : 1;
+            }
             if (result.Diagnostics.Count != 0)
             {
-                foreach (var diagnostic in result.Diagnostics)
-                    Report(diagnostic.Location.SourceId ?? sourceName, diagnostic.Location.Span,
-                        diagnostic.Stage, diagnostic.Code, diagnostic.Message);
+                foreach (var d in result.Diagnostics)
+                    Report(d.Location.SourceId ?? d.Location.PackageRef ?? sourceName, d.Location.Span, d.Stage,d.Code,d.Message);
                 return 1;
             }
 
-            // The lexer stream is used only for original Tut token and EOF source mapping.
-            var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60));
+            switch (options.Command)
+            {
+                case "validate": return 0;
+                case "symbols":
+                    Print(result.Declarations!.Scopes); return 0;
+                case "signatures":
+                    Print(result.Callables.Select(c => new { c.SymbolId, c.Signatures, c.Effects })
+                        .Concat(provider.Hosts.Select(h => new { SymbolId=h.EntityId, h.Signatures, Effects=V6CallableEffects.External })));
+                    return 0;
+                case "grant-requests":
+                    Print(result.Obligations.Select(o => new { o.OperationId,o.TemplateOperationId,o.CaptureInvocationOperationId,
+                        o.Request.Route,o.Request.Requested,o.Request.Required,o.Request.Tuple,o.Request.Span,
+                        o.RequiresRuntimeValidation,o.RuntimeChecks }));
+                    return 0;
+                case "format":
+                    var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider.Hosts);
+                    Console.OpenStandardOutput().Write(formatted);
+                    return 0;
+            }
+
+            var exports = options.Exports.Count == 0 ? null : options.Exports
+                .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
+            if (exports is not null && exports.Count != options.Exports.Count)
+                throw new UsageException("Duplicate canonical export name.");
+            var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60), provider.Imports, exports, options.Optimize);
+            var output = options.Output!;
             var path = Path.Combine(Path.GetDirectoryName(output)!, $".nopen-{Guid.NewGuid():N}.tmp");
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 temporary = path;
-                AppEmitter.Write(stream, program, source, moduleName);
+                AppEmitter.Write(stream, program, source, options.Module);
             }
             File.Move(temporary, output, overwrite: true);
             temporary = null;
             return 0;
         }
-        catch (SourceException error)
+        catch (SourceException e)
         {
-            var diagnostic = error.Diagnostic;
-            Report(diagnostic.SourceName, diagnostic.Span, "source", diagnostic.Code, diagnostic.Message);
+            var d = e.Diagnostic;
+            if(options.Command=="diagnostics")
+                Print(new[]{Diagnostic(new("source",d.Code,d.Message,V6DeclarationLocation.Source(d.SourceName,d.Span),[]))});
+            else Report(d.SourceName,d.Span,"source",d.Code,d.Message);
             return 1;
         }
-        catch (EmissionException error)
+        catch (EmissionException e)
         {
-            Report(sourceName, error.Span, "emit", error.Code, error.Message);
-            return 1;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            Console.Error.WriteLine($"E_IO: {error.Message}");
+            Report(sourceName,e.Span,e.Code=="E_LINK"?"link":"emit",e.Code,e.Message);
             return 1;
         }
         finally
         {
             if (temporary is not null)
-            {
                 try { File.Delete(temporary); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    Console.Error.WriteLine($"E_IO: {error.Message}");
-                }
-            }
+                catch (Exception e) when(e is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine($"E_IO: {e.Message}"); }
         }
     }
 
+    private static object Diagnostic(V6BindingDiagnostic d)
+    {
+        object? Span(V6DeclarationLocation location) => location.Span is { } s
+            ? new {sourceId=location.SourceId,start=new[]{s.Start.ByteOffset,s.Start.Line,s.Start.Column},
+                end=new[]{s.End.ByteOffset,s.End.Line,s.End.Column}} : null;
+        object Locator(V6DeclarationLocation location) => location.SourceId is { } sourceId
+            ? new {kind="source",sourceId} : new {kind="package",packageRef=location.PackageRef};
+        return new {languageVersion="6.0",stage=d.Stage,code=d.Code,severity="error",message=d.Message,
+            primarySpan=Span(d.Location),locator=Locator(d.Location),
+            related=d.Related.Select(r=>new{label=r.Label,span=Span(r.Location),locator=Locator(r.Location)}),
+            permission=d.Permission,alternatives=d.Alternatives};
+    }
+    private static void Print<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value,Json));
     private static string? ModuleName(string raw)
     {
         try
@@ -111,15 +280,11 @@ internal static class Program
                 name.Span.Start.ByteOffset == 0 && name.Span.End.ByteOffset == source.ByteLength
                 ? name.CanonicalName : null;
         }
-        catch (Exception error) when (error is SourceException or EncoderFallbackException)
-        {
-            return null;
-        }
+        catch (Exception e) when (e is SourceException or EncoderFallbackException) { return null; }
     }
-
-    private static void Report(string sourceName, SourceSpan? span, string stage, string code, string message)
+    private static void Report(string sourceName,SourceSpan? span,string stage,string code,string message)
     {
-        var location = span is { } extent ? $"{sourceName}:{extent.Start.Line}:{extent.Start.Column}" : sourceName;
+        var location=span is { } s?$"{sourceName}:{s.Start.Line}:{s.Start.Column}":sourceName;
         Console.Error.WriteLine($"{location}: {stage} {code}: {message}");
     }
 }

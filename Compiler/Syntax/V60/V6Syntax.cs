@@ -9,6 +9,19 @@ public sealed class V6SyntaxContext
 {
     internal HashSet<string> Names { get; }
     internal HashSet<string> Verbs { get; }
+    internal bool UnrestrictedNames { get; }
+    internal IReadOnlyDictionary<string, string> TerminalAliases { get; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // Production project input can contribute core-terminal alternatives
+    // without replacing original tokens, spans or unrestricted name candidates.
+    internal V6SyntaxContext(IReadOnlyDictionary<string, string> aliases)
+    {
+        Names = new(StringComparer.Ordinal);
+        Verbs = new(StringComparer.Ordinal);
+        UnrestrictedNames = true;
+        TerminalAliases = aliases;
+    }
 
     public V6SyntaxContext(IEnumerable<string> names, IEnumerable<string> callableNames)
     {

@@ -121,7 +121,7 @@ internal static partial class V6StaticBinder
             return new V6BoundNode(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [], Route: route,
                 Request: new(route, V6Rights.Enter, V6Rights.Enter, roleSpan, Borrowed: true), Borrowed: true,
                 BorrowFrameId: frame?.BorrowFrameId, OperandSpan: surface.NameSpan, Placement: surface.Placement)
-            { Provenance = V6CarrierProof.ForReference(roleSpan, route, true, frame?.BorrowFrameId) };
+            { IsSelfReference = true, Provenance = V6CarrierProof.ForReference(roleSpan, route, true, frame?.BorrowFrameId) };
         }
 
         private long[]? KnownTuple(V6BoundNode operand)

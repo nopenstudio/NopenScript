@@ -606,9 +606,11 @@ internal static partial class V6StaticBinder
                 case "emit":
                 {
                     if (children.Length == 3)
-                        return Wrap(V6BoundKind.Emit, BindAt(0)) with { PersistenceOperand = 0 };
+                        return Wrap(V6BoundKind.Emit, BindAt(0)) with
+                        { PersistenceOperand = 0, OperatorSpan = children[^2].Span };
                     if (children.Length == 4 && RoleTerminal(children[1]) is not null)
-                        return Wrap(V6BoundKind.Emit, ApplyRole(BindAt(0), children[1])) with { PersistenceOperand = 0 };
+                        return Wrap(V6BoundKind.Emit, ApplyRole(BindAt(0), children[1])) with
+                        { PersistenceOperand = 0, OperatorSpan = children[^2].Span };
                     throw work.Error("binder", "E_BINDER_UNSUPPORTED", "Unsupported emit operand shape.", node.Span);
                 }
                 case "conditional":
@@ -621,7 +623,7 @@ internal static partial class V6StaticBinder
                     };
                 }
                 case "repetition":
-                    return Wrap(V6BoundKind.Repeat);
+                    return Wrap(V6BoundKind.Repeat) with { OperatorSpan = children[0].Span };
                 case "list_value":
                 {
                     var elements = BindOrdered(children.Where(static child => child.Category == "expression"), BindChild);
@@ -757,7 +759,7 @@ internal static partial class V6StaticBinder
                 return new V6BoundNode(V6BoundKind.Reference, node.Span, new(V6ValueKind.Reference), [],
                     Route: receiver, Borrowed: true, BorrowFrameId: frame?.BorrowFrameId,
                     Request: new(receiver, V6Rights.Access, V6Rights.Access, node.Span, Borrowed: true))
-                { Provenance = V6CarrierProof.ForReference(node.Span, receiver, true, frame?.BorrowFrameId) };
+                { IsSelfReference = true, Provenance = V6CarrierProof.ForReference(node.Span, receiver, true, frame?.BorrowFrameId) };
             }
             if (node.Category is "NAME" or "TARGET" or "READ" or "TRANSFER" or "CONFIGURE" or "INNER" or "ENTER")
                 return NamedSurface(node, scope);

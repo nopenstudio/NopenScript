@@ -12,7 +12,20 @@ public static class V6Binder
     public static V6BindingResult ProjectStatic(SourceText source, V6BindingInput input) =>
         Run(source, input, verifyPermissions: false);
 
-    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions)
+    // The production standalone compiler has no external provider or host
+    // capability input. Unresolved lexical operations remain runtime obligations;
+    // they are not converted into grants. The public Binder APIs retain their
+    // explicit DenyUnlistedCapabilities contract.
+    internal static V6BindingResult BindStandalone(SourceText source, string moduleName) =>
+        BindCompilation(source, new(moduleName, false, [], []), []);
+
+    internal static V6BindingResult BindCompilation(SourceText source, V6DeclarationInput project,
+        IReadOnlyList<V6HostBinding> hosts) =>
+        Run(source, new(project, [], []) { Hosts = hosts }, verifyPermissions: true,
+            syntaxContext: ProjectTerminalAliases.Context(project));
+
+    private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions,
+        V6SyntaxContext? syntaxContext = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
@@ -26,7 +39,7 @@ public static class V6Binder
             var tokens = Lexer.Lex(source, SourceDialect.V60);
             work = new(tokens.Tokens.Length, source);
             phase = "parser";
-            var syntax = V6Parser.Parse(tokens);
+            var syntax = V6Parser.Parse(tokens, syntaxContext);
             phase = "declaration";
             var declarations = V6DeclarationGate.Analyze(tokens, input.Project, syntax);
             if (declarations.Diagnostics.Count != 0)
@@ -36,7 +49,7 @@ public static class V6Binder
             var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work,
                 deferUncertainCallDiagnostics: verifyPermissions);
             if (!verifyPermissions)
-                return new("binder", root, [], [], work.Used, work.Limit);
+                return new("binder", root, [], [], work.Used, work.Limit) { Declarations = declarations };
             var operations = V6SemanticProgram.FromSelected(root, work);
             var summaries = V6CallableAnalysis.Build(operations, declarations, work);
             var transfer = V6CaptureFlow.Build(operations, summaries, declarations, input.Hosts, work);
@@ -50,7 +63,8 @@ public static class V6Binder
             var obligations = V6PermissionGate.Verify(root.Span, operations, captures, transfer.DirectPermissions,
                 input.Capabilities, input.DenyUnlistedCapabilities, work);
             return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
-            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures };
+            { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures,
+                Declarations = declarations };
         }
         catch (SourceException error)
         {

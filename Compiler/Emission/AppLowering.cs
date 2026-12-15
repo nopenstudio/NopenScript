@@ -1,0 +1,742 @@
+using System.Text;
+using Nopen.Compiler.Binding;
+using Nopen.Compiler.Declarations;
+using Nopen.Compiler.Syntax;
+
+namespace Nopen.Compiler.Emission;
+
+internal static class AppLowering
+{
+    internal const uint None = uint.MaxValue;
+    private const int MaxRecords = 16_777_216;
+    private const int MaxLocals = 65_535;
+
+    internal static AppIr Lower(V6BindingResult bound, LexedSource lexed,
+        IReadOnlyDictionary<string, IrImport>? imports = null, IReadOnlySet<string>? exports = null,
+        bool optimize = false)
+    {
+        if (bound.Root is not { Kind: V6BoundKind.Program } root || bound.Diagnostics.Count != 0 ||
+            bound.Stage != "permission" || bound.Operations.Count == 0 ||
+            !ReferenceEquals(bound.Operations[^1].Value, root) || bound.Declarations is not { } declarations)
+            throw new InvalidOperationException("Lowering requires a successful integrated Binder result.");
+        return new Lowerer(bound, lexed, declarations, imports, exports, optimize).Run();
+    }
+
+    private sealed class Layout(V6Scope scope)
+    {
+        internal V6Scope Scope { get; } = scope;
+        internal Dictionary<string, int> Slots { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed record Context(int Function, IReadOnlyList<int> Scopes, int ActiveScopes = 1);
+    private sealed class Lowerer
+    {
+        private readonly V6BindingResult bound;
+        private readonly LexedSource lexed;
+        private readonly string module;
+        private readonly Dictionary<int, Layout> layouts = [];
+        private readonly Dictionary<string, V6DeclaredSymbol> symbols = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> symbolScopes = new(StringComparer.Ordinal);
+        private readonly Dictionary<SourceSpan, int> bodyScopes = [];
+        private readonly Dictionary<int, SourceSpan> keepSpans = [];
+        private readonly List<IrFunction> functions = [];
+        private readonly List<IrImport> imports = [];
+        private readonly Dictionary<string, int> importIndices = new(StringComparer.Ordinal);
+        private readonly IReadOnlySet<string>? exports;
+        private readonly bool optimizeFreshDeclarations;
+        private int instructions;
+
+        internal Lowerer(V6BindingResult bound, LexedSource lexed, V6DeclarationResult declarations,
+            IReadOnlyDictionary<string, IrImport>? imported, IReadOnlySet<string>? exports, bool optimize)
+        {
+            this.bound = bound;
+            this.lexed = lexed;
+            module = declarations.Scopes[0].ModuleId;
+            this.exports = exports;
+            // Conservative global proof: no frame may repeat in this bound program.
+            // The optimization only applies to a fresh function-local prologue,
+            // before any initializer capable of touching another slot.
+            optimizeFreshDeclarations = optimize && !bound.Operations.Any(o => o.Value.Kind == V6BoundKind.Repeat);
+            if (imported is not null)
+                foreach (var pair in imported.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    importIndices.Add(pair.Key, imports.Count);
+                    imports.Add(pair.Value);
+                }
+            foreach (var scope in declarations.Scopes)
+            {
+                var layout = new Layout(scope);
+                layouts.Add(scope.ScopeId, layout);
+                if (scope.ParentScopeId is not null && scope.Span is { } span)
+                    bodyScopes.TryAdd(span, scope.ScopeId);
+                foreach (var symbol in scope.Symbols)
+                {
+                    symbols.Add(symbol.SymbolId, symbol);
+                    symbolScopes.Add(symbol.SymbolId, scope.ScopeId);
+                    if (scope.OwnerSymbolId is null && symbol.EntityId is null &&
+                        symbol.Kind is V6DeclarationKind.Object or V6DeclarationKind.Callable or V6DeclarationKind.BindSlot)
+                        layout.Slots.Add(symbol.SymbolId, layout.Slots.Count);
+                }
+                if (layout.Slots.Count > MaxLocals)
+                    throw new EmissionException("E_RESOURCE", "Lexical local count exceeds ABI limits.", scope.Span ?? bound.Root!.Span);
+            }
+            for (var i = 1; i < lexed.Tokens.Length; i++)
+            {
+                var token = lexed.Tokens[i];
+                var previous = lexed.Tokens[i - 1];
+                if (token.Kind == TokenKind.Dot && previous.Kind == TokenKind.Keyword && previous.CanonicalName == "tut")
+                    keepSpans.Add(token.Span.End.ByteOffset, previous.Span);
+            }
+        }
+
+        internal AppIr Run()
+        {
+            var exportRecords = new List<IrExport>();
+            int? entry = 0;
+            if (exports is null)
+            {
+                functions.Add(new("main", IrSignature.Empty, layouts[0].Slots.Count, 1, null, null));
+                var context = new Context(0, [0]);
+                Program(bound.Operations.Count - 1, context);
+                Add(context, new(IrOp.End, lexed.Tokens[^1].Span));
+            }
+            else
+            {
+                entry = null;
+                var declared = new HashSet<string>(StringComparer.Ordinal);
+                // NNBL has no root initializer. Only top-level callable
+                // declarations can be published without inventing one.
+                foreach (var id in Op(bound.Operations.Count - 1).Inputs)
+                {
+                    var n = Node(id);
+                    if (n.Kind != V6BoundKind.Declaration || n.Route is null ||
+                        n.DeclaredSignatures is not { Count: 1 } sig || Op(id).Inputs.Count != 1)
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Library requires rootless callable declarations.", n.Span);
+                    var name = symbols[n.Route.SymbolId].CanonicalName;
+                    if (!exports.Contains(name))
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Every rootless declaration must be explicitly exported.", n.Span);
+                    var function = Function(Op(id).Inputs[0], null, name, Signature(sig[0], n.Span), 0, null);
+                    exportRecords.Add(new(name, function));
+                    declared.Add(name);
+                }
+                if (declared.Count == 0 || !declared.SetEquals(exports))
+                    throw new EmissionException("E_EMIT_UNSUPPORTED", "Library exports do not match rootless declarations.", bound.Root!.Span);
+            }
+            var result = new AppIr(functions, [new(lexed.Source.Name, lexed.Source.ByteLength)], entry, imports, exportRecords);
+            IrVerifier.Verify(result);
+            return result;
+        }
+
+        private V6SemanticOperation Op(int id) => bound.Operations[id];
+        private V6BoundNode Node(int id) => Op(id).Value;
+        private List<IrInstruction> Code(Context c) => functions[c.Function].Code;
+        private int Add(Context c, IrInstruction instruction)
+        {
+            if (++instructions > MaxRecords)
+                throw new EmissionException("E_RESOURCE", "Instruction count exceeds ABI limits.", instruction.Span);
+            var pc = Code(c).Count;
+            Code(c).Add(instruction);
+            return pc;
+        }
+        private void Patch(Context c, int branch)
+        {
+            var code = Code(c);
+            code[branch] = code[branch] with { X = (uint)code.Count };
+        }
+        private void Program(int id, Context c, bool freshBase = true)
+        {
+            if (Node(id).Kind != V6BoundKind.Program) throw Unsupported(Node(id));
+            bool fresh = freshBase && optimizeFreshDeclarations;
+            foreach (var child in Op(id).Inputs)
+            {
+                var node = Node(child);
+                bool simpleDeclaration = node.Kind == V6BoundKind.Declaration &&
+                    (Op(child).Inputs.Count == 0 || node.DeclaredSignatures is { Count: 1 });
+                Statement(child, c, fresh && simpleDeclaration);
+                // A callable body does not execute when its closure is made.
+                // Every other statement may write a previously virgin slot.
+                if (!simpleDeclaration) fresh = false;
+            }
+        }
+
+        private void Statement(int id, Context c, bool freshDeclaration = false)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var at = n.OperatorSpan ?? n.Span;
+            switch (n.Kind)
+            {
+                case V6BoundKind.Declaration:
+                    Declaration(id, c, freshDeclaration);
+                    return;
+                case V6BoundKind.Bind when op.Inputs.Count == 2 && n.Bind is { } bind:
+                    Place(bind.Target, c, Node(op.Inputs[0]).Span);
+                    Value(op.Inputs[1], c);
+                    Add(c, new(IrOp.Bind, at));
+                    return;
+                case V6BoundKind.Emit when op.Inputs.Count == 1:
+                    Value(op.Inputs[0], c);
+                    Add(c, new(IrOp.Emit, n.OperatorSpan ?? keepSpans.GetValueOrDefault(n.Span.End.ByteOffset, n.Span)));
+                    return;
+                case V6BoundKind.Evaluate when op.Inputs.Count == 1:
+                    Value(op.Inputs[0], c);
+                    Add(c, new(IrOp.Drop, at));
+                    return;
+                case V6BoundKind.Conditional when op.Inputs.Count == 2:
+                    Value(op.Inputs[0], c);
+                    var branch = Add(c, new(IrOp.BranchFalse, at));
+                    Statement(op.Inputs[1], c);
+                    Patch(c, branch);
+                    return;
+                case V6BoundKind.Repeat when op.Inputs.Count == 0:
+                    Add(c, new(IrOp.Repeat, at));
+                    return;
+                case V6BoundKind.Body:
+                case V6BoundKind.Call:
+                    Value(id, c);
+                    Add(c, new(IrOp.Drop, at));
+                    return;
+                case V6BoundKind.SelfBind:
+                    // The integrated permission gate must reject this.
+                    throw Unsupported(n);
+                default:
+                    // Some single-child statement productions directly carry
+                    // a value node rather than an Evaluate wrapper.
+                    Value(id, c);
+                    Add(c, new(IrOp.Drop, at));
+                    return;
+            }
+        }
+
+        private void Declaration(int id, Context c, bool freshDeclaration)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var route = n.Route ?? throw Unsupported(n);
+            if (!symbols.TryGetValue(route.SymbolId, out var symbol) || symbol.EntityId is not null ||
+                symbol.Kind is not (V6DeclarationKind.Object or V6DeclarationKind.Callable))
+                throw Unsupported(n);
+            var at = symbol.DeclarationSpan ?? n.Span;
+            bool child = layouts[route.ScopeId].Scope.OwnerSymbolId is not null;
+            int? done = null;
+            // Never elide a HAS_CHILD/Enter check, or any guard in a repeatable
+            // program. Only the uninitialized base local has the static proof.
+            if (!freshDeclaration || child || c.Scopes[0] != route.ScopeId)
+            {
+                if (child) Owner(route.ScopeId, c, at);
+                else Place(route, c, at);
+                Add(c, child ? new(IrOp.HasChild, at, Symbol: symbol.CanonicalName) : new(IrOp.IsInit, at));
+                var create = Add(c, new(IrOp.BranchFalse, at));
+                done = Add(c, new(IrOp.Jump, at));
+                Patch(c, create);
+            }
+            if (child) Owner(route.ScopeId, c, at);
+            else Place(route, c, at);
+
+            int? function = null;
+            int capture = Code(c).Count;
+            if (n.DeclaredSignatures is { Count: 1 } declared && op.Inputs.Count == 1)
+                function = Function(op.Inputs[0], c, symbol.CanonicalName, Signature(declared[0], at), 0, capture);
+            else if (n.DeclaredSignatures is not null)
+                throw Unsupported(n);
+            var type = function is null ? IrType.List : IrType.Command;
+            Add(c, child
+                ? new(IrOp.NewChild, at, Z: function is int cf ? (uint)cf : None, Type: type, Symbol: symbol.CanonicalName)
+                : new(IrOp.New, at, Y: function is int lf ? (uint)lf : None, Type: type));
+            Add(c, new(IrOp.Drop, at));
+            if (function is null && op.Inputs.Count == 1)
+            {
+                var body = Op(op.Inputs[0]);
+                if (body.Value.Kind != V6BoundKind.Body || body.Inputs.Count != 1 ||
+                    !bodyScopes.TryGetValue(body.Value.Span, out var scope))
+                    throw Unsupported(n);
+                // An object initializer is a lexical scope in the SAME dynamic
+                // frame, not an EXEC_BLOCK. Child slots are actual CHILD places.
+                Add(c, new(IrOp.EnvEnter, body.Value.Span, (uint)layouts[scope].Slots.Count));
+                var inner = new Context(c.Function, [scope, .. c.Scopes], c.ActiveScopes + 1);
+                CheckStableInitializer(body.Inputs[0], route, inner);
+                // Only declared child slots can be addressed by CHILD. An
+                // implicit child BindSlot must be created explicitly first.
+                foreach (var slot in layouts[scope].Scope.Symbols)
+                    if (slot.EntityId is null && slot.Kind == V6DeclarationKind.BindSlot)
+                    {
+                        Owner(scope, inner, slot.DeclarationSpan ?? at);
+                        Add(inner, new(IrOp.NewChild, slot.DeclarationSpan ?? at, Z: None,
+                            Type: IrType.List, Symbol: slot.CanonicalName));
+                        Add(inner, new(IrOp.Drop, slot.DeclarationSpan ?? at));
+                    }
+                Program(body.Inputs[0], inner, freshBase: false);
+                Add(c, new(IrOp.EnvExit, body.Value.Span));
+            }
+            else if (function is null && op.Inputs.Count != 0)
+                throw Unsupported(n);
+            if (done is int skip) Patch(c, skip);
+        }
+
+        private int Function(int bodyId, Context? parent, string name, IrSignature signature, uint flags, int? capture)
+        {
+            var body = Op(bodyId);
+            if (body.Value.Kind != V6BoundKind.Body || body.Inputs.Count != 1 ||
+                !bodyScopes.TryGetValue(body.Value.Span, out var scope))
+                throw Unsupported(body.Value);
+            if (functions.Count >= MaxRecords)
+                throw new EmissionException("E_RESOURCE", "Function count exceeds ABI limits.", body.Value.Span);
+            var index = functions.Count;
+            functions.Add(new(name, signature, layouts[scope].Slots.Count, flags, parent?.Function, capture));
+            var context = new Context(index, parent is null ? [scope] : [scope, .. parent.Scopes]);
+            Program(body.Inputs[0], context);
+            var end = body.Value.Span.End;
+            Add(context, new(IrOp.End, new(end, end)));
+            return index;
+        }
+
+        private V6Route Route(string symbolId)
+        {
+            var s = symbols[symbolId];
+            return new(symbolScopes[symbolId], symbolId, s.EntityId ?? symbolId, s.Path);
+        }
+        // Until the ABI's exact captured owner carrier can be represented by
+        // the source IR, do not silently look up a new occupant of the old owner
+        // binding from a closure. Direct qualified paths still use their live
+        // evaluated owner.
+        private void Owner(int scope, Context c, SourceSpan at)
+        {
+            var id = layouts[scope].Scope.OwnerSymbolId ??
+                throw new EmissionException("E_EMIT_UNSUPPORTED", "Missing lexical object owner.", at);
+            bool active = false;
+            for (int i = 0; i < c.ActiveScopes; i++)
+                if (c.Scopes[i] == scope) { active = true; break; }
+            if (!active)
+                throw new EmissionException("E_EMIT_UNSUPPORTED", "Captured object owner requires an exact lexical owner carrier.", at);
+            Place(Route(id), c, at);
+            Add(c, new(IrOp.SlotRef, at));
+        }
+
+        private void CheckStableInitializer(int id, V6Route owner, Context c)
+        {
+            var protectedOwners = new HashSet<string>(StringComparer.Ordinal) { owner.SymbolId };
+            for (int i = 0; i < c.ActiveScopes; i++)
+                if (layouts[c.Scopes[i]].Scope.OwnerSymbolId is { } ancestor)
+                    protectedOwners.Add(ancestor);
+            var pending = new Stack<int>();
+            var seen = new HashSet<int>();
+            pending.Push(id);
+            while (pending.TryPop(out var current))
+            {
+                if (!seen.Add(current)) continue;
+                var node = Node(current);
+                if (node.Kind == V6BoundKind.Call || node.Kind == V6BoundKind.SelfBind ||
+                    node.Bind is { } bind && protectedOwners.Contains(bind.Target.SymbolId))
+                    throw new EmissionException("E_EMIT_UNSUPPORTED", "Initializer may change its live owner; exact owner carrier is required.", node.Span);
+                if (node.Kind == V6BoundKind.Declaration && node.DeclaredSignatures is not null)
+                    continue; // closure body is not executed at declaration
+                foreach (var child in Op(current).Inputs) pending.Push(child);
+            }
+        }
+        private void Place(V6Route route, Context c, SourceSpan at)
+        {
+            if (!symbols.TryGetValue(route.SymbolId, out var s) || s.EntityId is not null ||
+                symbolScopes[route.SymbolId] != route.ScopeId)
+                throw new EmissionException("E_EMIT_UNSUPPORTED", "No local storage for the selected route.", at);
+            var layout = layouts[route.ScopeId];
+            if (layout.Scope.OwnerSymbolId is not null)
+            {
+                Owner(route.ScopeId, c, at);
+                Add(c, new(IrOp.Child, at, Symbol: s.CanonicalName));
+                return;
+            }
+            if (!layout.Slots.TryGetValue(route.SymbolId, out var slot))
+                throw new EmissionException("E_EMIT_UNSUPPORTED", "Selected symbol has no lexical storage.", at);
+            for (var depth = 0; depth < c.Scopes.Count; depth++)
+                if (c.Scopes[depth] == route.ScopeId)
+                {
+                    Add(c, new(IrOp.Local, at, (uint)slot, (uint)depth));
+                    return;
+                }
+            throw new EmissionException("E_EMIT_UNSUPPORTED", "Selected lexical scope is not captured.", at);
+        }
+
+        private void Reference(int id, Context c, V6Rights consumer = V6Rights.None)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var at = n.OperatorSpan ?? n.Span;
+            // Access is checked by SLOT_REF; traversal's Enter is checked by
+            // the subsequent CHILD. Other role requests must have a concrete
+            // consumer (READ, call gate, or ROW operation).
+            if (n.Request is { } request &&
+                (request.Required & ~(V6Rights.Access | consumer)) != 0)
+                throw Unsupported(n);
+            if (n.EvaluatedReferenceInput && op.Inputs.Count == 1)
+            {
+                Value(op.Inputs[0], c, consumer);
+                return;
+            }
+            if (n.IsSelfReference)
+            {
+                Add(c, new(IrOp.Self, at));
+                return;
+            }
+            var route = n.Route ?? throw Unsupported(n);
+            if (op.Inputs.Count == 0)
+            {
+                Place(route, c, n.TerminalNameSpan ?? at);
+                Add(c, new(IrOp.SlotRef, at));
+                return;
+            }
+            // Explicit Enter traversal must use the already evaluated parent,
+            // not re-resolve the canonical child's lexical owner.
+            var first = op.Inputs[0];
+            if (Node(first).Kind != V6BoundKind.Reference) throw Unsupported(n);
+            Reference(first, c, V6Rights.Enter);
+            var previous = Node(first).Route;
+            foreach (var next in op.Inputs.Skip(1).Append(id))
+            {
+                var step = Node(next);
+                var child = step.Route;
+                if (child is null || previous is null ||
+                    !layouts.TryGetValue(child.ScopeId, out var layout) ||
+                    layout.Scope.OwnerSymbolId != previous.SymbolId ||
+                    !symbols.TryGetValue(child.SymbolId, out var target) ||
+                    (next != id && (step.Kind != V6BoundKind.Reference || Op(next).Inputs.Count != 0 ||
+                        step.Request is { } gate && (gate.Required & ~(V6Rights.Access | V6Rights.Enter)) != 0)))
+                    throw Unsupported(n);
+                Add(c, new(IrOp.Child, step.OperandSpan ?? step.Span, Symbol: target.CanonicalName));
+                Add(c, new(IrOp.SlotRef, step.OperatorSpan ?? step.Span));
+                previous = child;
+            }
+        }
+
+        private int complexValueDepth;
+        private const int MaxComplexValueDepth = 256;
+
+        // Flat arithmetic and aggregate trees may be very deep without deep
+        // source delimiters. Lower them with a post-order work stack instead of
+        // consuming the C# stack. Calls, scopes and selectors retain their
+        // explicit lowering routines and source evaluation order.
+        private void Value(int id, Context c, V6Rights consumer = V6Rights.None)
+        {
+            if (complexValueDepth >= MaxComplexValueDepth)
+                throw new EmissionException("E_RESOURCE", "Complex expression lowering depth exceeds the compiler limit.", Node(id).Span);
+            complexValueDepth++;
+            try
+            {
+                var pending = new Stack<(int Id, V6Rights Consumer, IrInstruction? After)>();
+                pending.Push((id, consumer, null));
+                while (pending.TryPop(out var item))
+                {
+                    if (item.After is { } after) { Add(c, after); continue; }
+                    var op = Op(item.Id);
+                    var n = op.Value;
+                    if (n.IsBindingTarget) throw Unsupported(n);
+                    if (op.Selection is not null)
+                    {
+                        ValueCore(item.Id, c, item.Consumer);
+                        continue;
+                    }
+                    var at = n.OperatorSpan ?? n.Span;
+                    IrInstruction? action = null;
+                    switch (n.Kind)
+                    {
+                        case V6BoundKind.Group when op.Inputs.Count == 1:
+                            if (n.Request is { } groupRequest &&
+                                (groupRequest.Required & ~(V6Rights.Access | item.Consumer)) != 0)
+                                throw Unsupported(n);
+                            pending.Push((op.Inputs[0], item.Consumer, null));
+                            continue;
+                        case V6BoundKind.List:
+                        case V6BoundKind.GroupedResult:
+                            action = new(n.Kind == V6BoundKind.List ? IrOp.List : IrOp.Group, at, (uint)op.Inputs.Count);
+                            break;
+                        case V6BoundKind.Unary when op.Inputs.Count == 1:
+                            action = new(n.Operator switch
+                            {
+                                "MINUS" => IrOp.Negate, "NOT" => IrOp.Not, _ => throw Unsupported(n)
+                            }, at);
+                            break;
+                        case V6BoundKind.Binary when op.Inputs.Count == 2:
+                            action = new(n.Operator switch
+                            {
+                                "PLUS" => IrOp.Add, "MINUS" => IrOp.Subtract, "STAR" => IrOp.Multiply,
+                                "SLASH" => IrOp.Divide, "EQ" => IrOp.Equal, _ => throw Unsupported(n)
+                            }, at);
+                            break;
+                        default:
+                            ValueCore(item.Id, c, item.Consumer);
+                            continue;
+                    }
+                    // A pure expression cannot implement an additional
+                    // route-specific permission request by itself.
+                    if (n.Request is { } request && (request.Required & ~item.Consumer) != 0)
+                        throw Unsupported(n);
+                    pending.Push((-1, V6Rights.None, action));
+                    for (int i = op.Inputs.Count - 1; i >= 0; i--)
+                        pending.Push((op.Inputs[i], V6Rights.None, null));
+                }
+            }
+            finally { complexValueDepth--; }
+        }
+
+        private void ValueCore(int id, Context c, V6Rights consumer)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var at = n.OperatorSpan ?? n.Span;
+            if (n.IsBindingTarget) throw Unsupported(n);
+            // A selection carrying a role may still select a reference. The
+            // SELECT operation itself never substitutes the owner payload.
+            if (op.Selection is { } selection)
+            {
+                if (n.Request is { } request && (request.Required & ~(V6Rights.Access | V6Rights.Read | consumer)) != 0)
+                    throw Unsupported(n);
+                Selection(id, c, selection, row: false);
+                if (n.Kind == V6BoundKind.Read || n.Requested == V6Rights.Read &&
+                    n.SelectedCarrier is { Kind: V6BoundKind.Reference })
+                    Add(c, new(IrOp.Read, at, (uint)V6Rights.Read));
+                return;
+            }
+            switch (n.Kind)
+            {
+                case V6BoundKind.Literal when op.Inputs.Count == 0:
+                case V6BoundKind.Unary when op.Inputs.Count == 0 && n.Operator == "MINUS" && n.Value.Constant is long.MinValue:
+                    Add(c, new(IrOp.Constant, n.Kind == V6BoundKind.Unary ? n.Span : at, Constant: Scalar(n)));
+                    return;
+                case V6BoundKind.Reference:
+                    Reference(id, c, consumer);
+                    return;
+                case V6BoundKind.Read:
+                    if (n.Request is { } readRequest &&
+                        (readRequest.Required & ~(V6Rights.Access | V6Rights.Read | consumer)) != 0)
+                        throw Unsupported(n);
+                    if (n.EvaluatedReferenceInput && op.Inputs.Count == 1) Value(op.Inputs[0], c, V6Rights.Read);
+                    else Reference(id, c, V6Rights.Read | consumer);
+                    Add(c, new(IrOp.Read, at, (uint)V6Rights.Read));
+                    return;
+                case V6BoundKind.Parameter when n.Ordinal is int ordinal && op.Inputs.Count == 0:
+                    Parameter(c, n, ordinal);
+                    return;
+                case V6BoundKind.Body:
+                    var index = Function(id, c, "block", IrSignature.Empty, 2, Code(c).Count);
+                    Add(c, new(IrOp.ExecBlock, n.Span, (uint)index));
+                    return;
+                case V6BoundKind.Call:
+                    Call(id, c);
+                    return;
+                default:
+                    throw Unsupported(n);
+            }
+        }
+
+        private void Selection(int id, Context c, V6SelectionCheck selection, bool row)
+        {
+            var op = Op(id);
+            int baseIndex = op.Inputs.Count - selection.AxisIds.Count - 1;
+            if (selection.OperationId != id || selection.AxisIds.Count == 0 ||
+                baseIndex < 0 || op.Inputs[baseIndex] != selection.BaseId)
+                throw Unsupported(op.Value);
+            if (baseIndex == 0) Value(selection.BaseId, c);
+            else
+            {
+                // The selected graph explicitly supplies the owner prefix.
+                // Preserve it rather than looking up the terminal's canonical
+                // lexical owner a second time. Nested prefixes which need a
+                // new carrier representation are still rejected.
+                var first = op.Inputs[0];
+                if (Node(first).Kind != V6BoundKind.Reference) throw Unsupported(op.Value);
+                Reference(first, c, V6Rights.Enter);
+                var previous = Node(first).Route;
+                for (int i = 1; i <= baseIndex; i++)
+                {
+                    int stepId = op.Inputs[i];
+                    var step = Node(stepId);
+                    var target = step.Route;
+                    if (step.Kind != V6BoundKind.Reference || Op(stepId).Inputs.Count != 0 ||
+                        previous is null || target is null ||
+                        !layouts.TryGetValue(target.ScopeId, out var layout) ||
+                        layout.Scope.OwnerSymbolId != previous.SymbolId ||
+                        !symbols.TryGetValue(target.SymbolId, out var symbol) ||
+                        step.Request is { } gate &&
+                        (gate.Required & ~(V6Rights.Access | V6Rights.Enter)) != 0)
+                        throw Unsupported(op.Value);
+                    Add(c, new(IrOp.Child, step.OperandSpan ?? step.Span, Symbol: symbol.CanonicalName));
+                    Add(c, new(IrOp.SlotRef, step.OperatorSpan ?? step.Span));
+                    previous = target;
+                }
+            }
+            for (var i = 0; i < selection.AxisIds.Count; i++)
+            {
+                var axis = selection.AxisIds[i];
+                if (op.Inputs[baseIndex + i + 1] != axis) throw Unsupported(op.Value);
+                Value(axis, c);
+                Add(c, new(IrOp.MarkSpan, Node(axis).Span));
+            }
+            Add(c, new(row ? IrOp.RowTarget : IrOp.Select, selection.Span, (uint)selection.AxisIds.Count));
+        }
+
+        private void Parameter(Context c, V6BoundNode n, int ordinal)
+        {
+            var slot = functions[c.Function].Signature.Ordinal((uint)ordinal);
+            // A nested EXEC_BLOCK has no parameter sidecar of its own.
+            // Do not silently bind an enclosing callable's ordinal to it.
+            if (slot is null) throw Unsupported(n);
+            var at = n.OperatorSpan ?? n.Span;
+            if (n.Requested == V6Rights.Transfer && slot.Mode == V6ArgumentMode.Ref)
+                Add(c, new(IrOp.ParameterRef, at, (uint)ordinal));
+            else if (n.Requested is V6Rights.Read or V6Rights.Configure)
+                Add(c, new(IrOp.Parameter, at, (uint)ordinal, (uint)n.Requested));
+            else throw Unsupported(n);
+        }
+
+        private IrSignature Signature(V6ManifestSignature signature, SourceSpan at)
+        {
+            if (signature.Result != V6ValueKind.Result || signature.Explicit.Count > MaxLocals)
+                throw new EmissionException("E_EMIT_UNSUPPORTED", "Unsupported signature result or arity.", at);
+            IrParameter Convert(V6ManifestParameter p)
+            {
+                var type = p.Type switch
+                {
+                    V6ValueKind.Int => new IrType(1), V6ValueKind.Decimal => new IrType(2),
+                    V6ValueKind.Byte => new IrType(3), V6ValueKind.Character => new IrType(4),
+                    V6ValueKind.Text => new IrType(5), V6ValueKind.Command => IrType.Command,
+                    V6ValueKind.List => IrType.List, V6ValueKind.Result => IrType.Result,
+                    V6ValueKind.Reference when p.NominalName is not null => new IrType(9,
+                        V6SyntaxContext.CanonicalSpelling(p.NominalName), p.NominalModule ?? module),
+                    _ => throw new EmissionException("E_EMIT_UNSUPPORTED", "Signature has no ABI type identity.", at)
+                };
+                return new(type, p.Required, p.Mode);
+            }
+            return new(signature.Convention,
+                signature.Receiver is { } receiver ? Convert(receiver) : null,
+                signature.Destination is { } destination ? Convert(destination) : null,
+                signature.Explicit.Select(Convert).ToArray());
+        }
+
+        private void Call(int id, Context c)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var call = n.Call ?? throw Unsupported(n);
+            var at = n.OperatorSpan ?? n.Span;
+            if (n.DeferredCallFailure is not null ||
+                op.Inputs.Count != call.Explicit.Count + (call.Receiver is null ? 1 : 2) + (call.Destination is null ? 0 : 1))
+                throw Unsupported(n);
+            var signature = Signature(call.Signature, at);
+            // Binder stores the selected callable last. ABI evaluation order
+            // requires this exact target FIRST, before receiver and operands.
+            var target = op.Inputs[^1];
+            if (Node(target).Route?.SymbolId != call.Callable.SymbolId)
+                throw Unsupported(n);
+            if (call.Convention == V6CallConvention.Inner)
+            {
+                // This path applies only to a signature that already has an
+                // ABI-representable receiver. Never invent a nominal identity
+                // for the Binder's source-only ExactOwnerSymbolId.
+                if (signature.Receiver is not { } ownerSlot || call.Receiver?.Route is not { } ownerRoute ||
+                    !layouts.TryGetValue(call.Callable.ScopeId, out var ownerScope) ||
+                    ownerScope.Scope.OwnerSymbolId != ownerRoute.SymbolId ||
+                    !symbols.TryGetValue(call.Callable.SymbolId, out var child))
+                    throw Unsupported(n);
+                Value(op.Inputs[0], c, ownerSlot.Roles | V6Rights.Inner);
+                Add(c, new(IrOp.PrepInner, at, Signature: signature, Symbol: child.CanonicalName));
+                int next = 1;
+                if (signature.Destination is { } destination)
+                    Argument(op.Inputs[next++], c, destination);
+                foreach (var parameter in signature.Explicit)
+                    Argument(op.Inputs[next++], c, parameter);
+                Add(c, new(IrOp.CallInner, at, Signature: signature, Symbol: child.CanonicalName));
+                return;
+            }
+            if (call.Destination is not null) throw Unsupported(n);
+            bool imported = importIndices.TryGetValue(call.Callable.EntityId, out int importIndex);
+            if (imported)
+            {
+                if (imports[importIndex].Signature.Key != signature.Key)
+                    throw new EmissionException("E_LINK", "Selected import signature differs from linked provider.", at);
+            }
+            else
+            {
+                Value(target, c, V6Rights.Call);
+                Add(c, new(IrOp.MarkSpan, Node(target).OperatorSpan ?? at));
+            }
+            var offset = 0;
+            if (signature.Receiver is { } receiver)
+            {
+                Argument(op.Inputs[offset++], c, receiver);
+            }
+            foreach (var parameter in signature.Explicit)
+                Argument(op.Inputs[offset++], c, parameter);
+            Add(c, imported
+                ? new(IrOp.CallImport, at, (uint)importIndex, Signature: signature)
+                : new(IrOp.CallRef, at, Signature: signature));
+        }
+
+        private void Argument(int id, Context c, IrParameter parameter)
+        {
+            var op = Op(id);
+            var n = op.Value;
+            var at = n.OperatorSpan ?? n.Span;
+            var requested = n.Request?.Requested ?? n.Requested;
+            if (parameter.Mode == V6ArgumentMode.Row)
+            {
+                if (op.Selection is not { } selection || n.SelectionOwnerRoute is null)
+                    throw Unsupported(n);
+                // A chained ROW must keep the original owner and full tuple.
+                // The current lowering covers one selector family, not a
+                // flattened chain whose intermediate evaluation could differ.
+                if (n.Coordinates?.Count != selection.AxisIds.Count ||
+                    Node(selection.BaseId).Kind is not (V6BoundKind.Reference or V6BoundKind.Group) ||
+                    Node(selection.BaseId).Route?.SymbolId != n.SelectionOwnerRoute.SymbolId)
+                    throw Unsupported(n);
+                Selection(id, c, selection, row: true);
+                Add(c, new(IrOp.MarkSpan, at));
+                Add(c, new(IrOp.MakeRowArg, at, (uint)requested));
+                return;
+            }
+            // One syntactic WITH argument bound to a List slot is an explicit
+            // list of its top-level operands; nested groups stay nested.
+            if (parameter.Mode == V6ArgumentMode.Value && parameter.Type.Kind == 7 &&
+                n.Kind == V6BoundKind.Group && op.Inputs.Count == 1 &&
+                Node(op.Inputs[0]).Kind == V6BoundKind.GroupedResult)
+            {
+                var parts = Op(op.Inputs[0]).Inputs;
+                foreach (var part in parts) Value(part, c);
+                Add(c, new(IrOp.List, at, (uint)parts.Count));
+            }
+            else
+            {
+                Value(id, c, requested);
+                if (parameter.Mode == V6ArgumentMode.Value && n.Kind == V6BoundKind.Selection &&
+                    n.SelectedCarrier is null && n.SelectionAlternatives?.Any(option =>
+                        option.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command or V6ValueKind.Unknown) == true)
+                    throw Unsupported(n);
+                if (parameter.Mode == V6ArgumentMode.Value &&
+                    n.Kind is not (V6BoundKind.Read or V6BoundKind.Parameter) &&
+                    (n.Kind == V6BoundKind.Reference || n.Kind == V6BoundKind.Group && n.Route is not null ||
+                     n.Kind == V6BoundKind.Selection && n.SelectedCarrier is { Kind: V6BoundKind.Reference }))
+                {
+                    var role = (n.Request?.Required ?? requested) & (V6Rights.Read | V6Rights.Configure);
+                    if (role is not (V6Rights.Read or V6Rights.Configure)) throw Unsupported(n);
+                    Add(c, new(IrOp.Read, at, (uint)role));
+                }
+            }
+            Add(c, new(IrOp.MarkSpan, at));
+            Add(c, new(IrOp.MakeArg, at, (uint)requested));
+        }
+    }
+
+    private static IrConstant Scalar(V6BoundNode node) => (node.Value.Kind, node.Value.Constant) switch
+    {
+        (V6ValueKind.Int, long value) => new(ConstantKind.Integer, value),
+        (V6ValueKind.Decimal, double value) when double.IsFinite(value)
+            => new(ConstantKind.Decimal, BitConverter.DoubleToInt64Bits(value)),
+        (V6ValueKind.Byte, byte value) => new(ConstantKind.Byte, value),
+        (V6ValueKind.Character, string value) when Rune.TryGetRuneAt(value, 0, out var rune) &&
+            rune.Utf16SequenceLength == value.Length => new(ConstantKind.Character, rune.Value),
+        (V6ValueKind.Text, string value) => new(ConstantKind.Text, Text: value),
+        _ => throw Unsupported(node)
+    };
+
+    private static EmissionException Unsupported(V6BoundNode node) =>
+        new("E_EMIT_UNSUPPORTED", $"The emitter cannot represent {node.Kind} with the available ABI contract.",
+            node.OperatorSpan ?? node.Span);
+}
