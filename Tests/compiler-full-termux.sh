@@ -60,16 +60,17 @@ frontend=Tests/Golden/V6Frontend/Nopen.Golden.V6Frontend.csproj
 lexer=Tests/Golden/LexerAdapter/Nopen.Golden.LexerAdapter.csproj
 parser=Tests/Golden/ParserAdapter/Nopen.Golden.ParserAdapter.csproj
 lexertests=Tests/Lexer/Nopen.Lexer.Tests.csproj
+warm=Tests/CompilerWarm/CompilerWarm.csproj
 dll=Tests/Golden/V6Frontend/bin/Release/net10.0/Nopen.Golden.V6Frontend.dll
 cdll=Compiler/bin/Release/net10.0/Nopen.Compiler.dll
 for ((round=1; round<=ROUNDS; round++)); do
   if [ "$(git rev-parse HEAD)" != "$HEAD" ]; then skip round-head "HEAD changed"; break; fi
   built=1
-  for p in "$compiler" "$frontend" "$lexer" "$parser" "$lexertests"; do
+  for p in "$compiler" "$frontend" "$lexer" "$parser" "$lexertests" "$warm"; do
     name="$(basename "$p" .csproj)"
     run "clean-$name" dotnet clean "$p" -c Release --nologo || built=0
   done
-  for p in "$compiler" "$frontend" "$lexer" "$parser" "$lexertests"; do
+  for p in "$compiler" "$frontend" "$lexer" "$parser" "$lexertests" "$warm"; do
     name="$(basename "$p" .csproj)"
     run "build-$name" dotnet build "$p" -c Release --disable-build-servers -m:1 --nologo || built=0
   done
@@ -123,6 +124,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run compiler-scale node Tests/compiler-scale.mjs "$cdll"
   run compiler-exams-measurements node Tests/compiler-exams-measurements.mjs "$cdll"
   run compiler-rounds node Tests/compiler-rounds.mjs "$cdll"
+  run compiler-warm dotnet Tests/CompilerWarm/bin/Release/net10.0/CompilerWarm.dll "$cdll"
   notrun emitter-s1-original "historical unsupported Bind/Conditional; unchanged original, run successor"
   notrun emitter-values-original "historical unsupported Bind/Conditional; unchanged original, run successor"
   notrun independent-sec006 "independent reviewer gate; not delegated to ordinary compiler worker"

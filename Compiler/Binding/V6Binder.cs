@@ -20,12 +20,12 @@ public static class V6Binder
         BindCompilation(source, new(moduleName, false, [], []), []);
 
     internal static V6BindingResult BindCompilation(SourceText source, V6DeclarationInput project,
-        IReadOnlyList<V6HostBinding> hosts) =>
+        IReadOnlyList<V6HostBinding> hosts, Action<LexedSource>? retain = null, Action<string>? observe = null) =>
         Run(source, new(project, [], []) { Hosts = hosts }, verifyPermissions: true,
-            syntaxContext: ProjectTerminalAliases.Context(project));
+            syntaxContext: ProjectTerminalAliases.Context(project), retain: retain, observe: observe);
 
     private static V6BindingResult Run(SourceText source, V6BindingInput input, bool verifyPermissions,
-        V6SyntaxContext? syntaxContext = null)
+        V6SyntaxContext? syntaxContext = null, Action<LexedSource>? retain = null, Action<string>? observe = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input);
@@ -37,17 +37,21 @@ public static class V6Binder
         try
         {
             var tokens = Lexer.Lex(source, SourceDialect.V60);
+            observe?.Invoke("lex");
             work = new(tokens.Tokens.Length, source);
             phase = "parser";
             var syntax = V6Parser.Parse(tokens, syntaxContext);
+            observe?.Invoke("parse");
             phase = "declaration";
             var declarations = V6DeclarationGate.Analyze(tokens, input.Project, syntax);
             if (declarations.Diagnostics.Count != 0)
                 return new(phase, null, declarations.Diagnostics.Select(d =>
                     new V6BindingDiagnostic(phase, d.Code, d.Message, d.Primary, d.Related)).ToArray(), [],
                     work.Used, work.Limit);
+            observe?.Invoke("declarations");
             var root = V6StaticBinder.Bind(syntax, declarations, input.Frames, input.Hosts, work,
                 deferUncertainCallDiagnostics: verifyPermissions);
+            observe?.Invoke("static-binding");
             if (!verifyPermissions)
                 return new("binder", root, [], [], work.Used, work.Limit) { Declarations = declarations };
             var operations = V6SemanticProgram.FromSelected(root, work);
@@ -60,8 +64,11 @@ public static class V6Binder
                 operations[pair.Key] = operations[pair.Key] with { EvaluatedBindings = pair.Value };
             }
             var captures = transfer.Invocations;
+            observe?.Invoke("semantic-program");
             var obligations = V6PermissionGate.Verify(root.Span, operations, captures, transfer.DirectPermissions,
                 input.Capabilities, input.DenyUnlistedCapabilities, work);
+            observe?.Invoke("permission");
+            retain?.Invoke(tokens);
             return new("permission", root, [], obligations.Permissions, work.Used, work.Limit)
             { EscapeObligations = obligations.Escapes, Operations = operations, Callables = summaries, Invocations = captures,
                 Declarations = declarations };

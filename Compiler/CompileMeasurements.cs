@@ -21,6 +21,22 @@ internal sealed class CompileMeasurements
         previousAllocation = initialAllocation;
     }
 
+    private readonly List<Stage> bindingStages = [];
+    private long bindingTime;
+    private long bindingAllocation;
+
+    // A nested breakdown, included in the integrated-binder total.
+    internal void MarkBinding(string name)
+    {
+        long now = Stopwatch.GetTimestamp();
+        long allocation = GC.GetTotalAllocatedBytes(precise: true);
+        bindingStages.Add(new(name, Stopwatch.GetElapsedTime(
+            bindingStages.Count == 0 ? previousTime : bindingTime, now).TotalMilliseconds,
+            Math.Max(0, allocation - (bindingStages.Count == 0 ? previousAllocation : bindingAllocation))));
+        bindingTime = now;
+        bindingAllocation = allocation;
+    }
+
     internal void Mark(string name)
     {
         long now = Stopwatch.GetTimestamp();
@@ -67,7 +83,7 @@ internal sealed class CompileMeasurements
             captures = program.Functions.Count(f => f.Parent.HasValue),
             functions = program.Functions.Count,
             instructions = program.Functions.Sum(f => (long)f.Code.Count),
-            maxStack = program.Functions.Max(f => f.MaxStack), outputBytes, stages
+            maxStack = program.Functions.Max(f => f.MaxStack), outputBytes, stages, bindingStages
         };
     }
 }

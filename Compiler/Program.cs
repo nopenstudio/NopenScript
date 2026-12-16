@@ -213,7 +213,10 @@ internal static class Program
                 sourceName = source.Name;
             }
             measure?.Mark("source-assembly");
-            var result = V6Binder.BindCompilation(source, project, provider.Hosts);
+            LexedSource? retained = null;
+            var result = V6Binder.BindCompilation(source, project, provider.Hosts,
+                options.Command == "compile" ? tokens => retained = tokens : null,
+                measure is null ? null : measure.MarkBinding);
             measure?.Mark("integrated-binder");
             var diagnostics = assembly is null ? result.Diagnostics : result.Diagnostics.Select(assembly.Diagnostic)
                 .OrderBy(d => d.Location.SourceId is null)
@@ -261,7 +264,7 @@ internal static class Program
                 .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");
-            var lexed = Lexer.Lex(source, SourceDialect.V60);
+            var lexed = retained ?? throw new InvalidOperationException("Missing compilation tokens.");
             var program = AppLowering.Lower(result, lexed, provider.Imports, exports, options.Optimize);
             if (assembly is not null) program = assembly.Relocate(program);
             measure?.Mark("lower-and-relocate");

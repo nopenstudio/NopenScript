@@ -5,7 +5,7 @@ Normative sources: [v6.0 incl. SELF erratum](https://github.com/nopenstudio/Nope
 Performance: [#28](https://github.com/nopenstudio/NopenScript/issues/28). Application exams: [#23](https://github.com/nopenstudio/NopenScript/issues/23).
 No Runtime, VM, Engine, OS or .hardapp work, no merge or release.
 
-## CP00 — inventory, not a tested checkpoint
+## CP00 — historical inventory, not a tested checkpoint
 
 - Authorized base / S1: `2f0eca7d0703b944c502b67f646602a0e02e3d2a`. Tree: `136b71d0fb22622ef9d130f9f664af887877fd20`.
 - Binder ancestor: `61f1f011298c4eeb9f8a939253cacdfe089049f0`; main: `14db51edf787a446a0cf19d57f5aa351fcf101c5`; draft PR #38: `e2386cf39675adbfd2a049e4275fa43a380f969b`. Checked remote refs and open PRs before opening `work/ns-compiler-full-001`. No other active Compiler writer evidenced in those refs or current CONTROL records. External-session state cannot be independently observed; Owner's Runtime HOLD is recorded in #39 and #20, not an assertion that an external session was stopped by this worker. Existing refs and PRs remain untouched.
@@ -125,7 +125,7 @@ Parent CP09 `f92e4a5257ef1f46c3b6a84dd89019684372fe1c`. `--measure` is opt-in co
 - C1: no defensive acceptance change; ordinary Compiler gate for new SHA pending. C2: scalar VALUE READ nested-block capture now implemented in source; general captured object owner, source inner/external nominal convention, REF/ROW and Configure capture, chained ROW, mutation and general global/policy emission remain open. Exact owner handling requires correct ABI route/capture representation; no authority approximation or grant change. C3: declaration-only multi-source assembly and original metadata supported in source; multiple independent executable roots require explicit ordering/entry/repeat contract. XML and .nt disk field/version/whitelist schema and scoped alias application are unresolved. Provider catalog and transitive dependency checks inherited from CP06; no version-field fabrication. C4: new measurement/report path, ordinary empty-declaration formatting and compile-only application slices; full complex/multi-file formatter rewrite, warm in-process and stage-specific measurement, complete #23 application exams and corpus conformance remain open.
 - Final disposition remains PARTIAL_SOURCE / IMPLEMENTED_UNVERIFIED until new exact candidate is actually built and tested; no independent acceptance, Runtime/.hardapp, merge or release.
 
-## Feature inventory (C1–C4)
+## Historical feature inventory (C1–C4), superseded by CP14 and CP15
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |
 | --- | --- | --- | --- | --- |
@@ -165,22 +165,22 @@ Parent CP09 `f92e4a5257ef1f46c3b6a84dd89019684372fe1c`. `--measure` is opt-in co
 
 | Section | Normative fields / checks | Current emitter status |
 | --- | --- | --- |
-| Header/directory | NAPP, ABI 1.1, 48 B, 13 aligned records, entry/module/flags/size | S1 PRESENT; NNBL entry NONE pending |
-| 1 STR | strict UTF-8; bytewise sorted unique; NUL restrictions on names | S1 PRESENT; additional path/symbol/provider strings pending |
-| 2 TYPE | built-in 1..8 and nominal 9 with owner/name; canonical tuple | Only Result in S1 |
-| 3 CONST | NULL, integer, finite decimal, byte, char, text, child-first list; first-use interning | Scalar kinds in S1; NULL/list CONST pending where applicable |
-| 4 PARAM | type, requested/required roles, mode, reserved | Empty S1 |
-| 5 SIG | explicit range, destination/receiver, Result, convention; structural interning | One zero-arity ordinary S1 |
-| 6 FUNC | name/signature/code range/local count/max stack/flags/lexical parent/capture site | One root S1 |
-| 7 CODE | 16 B instruction records; operands/index/stack/env/control-flow; existing opcodes only | S1 scalar/list/root operations; CP01 GROUP/SELECT/MARK_SPAN source added, NOT RUN |
-| 8 SOURCE | one record per source display name and byte length | Single source S1 |
-| 9 MAP | PC per instruction, source index, UTF-8 extent, scalar positions, operand origin MARK_SPAN | S1 instruction map; CP01 value-axis markers source added, NOT RUN; multiple files and other operand/role markers pending |
-| 10 IMPORT | configured provider kind/name/symbol/signature, unique sorted keys | Empty S1 |
-| 11 EXPORT | only NNBL non-root/non-block bare function, sorted symbol | Empty S1 |
-| 12 GLOBAL | name/type/initial CONST or NONE; canonical keys | Empty S1 |
-| 13 POLICY_REQUEST | host root/path/request/nominal, sorted key; not grants | Empty S1 |
-| ABI 7/8 NPM2 | length/version, symbol/slot descriptors, type/role/mode/nominal, canonical keys | Compiler consumption pending |
-| ABI 5 verifier | record validation; operand ranges; stack V/L/Lrow/A; CFG join/env/capture checks; maxStack | S1 stack height only; general typed verifier pending |
+| Header/directory | NAPP, ABI 1.1, 48 B, 13 aligned records, entry/module/flags/size | NAPP and NNBL with entry NONE in libraries, compiler-project |
+| 1 STR | strict UTF-8; bytewise sorted unique; NUL restrictions on names | AppEmitter full string inventory including provider paths |
+| 2 TYPE | built-in 1..8 and nominal 9 with owner/name; canonical tuple | AppEmitter built-ins and nominal types when representable |
+| 3 CONST | NULL, integer, finite decimal, byte, char, text, child-first list; first-use interning | Scalar CONST, aggregate construction via CODE |
+| 4 PARAM | type, requested/required roles, mode, reserved | AppEmitter typed parameters, compiler-composite |
+| 5 SIG | explicit range, destination/receiver, Result, convention; structural interning | Structural keys and signature ranges, compiler-project |
+| 6 FUNC | name/signature/code range/local count/max stack/flags/lexical parent/capture site | Root, blocks, lexical functions and library exports, compiler-composite |
+| 7 CODE | 16 B instruction records; operands/index/stack/env/control-flow; existing opcodes only | AppLowering and IrVerifier, see CP14 scope |
+| 8 SOURCE | one record per source display name and byte length | ModuleAssembly.Originals, compiler-multisource |
+| 9 MAP | PC per instruction, source index, UTF-8 extent, scalar positions, operand origin MARK_SPAN | ModuleAssembly.Relocate, compiler-multisource |
+| 10 IMPORT | configured provider kind/name/symbol/signature, unique sorted keys | CompilationProviders explicit link, compiler-plan |
+| 11 EXPORT | only NNBL non-root/non-block bare function, sorted symbol | Rootless callable exports, compiler-project |
+| 12 GLOBAL | name/type/initial CONST or NONE; canonical keys | Empty by design for current lexical input, no global provider contract |
+| 13 POLICY_REQUEST | host root/path/request/nominal, sorted key; not grants | No inferred host policies, separate approval required |
+| ABI 7/8 NPM2 | length/version, symbol/slot descriptors, type/role/mode/nominal, canonical keys | NativeCatalog explicit descriptors, compiler-project |
+| ABI 5 verifier | record validation; operand ranges; stack V/L/Lrow/A; CFG join/env/capture checks; maxStack | IrVerifier typed CFG, independent acceptance still open |
 
 ## Corpus register — original IDs retained
 
@@ -583,3 +583,8 @@ This table supersedes the CP00 environment and historical S1 TODOs only within t
 1. XML. Choose a versioned namespace with explicit module ID, one entry, ordered declaration parts, exports and named provider paths, or supply the legacy Foundation schema and fixtures. Specify relative path base, duplicate canonical names, provider versions, ordering and unknown field behavior. Preserve existing explicit CLI builds byte-for-byte.
 2. .nt. Choose a versioned per-project alias document or a manifest section, with file encoding, scope inheritance, collision and CLI precedence specified. Existing terminal whitelist, NFC/Turkish rules and role exclusions must remain unchanged.
 3. Multiple executable roots. Choose separate .app products per entry or specify a dispatcher with explicit order, frame ownership, repeat boundaries, shared state and Tut aggregation. ABI 1.1 has one entry. No implicit concatenation of executable loops.
+
+## CP15 — measured production stages
+
+Parent 3520e874ad8453a00b80d4a70552176be1fd375d. The production compile path reuses its successfully bound token stream. Optional bindingStages split integrated-binder into lex, parse, declarations, static binding, semantic program and permission. The six timings and allocation deltas are nested in the existing total. Never add them twice. Parser includes work initialization. Process peak RSS is cumulative, including warmup. No permission rules or verification order changed.
+Release build succeeded. Run dotnet run -c Release --project Tests/CompilerWarm -- Compiler/bin/Release/net10.0/Nopen.Compiler.dll after building the compiler. Three unmeasured warmups followed by five interleaved rounds produced 15 matching byte comparisons with all six phases recorded. Separate cold-process runs remain in compiler-rounds. CP14 preliminary regression interrupted for this change and excluded. Use the two fresh exact-HEAD runner summaries for qualification. See the revised section inventory and CP14 decisions above. Acceptance remains partial.
