@@ -113,6 +113,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run emitter-values-successor node Tests/emitter-values-successor.mjs
   run emitter-ir node Tests/emitter-ir.mjs
   run compiler-project node Tests/compiler-project.mjs "$cdll"
+  run compiler-multisource node Tests/compiler-multisource.mjs "$cdll"
   run emitter-lowering node Tests/emitter-lowering.mjs "$cdll"
   run compiler-scale node Tests/compiler-scale.mjs "$cdll"
   notrun emitter-s1-original "historical unsupported Bind/Conditional; unchanged original, run successor"

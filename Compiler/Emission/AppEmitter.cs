@@ -17,11 +17,16 @@ internal static class AppEmitter
     private sealed record Section(int Count, int Stride, long Length, Action<BinaryWriter>? Write = null);
     private sealed record SignatureRecord(uint First, uint Count, uint Destination, uint Receiver, uint Convention);
 
-    internal static void Write(Stream output, AppIr program, SourceText source, string moduleName)
+    internal static void Write(Stream output, AppIr program, SourceText source, string moduleName) =>
+        Write(output, program, [source], moduleName);
+
+    internal static void Write(Stream output, AppIr program, IReadOnlyList<SourceText> sources, string moduleName)
     {
         var functions = program.Functions;
         var eof = functions[^1].Code[^1].Span;
-        if (source.Name != program.Sources[0].Name || source.ByteLength != program.Sources[0].ByteLength ||
+        if (sources.Count == 0 || sources.Count != program.Sources.Count ||
+            sources.Where((s,i) => s.Name != program.Sources[i].Name ||
+                s.ByteLength != program.Sources[i].ByteLength).Any() ||
             program.GlobalCount != 0 || program.PolicyCount != 0)
             throw new InvalidOperationException("Writer source or unsupported section differs from lowered source.");
         var starts = new int[functions.Count];

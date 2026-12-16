@@ -98,6 +98,15 @@ Parent CP05 `33d58f69a27ad7a1a23ab2867662856ae34c4914`. Authority: [ROOT consoli
 
 Owner next: fetch the branch, verify the exact CP06 commit reported at handoff, and execute `bash Tests/compiler-full-termux.sh --expected-head "$(git rev-parse HEAD)" --rounds 1`. Return `environment.txt`, `summary.tsv` and failing suite logs. Final qualification still requires two clean rounds. **PARTIAL_SOURCE / BUILD_REPAIR_UNVERIFIED; stop for Owner run.**
 
+## CP07 — same-module declaration parts and original source maps (IMPLEMENTED_UNVERIFIED)
+
+Parent CP06 `4e4b0868c8c6dcc6712e03f6d761f7bac57f8065`. [ROOT receipt and order](https://github.com/nopenstudio/NopenScript/pull/40#issuecomment-7760290404): Owner round 1 on CP06, 50 commands EXIT_0, five Release builds zero warnings/errors, four NOT_RUN, TEST_EXIT=0. 109 products matched recorded module/size/hash across two build directories. These are Owner/ROOT-reported historical evidence only; no local SDK and no CP07 build/test result.
+
+- Explicit repeatable CLI `--part <declarations.ns>` accepts independently parsed, declaration-only files before the entry source. One combined integrated Binder invocation resolves shared declarations and detects duplicate/collision errors; no change to Binder grants or validation. No new XML/.nt disk schema. Multiple executable file roots remain blocked: v6 defines each file's own root loop but does not specify same-module multi-root initialization/order/repeat semantics. No arbitrary root merging.
+- Original file names, byte lengths, BOM/CRLF and scalar positions preserved in relocated SOURCE/MAP. Primary and related source diagnostics mapped back to original files; cross-file aggregate spans have no fabricated interval. Existing single-source CLI remains unchanged. Full multi-source symbols/signatures/grant-request and formatter output is deliberately not enabled until all nested source-bearing metadata can be projected (including permission details).
+- `Tests/compiler-multisource.mjs`: positive cross-part calls, deterministic bytes, original maps, duplicates with related source, exact arithmetic diagnostic, rejection of executable parts/duplicates/incomplete parts, atomic output. Added to Termux runner; NOT RUN.
+- Worker-selected explicit part ordering and unique display-name restriction are engineering input conventions, not claimed normative manifest decisions. Existing fixtures/oracles, ABI and Runtime unchanged.
+
 ## Feature inventory (C1–C4)
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |

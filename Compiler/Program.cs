@@ -24,6 +24,7 @@ internal static class Program
           nopen inspect-library <file.nbl>
         Options (explicit, no automatic provider discovery):
           --module <name>                    default main
+          --part <declarations.ns>            repeat; declarations before the entry source
           --reference <file.nbl>              repeat for all linked library dependencies
           --native-manifest <file.npm2>       read NPM2 descriptors only
           --import <local> <provider> <symbol>
@@ -42,6 +43,7 @@ internal static class Program
         internal string? Output { get; set; }
         internal string Module { get; set; } = "main";
         internal bool Optimize { get; set; }
+        internal List<string> Parts { get; } = [];
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
         internal List<ImportSelection> Imports { get; } = [];
@@ -74,7 +76,7 @@ internal static class Program
             var options = Parse(args);
             return Execute(options);
         }
-        catch (UsageException e)
+        catch (Exception e) when (e is UsageException or ModulePartUsageException)
         {
             Console.Error.WriteLine("E_USAGE: " + e.Message);
             Console.Error.WriteLine(Usage);
@@ -126,6 +128,7 @@ internal static class Program
                     moduleSet = true;
                     result.Module = ModuleName(Next()) ?? throw new UsageException("Module name must be a single v6 identifier.");
                     break;
+                case "--part": result.Parts.Add(Path.GetFullPath(Next())); break;
                 case "--reference": result.Libraries.Add(Path.GetFullPath(Next())); break;
                 case "--native-manifest": result.Natives.Add(Path.GetFullPath(Next())); break;
                 case "--import": result.Imports.Add(new(1, Next(), Next(), Next())); break;
@@ -141,6 +144,13 @@ internal static class Program
         if (string.Equals(Path.GetExtension(result.Source), ".xml", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(result.Source), ".nt", StringComparison.OrdinalIgnoreCase))
             throw new UsageException("Project XML/.nt disk schema has no approved version; supply explicit source and provider options.");
+        if (result.Parts.Count != 0 && result.Command is not ("compile" or "validate" or "diagnostics"))
+            throw new UsageException("--part currently supports compile, validate and diagnostics.");
+        if (result.Parts.Any(p => !string.Equals(Path.GetExtension(p), ".ns", StringComparison.OrdinalIgnoreCase)))
+            throw new UsageException("--part requires .ns sources.");
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        if (result.Parts.Append(result.Source).Distinct(pathComparer).Count() != result.Parts.Count + 1)
+            throw new UsageException("Duplicate module source.");
         if (result.Command == "compile")
         {
             if (result.Output is null) throw new UsageException("Output is required.");
@@ -150,7 +160,7 @@ internal static class Program
             if (library != (result.Exports.Count != 0))
                 throw new UsageException(".nbl requires explicit exports; .app cannot export.");
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (result.Libraries.Concat(result.Natives).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
+            if (result.Libraries.Concat(result.Natives).Concat(result.Parts).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
                 throw new UsageException("Output must be distinct from every input.");
         }
         else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize)
@@ -162,6 +172,7 @@ internal static class Program
     {
         string? temporary = null;
         string sourceName = Path.GetFileName(options.Source);
+        ModuleAssembly? assembly = null;
         try
         {
             var sourceBytes = File.ReadAllBytes(options.Source);
@@ -185,15 +196,25 @@ internal static class Program
                 aliases.Add(new(key, alias.Terminal, [], V6DeclarationLocation.Package("command-line:alias")));
             }
             var project = provider.Project with { NtMode = aliases.Count != 0, Aliases = aliases };
+            if (options.Parts.Count != 0)
+            {
+                assembly = ModuleAssembly.Create(options.Parts, options.Source, project);
+                source = assembly.Source;
+                sourceName = source.Name;
+            }
             var result = V6Binder.BindCompilation(source, project, provider.Hosts);
+            var diagnostics = assembly is null ? result.Diagnostics : result.Diagnostics.Select(assembly.Diagnostic)
+                .OrderBy(d => d.Location.SourceId is null)
+                .ThenBy(d => d.Location.SourceId ?? d.Location.PackageRef, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.Span?.Start.ByteOffset ?? 0).ToArray();
             if (options.Command == "diagnostics")
             {
-                Print(result.Diagnostics.Select(Diagnostic));
+                Print(diagnostics.Select(Diagnostic));
                 return result.Diagnostics.Count == 0 ? 0 : 1;
             }
             if (result.Diagnostics.Count != 0)
             {
-                foreach (var d in result.Diagnostics)
+                foreach (var d in diagnostics)
                     Report(d.Location.SourceId ?? d.Location.PackageRef ?? sourceName, d.Location.Span, d.Stage,d.Code,d.Message);
                 return 1;
             }
@@ -223,16 +244,25 @@ internal static class Program
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");
             var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60), provider.Imports, exports, options.Optimize);
+            if (assembly is not null) program = assembly.Relocate(program);
             var output = options.Output!;
             var path = Path.Combine(Path.GetDirectoryName(output)!, $".nopen-{Guid.NewGuid():N}.tmp");
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 temporary = path;
-                AppEmitter.Write(stream, program, source, options.Module);
+                if (assembly is null) AppEmitter.Write(stream, program, source, options.Module);
+                else AppEmitter.Write(stream, program, assembly.Originals, options.Module);
             }
             File.Move(temporary, output, overwrite: true);
             temporary = null;
             return 0;
+        }
+        catch (ModulePartDiagnosticException e)
+        {
+            var d = e.Diagnostic;
+            if (options.Command == "diagnostics") Print(new[] { Diagnostic(d) });
+            else Report(d.Location.SourceId ?? sourceName, d.Location.Span, d.Stage, d.Code, d.Message);
+            return 1;
         }
         catch (SourceException e)
         {
@@ -244,7 +274,9 @@ internal static class Program
         }
         catch (EmissionException e)
         {
-            Report(sourceName,e.Span,e.Code=="E_LINK"?"link":"emit",e.Code,e.Message);
+            var location = V6DeclarationLocation.Source(sourceName, e.Span);
+            if (assembly is not null) location = assembly.Location(location);
+            Report(location.SourceId ?? location.PackageRef ?? sourceName, location.Span,e.Code=="E_LINK"?"link":"emit",e.Code,e.Message);
             return 1;
         }
         finally
