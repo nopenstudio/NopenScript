@@ -46,7 +46,7 @@ internal sealed class CompileMeasurements
         }
     }
 
-    internal object Report(V6BindingResult binding, AppIr program, int tokens, long outputBytes, bool optimized)
+    internal object Report(V6BindingResult binding, AppIr program, int tokens, long outputBytes, bool optimized, IReadOnlyList<ProviderStep> dependencyPlan)
     {
         long bytes = program.Sources.Sum(s => (long)s.ByteLength);
         double elapsed = Stopwatch.GetElapsedTime(started, previousTime).TotalMilliseconds;
@@ -56,12 +56,15 @@ internal sealed class CompileMeasurements
             framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
             os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
             architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            dependencyPlan, sources = program.Sources,
             sourceCount = program.Sources.Count, sourceBytes = bytes, tokens,
             totalMilliseconds = elapsed, allocatedBytes = Math.Max(0, previousAllocation - initialAllocation),
             peakWorkingSetBytes = PeakWorkingSet(),
             bytesPerSecond = elapsed > 0 ? bytes * 1000d / elapsed : (double?)null,
             tokensPerSecond = elapsed > 0 ? tokens * 1000d / elapsed : (double?)null,
             binding.WorkUnits, binding.WorkLimit,
+            imports = program.Imports.Count, exports = program.Exports.Count,
+            captures = program.Functions.Count(f => f.Parent.HasValue),
             functions = program.Functions.Count,
             instructions = program.Functions.Sum(f => (long)f.Code.Count),
             maxStack = program.Functions.Max(f => f.MaxStack), outputBytes, stages

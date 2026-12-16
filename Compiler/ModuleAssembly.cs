@@ -22,7 +22,7 @@ internal sealed class ModuleAssembly
         Originals = pieces.Select(p => p.Original).ToArray();
     }
 
-    internal static ModuleAssembly Create(IReadOnlyList<string> parts, string entry,
+    internal static ModuleAssembly Create(IReadOnlyList<string> parts, string entry, SourceText entrySource, byte[] entryBytes,
         V6DeclarationInput project)
     {
         var paths = parts.Append(entry).ToArray();
@@ -36,13 +36,13 @@ internal sealed class ModuleAssembly
             string name = Path.GetFileName(paths[i]);
             if (!names.Add(name))
                 throw new ModulePartUsageException("Source display names must be unique within a module: " + name);
-            byte[] bytes = File.ReadAllBytes(paths[i]);
+            byte[] bytes = i == parts.Count ? entryBytes : File.ReadAllBytes(paths[i]);
             SourceText original;
             V6ProgramSyntax syntax;
             string stage = "source";
             try
             {
-                original = SourceText.FromUtf8(bytes, name);
+                original = i == parts.Count ? entrySource : SourceText.FromUtf8(bytes, name);
                 stage = "token";
                 var tokens = Lexer.Lex(original, SourceDialect.V60);
                 stage = "parser";
@@ -62,7 +62,7 @@ internal sealed class ModuleAssembly
             // Strip only the BOM at the beginning of each original file.
             if (i != 0) buffer.WriteByte((byte)'\n');
             int start = checked((int)buffer.Position);
-            if (buffer.Position + bytes.Length - bom > int.MaxValue)
+            if (buffer.Position + original.ByteLength - bom > int.MaxValue)
                 throw new ModulePartUsageException("Combined module is too large.");
             buffer.Write(bytes.AsSpan(bom));
             originals.Add(original);

@@ -33,7 +33,7 @@ internal static class Program
           --nt-mode                          explicit project alias mode, no disk schema
           --alias <one-word-name> <core-terminal>
           --optimize                         proven fresh-local declaration guard elision
-          --measure                          compile-only JSON timing/allocation/peak RSS report
+          --measure                          compile-only JSON timing/allocation/peak RSS and dependency order
         XML and .nt disk schemas require an approved versioned definition.
         Explicit CLI inputs do not define either file schema.
         """;
@@ -210,7 +210,7 @@ internal static class Program
             measure?.Mark("input-and-link");
             if (options.Parts.Count != 0)
             {
-                assembly = ModuleAssembly.Create(options.Parts, options.Source, project);
+                assembly = ModuleAssembly.Create(options.Parts, options.Source, source, sourceBytes, project);
                 source = assembly.Source;
                 sourceName = source.Name;
             }
@@ -282,7 +282,7 @@ internal static class Program
             temporary = null;
             measure?.Mark("publish");
             if (measure is not null)
-                Print(measure.Report(result, program, lexed.Tokens.Length - 1, outputLength, options.Optimize));
+                Print(measure.Report(result, program, lexed.Tokens.Length - 1, outputLength, options.Optimize, provider.Plan));
             return 0;
         }
         catch (ModulePartDiagnosticException e)

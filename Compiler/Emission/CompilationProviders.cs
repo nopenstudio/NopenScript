@@ -5,8 +5,9 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.Emission;
 
 internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol);
+internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
 internal sealed record CompilationProviders(V6DeclarationInput Project,
-    IReadOnlyList<V6HostBinding> Hosts, IReadOnlyDictionary<string, IrImport> Imports)
+    IReadOnlyList<V6HostBinding> Hosts, IReadOnlyDictionary<string, IrImport> Imports, IReadOnlyList<ProviderStep> Plan)
 {
     // Explicit inputs are the complete build-time provider inventory. Reading
     // a package's IMPORT section never causes filesystem discovery.
@@ -39,17 +40,25 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 }
             }
         }
-        var ready = new Queue<(uint Kind, string Name)>(edges.Where(p => p.Value.Count == 0).Select(p => p.Key));
-        int visited = 0;
-        while (ready.TryDequeue(out var key))
+        // Every tie, including newly ready providers, uses the same ordinal ordering.
+        var order = Comparer<(uint Kind, string Name)>.Create((a,b) =>
+            a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind) : StringComparer.Ordinal.Compare(a.Name,b.Name));
+        var ready = new SortedSet<(uint Kind, string Name)>(order);
+        var counts = edges.ToDictionary(pair => pair.Key, pair => pair.Value.Count);
+        foreach (var pair in counts)
+            if (pair.Value == 0) ready.Add(pair.Key);
+        var plan = new List<ProviderStep>(catalog.Count);
+        while (ready.Count != 0)
         {
-            visited++;
+            var key = ready.Min;
+            ready.Remove(key);
+            plan.Add(new(key.Kind, key.Name, counts[key]));
             if (reverse.TryGetValue(key, out var consumers))
                 foreach (var consumer in consumers)
                     if (edges[consumer].Remove(key) && edges[consumer].Count == 0)
-                        ready.Enqueue(consumer);
+                        ready.Add(consumer);
         }
-        if (visited != catalog.Count)
+        if (plan.Count != catalog.Count)
             throw Link(module, "Configured provider dependency graph contains a cycle.");
 
         var surface = new List<V6ImportSurface>();
@@ -75,7 +84,7 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 [ToBindingSignature(signature, identity)]));
             imports.Add(identity, new(selection.Kind, provider, symbol, signature));
         }
-        return new(new(module, false, surface, []), hosts, imports);
+        return new(new(module, false, surface, []), hosts, imports, plan);
 
         void Register(ProviderCatalog provider)
         {
