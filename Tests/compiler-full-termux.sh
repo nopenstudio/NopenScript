@@ -118,6 +118,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run compiler-module-tooling node Tests/compiler-module-tooling.mjs "$cdll"
   run emitter-lowering node Tests/emitter-lowering.mjs "$cdll"
   run compiler-scale node Tests/compiler-scale.mjs "$cdll"
+  run compiler-exams-measurements node Tests/compiler-exams-measurements.mjs "$cdll"
   notrun emitter-s1-original "historical unsupported Bind/Conditional; unchanged original, run successor"
   notrun emitter-values-original "historical unsupported Bind/Conditional; unchanged original, run successor"
   notrun independent-sec006 "independent reviewer gate; not delegated to ordinary compiler worker"

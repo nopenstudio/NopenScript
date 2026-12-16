@@ -1,0 +1,6 @@
+oluştur |Adim|: Tam Sayı, Tam Sayı {
+    [1. Parametrenin + 1, 2. Parametrenin] tut.
+}
+oluştur |Sinir|: Tam Sayı {
+    1. Parametrenin = 9 tut.
+}

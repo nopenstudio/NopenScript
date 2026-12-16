@@ -33,6 +33,7 @@ internal static class Program
           --nt-mode                          explicit project alias mode, no disk schema
           --alias <one-word-name> <core-terminal>
           --optimize                         proven fresh-local declaration guard elision
+          --measure                          compile-only JSON timing/allocation/peak RSS report
         XML and .nt disk schemas require an approved versioned definition.
         Explicit CLI inputs do not define either file schema.
         """;
@@ -44,6 +45,7 @@ internal static class Program
         internal string? Output { get; set; }
         internal string Module { get; set; } = "main";
         internal bool Optimize { get; set; }
+        internal bool Measure { get; set; }
         internal bool NtMode { get; set; }
         internal List<string> Parts { get; } = [];
         internal List<string> Libraries { get; } = [];
@@ -140,6 +142,9 @@ internal static class Program
                     if (result.NtMode) throw new UsageException("Duplicate project mode.");
                     result.NtMode = true; break;
                 case "--alias": result.Aliases.Add((Next(), Next())); break;
+                case "--measure":
+                    if (result.Measure) throw new UsageException("Duplicate measurement option.");
+                    result.Measure = true; break;
                 case "--optimize":
                     if (result.Optimize) throw new UsageException("Duplicate optimization option.");
                     result.Optimize = true; break;
@@ -168,8 +173,8 @@ internal static class Program
             if (result.Libraries.Concat(result.Natives).Concat(result.Parts).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
                 throw new UsageException("Output must be distinct from every input.");
         }
-        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize)
-            throw new UsageException("Output, exports and optimization are compile options.");
+        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize || result.Measure)
+            throw new UsageException("Output, exports, optimization and measurements are compile options.");
         return result;
     }
 
@@ -178,6 +183,7 @@ internal static class Program
         string? temporary = null;
         string sourceName = Path.GetFileName(options.Source);
         ModuleAssembly? assembly = null;
+        var measure = options.Measure ? new CompileMeasurements() : null;
         try
         {
             var sourceBytes = File.ReadAllBytes(options.Source);
@@ -201,13 +207,16 @@ internal static class Program
                 aliases.Add(new(key, alias.Terminal, [], V6DeclarationLocation.Package("command-line:alias")));
             }
             var project = provider.Project with { NtMode = options.NtMode || aliases.Count != 0, Aliases = aliases };
+            measure?.Mark("input-and-link");
             if (options.Parts.Count != 0)
             {
                 assembly = ModuleAssembly.Create(options.Parts, options.Source, project);
                 source = assembly.Source;
                 sourceName = source.Name;
             }
+            measure?.Mark("source-assembly");
             var result = V6Binder.BindCompilation(source, project, provider.Hosts);
+            measure?.Mark("integrated-binder");
             var diagnostics = assembly is null ? result.Diagnostics : result.Diagnostics.Select(assembly.Diagnostic)
                 .OrderBy(d => d.Location.SourceId is null)
                 .ThenBy(d => d.Location.SourceId ?? d.Location.PackageRef, StringComparer.Ordinal)
@@ -254,18 +263,26 @@ internal static class Program
                 .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");
-            var program = AppLowering.Lower(result, Lexer.Lex(source, SourceDialect.V60), provider.Imports, exports, options.Optimize);
+            var lexed = Lexer.Lex(source, SourceDialect.V60);
+            var program = AppLowering.Lower(result, lexed, provider.Imports, exports, options.Optimize);
             if (assembly is not null) program = assembly.Relocate(program);
+            measure?.Mark("lower-and-relocate");
             var output = options.Output!;
             var path = Path.Combine(Path.GetDirectoryName(output)!, $".nopen-{Guid.NewGuid():N}.tmp");
+            long outputLength;
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 temporary = path;
                 if (assembly is null) AppEmitter.Write(stream, program, source, options.Module);
                 else AppEmitter.Write(stream, program, assembly.Originals, options.Module);
+                outputLength = stream.Length;
             }
+            measure?.Mark("emit");
             File.Move(temporary, output, overwrite: true);
             temporary = null;
+            measure?.Mark("publish");
+            if (measure is not null)
+                Print(measure.Report(result, program, lexed.Tokens.Length - 1, outputLength, options.Optimize));
             return 0;
         }
         catch (ModulePartDiagnosticException e)
