@@ -1,0 +1,10 @@
+oluştur |Gizli Sayı|.
+Gizli Sayı: 7.
+Denemeler: [3, 6, 7].
+Ilk: ((Denemeler_1_ ile Gizli Sayı in)ın Kontrol)_1_.
+Ikinci: ((Denemeler_2_ ile Gizli Sayı in)ın Kontrol)_1_.
+Son: ((Denemeler_3_ ile Gizli Sayı in)ın Kontrol)_1_.
+Ilk in ise 1 tut.
+Ilk in değil ise Ikinci in ise 2 tut.
+Ilk in değil ise Ikinci in değil ise Son in ise 3 tut.
+Ilk in değil ise Ikinci in değil ise Son in değil ise "Hak bitti" tut.

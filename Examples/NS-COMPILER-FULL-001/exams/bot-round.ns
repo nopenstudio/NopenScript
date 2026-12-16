@@ -1,0 +1,8 @@
+oluştur |Kuyruk|: {
+    oluştur |Istekler|.
+    Istekler: ["durum", "yardım", "bilinmeyen"].
+}
+Veri: Kuyruk daki Istekler in.
+((Veri_1_)ın Islem) tut.
+((Veri_2_)ın Islem) tut.
+((Veri_3_)ın Islem) tut.

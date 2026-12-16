@@ -561,3 +561,25 @@ Release build 0 warnings/errors. compiler-composite passed nested list capture, 
 
 Parent ef2c87a. SourceFormatter rebinds the module and compares operation order, selections, callable routes, existing obligation checks and verified typed instruction streams including captures, signatures and imports. Edits remain conservative for borrowed forms, overlapping edits and unsupported emission. The read-only UTF-8 view avoids re-encoding declaration parts. The format command prints only the entry and preserves original BOM, literal content and CRLF. Example: nopen format main.ns --part definitions.ns. No source file is written.
 Release SDK 10.0.100, no warnings/errors. compiler-format-complex passed three byte-identical CODE and idempotence comparisons plus a contextual entry check. compiler-multisource passed with original three-source package SHA256 bb540f7ecea297ee4b5343b88fbd540e67d3ee4d955fa3e869bf883d5b1471a7.
+
+## CP14 — compile-only applications and current scope
+
+Parent e662d2a. Tests/compiler-rounds.mjs passed three two-file builds twice each, including three CALL_REF sites per program, indexed data, conditional branches and Tut. Raw measurements, output identities and sizes are emitted as JSON. The full runner adds compiler-plan, compiler-composite, compiler-format-complex and compiler-rounds with all prior oracles intact.
+
+### Superseding S1 inventory
+
+| Historical boundary | Current producer | Current evidence or limit |
+|---|---|---|
+| S1 pure expressions | AppLowering.Value and Selection | emitter-values-successor and emitter-lowering cover GROUP, SELECT, MARK_SPAN, object reads and lists |
+| S1 rejected binds, functions and branches | Statement, Function, Declaration, Call | compiler-composite, emitter-scalar-capture and compiler-rounds cover local values, children, closure sites, branches and VALUE snapshots |
+| S1 single file | ModuleAssembly, ModuleTooling | compiler-multisource, compiler-module-tooling and compiler-format-complex cover original maps and entry formatting |
+| S1 single root output | CompilationProviders, PackageCatalog, AppEmitter | compiler-project, compiler-plan and compiler-scale cover explicit rootless exports, native descriptors and .app links |
+| CP10 unmeasured on delivery | CompileMeasurements | compiler-exams-measurements and compiler-rounds exercise measured vs plain byte equality |
+
+This table supersedes the CP00 environment and historical S1 TODOs only within those suites. Unsupported cases remain explicit, including owner-sensitive initialization, captured owner identity, chained ROW, exact-owner inner signatures without nominal ABI identity, borrowed carriers and non-callable NNBL initialization. No authority policy work. Independent SEC006 and target acceptance remain open.
+
+### Decisions required before disk support
+
+1. XML. Choose a versioned namespace with explicit module ID, one entry, ordered declaration parts, exports and named provider paths, or supply the legacy Foundation schema and fixtures. Specify relative path base, duplicate canonical names, provider versions, ordering and unknown field behavior. Preserve existing explicit CLI builds byte-for-byte.
+2. .nt. Choose a versioned per-project alias document or a manifest section, with file encoding, scope inheritance, collision and CLI precedence specified. Existing terminal whitelist, NFC/Turkish rules and role exclusions must remain unchanged.
+3. Multiple executable roots. Choose separate .app products per entry or specify a dispatcher with explicit order, frame ownership, repeat boundaries, shared state and Tut aggregation. ABI 1.1 has one entry. No implicit concatenation of executable loops.
