@@ -26,6 +26,7 @@ public sealed class SourceText
     private readonly byte[] bytes;
     private readonly Lazy<ImmutableArray<int>> lineStarts;
 
+    internal ReadOnlySpan<byte> Utf8Bytes => bytes;
     internal string Text { get; }
     public string Name { get; }
     public int ByteLength => bytes.Length;

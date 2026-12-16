@@ -556,3 +556,8 @@ Release SDK 10.0.100 clean diagnostics. Tests/compiler-plan.mjs produced 1744 id
 
 Parent CP11. A nested executing block reading a Liste VALUE previously failed at Parameter with E_EMIT_UNSUPPORTED. AppLowering uses the existing immutable VALUE snapshot path for explicit list and result tags, retaining the original tag without GROUP conversion. Only a non-borrowed Read under the declared VALUE role qualifies. Consecutive conditional statements now lower iteratively with one continuation and distinct branch spans. No changes to authority checks or borrowed carriers.
 Release build 0 warnings/errors. compiler-composite passed nested list capture, a three-branch join and qualified object selection inside a block, each compiled twice. emitter-scalar-capture and emitter-lowering passed. CP11 compiler-project and compiler-exams-measurements also passed. Runtime HOLD.
+
+## CP13 — entry formatting in context
+
+Parent ef2c87a. SourceFormatter rebinds the module and compares operation order, selections, callable routes, existing obligation checks and verified typed instruction streams including captures, signatures and imports. Edits remain conservative for borrowed forms, overlapping edits and unsupported emission. The read-only UTF-8 view avoids re-encoding declaration parts. The format command prints only the entry and preserves original BOM, literal content and CRLF. Example: nopen format main.ns --part definitions.ns. No source file is written.
+Release SDK 10.0.100, no warnings/errors. compiler-format-complex passed three byte-identical CODE and idempotence comparisons plus a contextual entry check. compiler-multisource passed with original three-source package SHA256 bb540f7ecea297ee4b5343b88fbd540e67d3ee4d955fa3e869bf883d5b1471a7.

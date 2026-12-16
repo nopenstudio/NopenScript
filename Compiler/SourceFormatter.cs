@@ -1,4 +1,5 @@
 using System.Text;
+using Nopen.Compiler.Emission;
 using Nopen.Compiler.Binding;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
@@ -14,9 +15,11 @@ internal static class SourceFormatter
     private static readonly UTF8Encoding Utf8 = new(false,true);
 
     internal static byte[] Format(byte[] original, SourceText source, V6BindingResult bound,
-        V6DeclarationInput project, IReadOnlyList<V6HostBinding> hosts)
+        V6DeclarationInput project, CompilationProviders providers, ModuleAssembly? assembly)
     {
-        if (!Simple(bound)) return original;
+        if (!Comparable(bound)) return original;
+        int entry = assembly?.EntryStart ?? 0;
+        int delta = (assembly?.EntryBom ?? 0) - entry;
         var edits = new HashSet<Edit>();
         foreach(var operation in bound.Operations)
         {
@@ -28,6 +31,7 @@ internal static class SourceFormatter
                 continue;
             var start=Math.Min(name.Start.ByteOffset,role.Start.ByteOffset);
             var end=Math.Max(name.End.ByteOffset,role.End.ByteOffset);
+            if(start<entry)continue;
             var left=name.Start.ByteOffset<role.Start.ByteOffset?name:role;
             var right=name.Start.ByteOffset<role.Start.ByteOffset?role:name;
             if(left.End.ByteOffset>right.Start.ByteOffset)continue;
@@ -40,8 +44,8 @@ internal static class SourceFormatter
             catch(ArgumentException){continue;}
             if(!SourceCategories.Operators.Any(group=>group.Words.Contains(key,StringComparer.Ordinal)))continue;
             string replacement=rawName+" "+rawRole;
-            if(!original.AsSpan(start,end-start).SequenceEqual(Utf8.GetBytes(replacement)))
-                edits.Add(new(start,end,replacement));
+            if(!original.AsSpan(start+delta,end-start).SequenceEqual(Utf8.GetBytes(replacement)))
+                edits.Add(new(start+delta,end+delta,replacement));
         }
         if(edits.Count==0||edits.Count>1024)return original;
         var ordered=edits.OrderBy(e=>e.Start).ThenBy(e=>e.End).ToArray();
@@ -56,20 +60,54 @@ internal static class SourceFormatter
         }
         output.Write(original.AsSpan(position));
         var candidate=output.ToArray();
-        var reparsed=V6Binder.BindCompilation(SourceText.FromUtf8(candidate,source.Name),project,hosts);
-        return Simple(reparsed)&&Equivalent(bound,reparsed)?candidate:original;
+        // Only the explicitly named entry goes to stdout. Rebind in its
+        // original module so part-local spellings and captures stay in scope.
+        byte[] combined=candidate;
+        if (assembly is not null)
+        {
+            int bom=assembly.EntryBom;
+            combined=new byte[checked(entry+candidate.Length-bom)];
+            source.Utf8Bytes[..entry].CopyTo(combined);
+            candidate.AsSpan(bom).CopyTo(combined.AsSpan(entry));
+        }
+        var rewritten=SourceText.FromUtf8(combined,source.Name);
+        var reparsed=V6Binder.BindCompilation(rewritten,project,providers.Hosts);
+        if (!Comparable(reparsed) || !Equivalent(bound,reparsed)) return original;
+        try
+        {
+            var left=AppLowering.Lower(bound,Lexer.Lex(source,SourceDialect.V60),providers.Imports);
+            var right=AppLowering.Lower(reparsed,Lexer.Lex(rewritten,SourceDialect.V60),providers.Imports);
+            return SameCode(left,right) ? candidate : original;
+        }
+        catch (EmissionException) { return original; }
     }
 
-    private static bool Simple(V6BindingResult result) =>
-        result.Root is not null && result.Diagnostics.Count==0 && result.Callables.Count==0 &&
-        result.Invocations.Count==0 && result.EscapeObligations.Count==0 &&
-        result.Operations.All(o=>o.Selection is null && !o.Value.Borrowed &&
-            o.Value.Kind is not(V6BoundKind.Call or V6BoundKind.Body or
-                V6BoundKind.Parameter or V6BoundKind.SelfBind) &&
-            (o.Value.Kind != V6BoundKind.Declaration ||
-                o.Value.DeclaredSignatures is null && o.Value.Children.Count == 0) &&
-            o.Value.Value.Items is null &&
-            (o.Value.Value.Constant is null or long or double or byte or string) &&
+    // Formatting never publishes an unproven rewrite. Compare every executable
+    // operand, including closure layout and linked signature keys. Only source
+    // offsets and the source length may change as whitespace moves.
+    private static bool SameCode(AppIr a, AppIr b)
+    {
+        if (a.Entry!=b.Entry || a.Functions.Count!=b.Functions.Count ||
+            !a.Imports.SequenceEqual(b.Imports) || !a.Exports.SequenceEqual(b.Exports)) return false;
+        for (int i=0;i<a.Functions.Count;i++)
+        {
+            var f=a.Functions[i]; var g=b.Functions[i];
+            if (f.Name!=g.Name || f.Signature.Key!=g.Signature.Key || f.LocalCount!=g.LocalCount ||
+                f.Flags!=g.Flags || f.Parent!=g.Parent || f.CaptureSite!=g.CaptureSite ||
+                f.MaxStack!=g.MaxStack || f.Code.Count!=g.Code.Count) return false;
+            for (int j=0;j<f.Code.Count;j++)
+            {
+                var x=f.Code[j]; var y=g.Code[j];
+                if (x.Signature?.Key!=y.Signature?.Key ||
+                    (x with {Span=y.Span,Signature=y.Signature})!=y) return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool Comparable(V6BindingResult result) =>
+        result.Root is not null && result.Diagnostics.Count==0 &&
+        result.Operations.All(o=>!o.Value.Borrowed && o.Value.Kind!=V6BoundKind.SelfBind &&
             o.EvaluatedBindings.All(b=>b.Source is null && b.SourceCeilings is null && b.BorrowFrame is null) &&
             o.Permission?.SourceCeilings is null);
 
@@ -79,7 +117,15 @@ internal static class SourceFormatter
         for(int i=0;i<a.Operations.Count;i++)
         {
             var x=a.Operations[i];var y=b.Operations[i];var n=x.Value;var m=y.Value;
-            if(x.Id!=y.Id||x.Execution!=y.Execution||x.PersistentOperandId!=y.PersistentOperandId||
+            if (x.Selection is { } sx)
+            {
+                if (y.Selection is not { } sy || sx.BaseId!=sy.BaseId ||
+                    sx.RevalidateLiveGeneration!=sy.RevalidateLiveGeneration ||
+                    !sx.AxisIds.SequenceEqual(sy.AxisIds)) return false;
+            }
+            else if (y.Selection is not null) return false;
+            if(n.Ordinal!=m.Ordinal || n.Call?.SignatureId!=m.Call?.SignatureId ||
+                !Route(n.Call?.Callable,m.Call?.Callable) || x.Id!=y.Id||x.Execution!=y.Execution||x.PersistentOperandId!=y.PersistentOperandId||
                 !x.Inputs.SequenceEqual(y.Inputs)||n.Kind!=m.Kind||n.Operator!=m.Operator||
                 n.Value.Kind!=m.Value.Kind||!Equals(n.Value.Constant,m.Value.Constant)||
                 n.Requested!=m.Requested||n.Required!=m.Required||n.AuthorityMask!=m.AuthorityMask||

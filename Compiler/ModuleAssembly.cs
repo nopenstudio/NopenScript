@@ -15,6 +15,9 @@ internal sealed class ModuleAssembly
     internal SourceText Source { get; }
     internal IReadOnlyList<SourceText> Originals { get; }
 
+    internal int EntryStart => pieces[^1].Start;
+    internal int EntryBom => pieces[^1].Bom;
+
     private ModuleAssembly(SourceText source, Piece[] pieces)
     {
         Source = source;
@@ -22,7 +25,7 @@ internal sealed class ModuleAssembly
         Originals = pieces.Select(p => p.Original).ToArray();
     }
 
-    internal static ModuleAssembly Create(IReadOnlyList<string> parts, string entry, SourceText entrySource, byte[] entryBytes,
+    internal static ModuleAssembly Create(IReadOnlyList<string> parts, string entry, SourceText entrySource,
         V6DeclarationInput project)
     {
         var paths = parts.Append(entry).ToArray();
@@ -36,13 +39,12 @@ internal sealed class ModuleAssembly
             string name = Path.GetFileName(paths[i]);
             if (!names.Add(name))
                 throw new ModulePartUsageException("Source display names must be unique within a module: " + name);
-            byte[] bytes = i == parts.Count ? entryBytes : File.ReadAllBytes(paths[i]);
             SourceText original;
             V6ProgramSyntax syntax;
             string stage = "source";
             try
             {
-                original = i == parts.Count ? entrySource : SourceText.FromUtf8(bytes, name);
+                original = i == parts.Count ? entrySource : SourceText.FromUtf8(File.ReadAllBytes(paths[i]), name);
                 stage = "token";
                 var tokens = Lexer.Lex(original, SourceDialect.V60);
                 stage = "parser";
@@ -64,7 +66,7 @@ internal sealed class ModuleAssembly
             int start = checked((int)buffer.Position);
             if (buffer.Position + original.ByteLength - bom > int.MaxValue)
                 throw new ModulePartUsageException("Combined module is too large.");
-            buffer.Write(bytes.AsSpan(bom));
+            buffer.Write(original.Utf8Bytes[bom..]);
             originals.Add(original);
             ranges.Add((start, checked((int)buffer.Position), bom));
         }

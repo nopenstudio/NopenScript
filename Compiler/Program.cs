@@ -24,7 +24,7 @@ internal static class Program
           nopen inspect-library <file.nbl>
         Options (explicit, no automatic provider discovery):
           --module <name>                    default main
-          --part <declarations.ns>            repeat; declarations before the entry source
+          --part <declarations.ns>            repeat; declarations before entry (format prints entry only)
           --reference <file.nbl>              repeat for all linked library dependencies
           --native-manifest <file.npm2>       read NPM2 descriptors only
           --import <local> <provider> <symbol>
@@ -154,8 +154,6 @@ internal static class Program
         if (string.Equals(Path.GetExtension(result.Source), ".xml", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(result.Source), ".nt", StringComparison.OrdinalIgnoreCase))
             throw new UsageException("Project XML/.nt disk schema has no approved version; supply explicit source and provider options.");
-        if (result.Parts.Count != 0 && result.Command == "format")
-            throw new UsageException("Multi-source format requires a per-file rewrite contract; format individual sources instead.");
         if (result.Parts.Any(p => !string.Equals(Path.GetExtension(p), ".ns", StringComparison.OrdinalIgnoreCase)))
             throw new UsageException("--part requires .ns sources.");
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -210,7 +208,7 @@ internal static class Program
             measure?.Mark("input-and-link");
             if (options.Parts.Count != 0)
             {
-                assembly = ModuleAssembly.Create(options.Parts, options.Source, source, sourceBytes, project);
+                assembly = ModuleAssembly.Create(options.Parts, options.Source, source, project);
                 source = assembly.Source;
                 sourceName = source.Name;
             }
@@ -254,7 +252,7 @@ internal static class Program
                     else Print(result.Obligations.Select(o => ModuleTooling.GrantRequest(o, assembly)));
                     return 0;
                 case "format":
-                    var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider.Hosts);
+                    var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider, assembly);
                     Console.OpenStandardOutput().Write(formatted);
                     return 0;
             }
