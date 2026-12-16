@@ -30,6 +30,7 @@ internal static class Program
           --import <local> <provider> <symbol>
           --native-import <local> <provider> <symbol>
           --export <name>                     repeat, .nbl output only
+          --nt-mode                          explicit project alias mode, no disk schema
           --alias <one-word-name> <core-terminal>
           --optimize                         proven fresh-local declaration guard elision
         XML and .nt disk schemas require an approved versioned definition.
@@ -43,6 +44,7 @@ internal static class Program
         internal string? Output { get; set; }
         internal string Module { get; set; } = "main";
         internal bool Optimize { get; set; }
+        internal bool NtMode { get; set; }
         internal List<string> Parts { get; } = [];
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
@@ -134,6 +136,9 @@ internal static class Program
                 case "--import": result.Imports.Add(new(1, Next(), Next(), Next())); break;
                 case "--native-import": result.Imports.Add(new(2, Next(), Next(), Next())); break;
                 case "--export": result.Exports.Add(Next()); break;
+                case "--nt-mode":
+                    if (result.NtMode) throw new UsageException("Duplicate project mode.");
+                    result.NtMode = true; break;
                 case "--alias": result.Aliases.Add((Next(), Next())); break;
                 case "--optimize":
                     if (result.Optimize) throw new UsageException("Duplicate optimization option.");
@@ -144,8 +149,8 @@ internal static class Program
         if (string.Equals(Path.GetExtension(result.Source), ".xml", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(result.Source), ".nt", StringComparison.OrdinalIgnoreCase))
             throw new UsageException("Project XML/.nt disk schema has no approved version; supply explicit source and provider options.");
-        if (result.Parts.Count != 0 && result.Command is not ("compile" or "validate" or "diagnostics"))
-            throw new UsageException("--part currently supports compile, validate and diagnostics.");
+        if (result.Parts.Count != 0 && result.Command == "format")
+            throw new UsageException("Multi-source format requires a per-file rewrite contract; format individual sources instead.");
         if (result.Parts.Any(p => !string.Equals(Path.GetExtension(p), ".ns", StringComparison.OrdinalIgnoreCase)))
             throw new UsageException("--part requires .ns sources.");
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -195,7 +200,7 @@ internal static class Program
                 }
                 aliases.Add(new(key, alias.Terminal, [], V6DeclarationLocation.Package("command-line:alias")));
             }
-            var project = provider.Project with { NtMode = aliases.Count != 0, Aliases = aliases };
+            var project = provider.Project with { NtMode = options.NtMode || aliases.Count != 0, Aliases = aliases };
             if (options.Parts.Count != 0)
             {
                 assembly = ModuleAssembly.Create(options.Parts, options.Source, project);
@@ -209,7 +214,7 @@ internal static class Program
                 .ThenBy(d => d.Location.Span?.Start.ByteOffset ?? 0).ToArray();
             if (options.Command == "diagnostics")
             {
-                Print(diagnostics.Select(Diagnostic));
+                Print(diagnostics.Select(d => Diagnostic(d, assembly)));
                 return result.Diagnostics.Count == 0 ? 0 : 1;
             }
             if (result.Diagnostics.Count != 0)
@@ -223,15 +228,21 @@ internal static class Program
             {
                 case "validate": return 0;
                 case "symbols":
-                    Print(result.Declarations!.Scopes); return 0;
+                    if (assembly is null) Print(result.Declarations!.Scopes);
+                    else Print(ModuleTooling.Symbols(result.Declarations!, assembly));
+                    return 0;
                 case "signatures":
-                    Print(result.Callables.Select(c => new { c.SymbolId, c.Signatures, c.Effects })
-                        .Concat(provider.Hosts.Select(h => new { SymbolId=h.EntityId, h.Signatures, Effects=V6CallableEffects.External })));
+                    if (assembly is null)
+                        Print(result.Callables.Select(c => new { c.SymbolId, c.Signatures, c.Effects })
+                            .Concat(provider.Hosts.Select(h => new { SymbolId=h.EntityId, h.Signatures, Effects=V6CallableEffects.External })));
+                    else Print(ModuleTooling.Signatures(result, provider.Hosts, assembly));
                     return 0;
                 case "grant-requests":
-                    Print(result.Obligations.Select(o => new { o.OperationId,o.TemplateOperationId,o.CaptureInvocationOperationId,
-                        o.Request.Route,o.Request.Requested,o.Request.Required,o.Request.Tuple,o.Request.Span,
-                        o.RequiresRuntimeValidation,o.RuntimeChecks }));
+                    if (assembly is null)
+                        Print(result.Obligations.Select(o => new { o.OperationId,o.TemplateOperationId,o.CaptureInvocationOperationId,
+                            o.Request.Route,o.Request.Requested,o.Request.Required,o.Request.Tuple,o.Request.Span,
+                            o.RequiresRuntimeValidation,o.RuntimeChecks }));
+                    else Print(result.Obligations.Select(o => ModuleTooling.GrantRequest(o, assembly)));
                     return 0;
                 case "format":
                     var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider.Hosts);
@@ -288,7 +299,7 @@ internal static class Program
         }
     }
 
-    private static object Diagnostic(V6BindingDiagnostic d)
+    private static object Diagnostic(V6BindingDiagnostic d, ModuleAssembly? assembly = null)
     {
         object? Span(V6DeclarationLocation location) => location.Span is { } s
             ? new {sourceId=location.SourceId,start=new[]{s.Start.ByteOffset,s.Start.Line,s.Start.Column},
@@ -298,7 +309,7 @@ internal static class Program
         return new {languageVersion="6.0",stage=d.Stage,code=d.Code,severity="error",message=d.Message,
             primarySpan=Span(d.Location),locator=Locator(d.Location),
             related=d.Related.Select(r=>new{label=r.Label,span=Span(r.Location),locator=Locator(r.Location)}),
-            permission=d.Permission,alternatives=d.Alternatives};
+            permission=assembly is null ? d.Permission : ModuleTooling.Permission(d.Permission, assembly),alternatives=d.Alternatives};
     }
     private static void Print<T>(T value) => Console.WriteLine(JsonSerializer.Serialize(value,Json));
     private static string? ModuleName(string raw)

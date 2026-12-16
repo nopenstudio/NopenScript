@@ -115,6 +115,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run emitter-scalar-capture node Tests/emitter-scalar-capture.mjs "$cdll"
   run compiler-project node Tests/compiler-project.mjs "$cdll"
   run compiler-multisource node Tests/compiler-multisource.mjs "$cdll"
+  run compiler-module-tooling node Tests/compiler-module-tooling.mjs "$cdll"
   run emitter-lowering node Tests/emitter-lowering.mjs "$cdll"
   run compiler-scale node Tests/compiler-scale.mjs "$cdll"
   notrun emitter-s1-original "historical unsupported Bind/Conditional; unchanged original, run successor"

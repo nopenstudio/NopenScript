@@ -64,8 +64,10 @@ internal static class SourceFormatter
         result.Root is not null && result.Diagnostics.Count==0 && result.Callables.Count==0 &&
         result.Invocations.Count==0 && result.EscapeObligations.Count==0 &&
         result.Operations.All(o=>o.Selection is null && !o.Value.Borrowed &&
-            o.Value.Kind is not(V6BoundKind.Call or V6BoundKind.Body or V6BoundKind.Declaration or
+            o.Value.Kind is not(V6BoundKind.Call or V6BoundKind.Body or
                 V6BoundKind.Parameter or V6BoundKind.SelfBind) &&
+            (o.Value.Kind != V6BoundKind.Declaration ||
+                o.Value.DeclaredSignatures is null && o.Value.Children.Count == 0) &&
             o.Value.Value.Items is null &&
             (o.Value.Value.Constant is null or long or double or byte or string) &&
             o.EvaluatedBindings.All(b=>b.Source is null && b.SourceCeilings is null && b.BorrowFrame is null) &&
