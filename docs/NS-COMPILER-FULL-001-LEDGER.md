@@ -107,6 +107,10 @@ Parent CP06 `4e4b0868c8c6dcc6712e03f6d761f7bac57f8065`. [ROOT receipt and order]
 - `Tests/compiler-multisource.mjs`: positive cross-part calls, deterministic bytes, original maps, duplicates with related source, exact arithmetic diagnostic, rejection of executable parts/duplicates/incomplete parts, atomic output. Added to Termux runner; NOT RUN.
 - Worker-selected explicit part ordering and unique display-name restriction are engineering input conventions, not claimed normative manifest decisions. Existing fixtures/oracles, ABI and Runtime unchanged.
 
+## CP08 — ordinary scalar VALUE parameter capture in executing blocks (IMPLEMENTED_UNVERIFIED)
+
+Parent CP07 `72e091f6c0a87730fd48440e92314975f7c6de26`. ABI §8.3 defines VALUE as a snapshot; independent blocks use their own empty parameter sidecar. Lowering now plans compiler-private scalar storage in the enclosing callable's local environment for READ uses of immutable VALUE builtins 1–5 within executing blocks. The ordinary PARAM READ instruction runs before the outermost EXEC_BLOCK, using the already required call signature role; BIND stores the scalar and the nested block reads the captured lexical slot with LOCAL/SLOT_REF/READ. Descendant executing blocks reuse that lexical storage, while nested callable declarations use their own ordinal plans. No change to Binder, signature permissions, verifier policy, REF/ROW, borrowed carriers, or call gates. Existing direct ordinal code is unchanged. Configure/REF/ROW/aggregate captures are not enabled. Extra compiler-private scalar materialization is not a proven optimization; exact runtime resource/diagnostic behavior remains subject to independent acceptance. `Tests/emitter-scalar-capture.mjs` checks direct, single-level, nested and two-ordinal structural cases, deterministic bytes and lexical depths. New suite in runner. NOT RUN.
+
 ## Feature inventory (C1–C4)
 
 | Gate | Requirement | Status | Source / contract | Test / remaining evidence |

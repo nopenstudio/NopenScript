@@ -28,7 +28,11 @@ internal static class AppLowering
         internal Dictionary<string, int> Slots { get; } = new(StringComparer.Ordinal);
     }
 
-    private sealed record Context(int Function, IReadOnlyList<int> Scopes, int ActiveScopes = 1);
+    private sealed record Context(int Function, IReadOnlyList<int> Scopes, int ActiveScopes = 1,
+        int? ParameterOwner = null);
+    private sealed record ScalarCapture(int Ordinal, int Slot, SourceSpan Span);
+    private sealed record CapturePlan(int Scope, IReadOnlyDictionary<int, ScalarCapture> Slots,
+        IReadOnlyDictionary<int, IReadOnlyList<ScalarCapture>> Blocks);
     private sealed class Lowerer
     {
         private readonly V6BindingResult bound;
@@ -40,6 +44,7 @@ internal static class AppLowering
         private readonly Dictionary<SourceSpan, int> bodyScopes = [];
         private readonly Dictionary<int, SourceSpan> keepSpans = [];
         private readonly List<IrFunction> functions = [];
+        private readonly Dictionary<int, CapturePlan> parameterCaptures = [];
         private readonly List<IrImport> imports = [];
         private readonly Dictionary<string, int> importIndices = new(StringComparer.Ordinal);
         private readonly IReadOnlySet<string>? exports;
@@ -253,7 +258,7 @@ internal static class AppLowering
                 // An object initializer is a lexical scope in the SAME dynamic
                 // frame, not an EXEC_BLOCK. Child slots are actual CHILD places.
                 Add(c, new(IrOp.EnvEnter, body.Value.Span, (uint)layouts[scope].Slots.Count));
-                var inner = new Context(c.Function, [scope, .. c.Scopes], c.ActiveScopes + 1);
+                var inner = new Context(c.Function, [scope, .. c.Scopes], c.ActiveScopes + 1, c.ParameterOwner);
                 CheckStableInitializer(body.Inputs[0], route, inner);
                 // Only declared child slots can be addressed by CHILD. An
                 // implicit child BindSlot must be created explicitly first.
@@ -282,12 +287,109 @@ internal static class AppLowering
             if (functions.Count >= MaxRecords)
                 throw new EmissionException("E_RESOURCE", "Function count exceeds ABI limits.", body.Value.Span);
             var index = functions.Count;
-            functions.Add(new(name, signature, layouts[scope].Slots.Count, flags, parent?.Function, capture));
-            var context = new Context(index, parent is null ? [scope] : [scope, .. parent.Scopes]);
+            int locals = layouts[scope].Slots.Count;
+            if (flags == 0)
+            {
+                var plan = PlanScalarCaptures(body.Inputs[0], scope, signature, locals);
+                if (plan.Slots.Count > MaxLocals - locals)
+                    throw new EmissionException("E_RESOURCE", "Parameter capture slots exceed ABI limits.", body.Value.Span);
+                locals += plan.Slots.Count;
+                parameterCaptures.Add(index, plan);
+            }
+            functions.Add(new(name, signature, locals, flags, parent?.Function, capture));
+            var context = new Context(index, parent is null ? [scope] : [scope, .. parent.Scopes],
+                ParameterOwner: flags == 0 ? index : parent?.ParameterOwner);
             Program(body.Inputs[0], context);
             var end = body.Value.Span.End;
             Add(context, new(IrOp.End, new(end, end)));
             return index;
+        }
+
+        // VALUE scalar parameters are immutable snapshots in ABI §8.3.
+        // Only READ of a scalar VALUE is captured. REF, ROW, Configure and
+        // aggregates keep their existing explicit rejection across block frames.
+        // The enclosing call already requires the READ role; its PARAM
+        // instruction still performs the ordinary sidecar check before EXEC_BLOCK.
+        private CapturePlan PlanScalarCaptures(int program, int scope, IrSignature signature, int firstSlot)
+        {
+            var byOrdinal = new Dictionary<int, ScalarCapture>();
+            var blocks = new Dictionary<int, IReadOnlyList<ScalarCapture>>();
+            var pending = new Stack<int>();
+            var seen = new HashSet<int>();
+            pending.Push(program);
+            while (pending.TryPop(out int id))
+            {
+                if (!seen.Add(id)) continue;
+                var node = Node(id);
+                // A declaration body is not the current callable's executing
+                // block: callable ordinals belong to that declaration's frame,
+                // while object initializer binding has no callable frame.
+                if (node.Kind == V6BoundKind.Declaration) continue;
+                if (node.Kind == V6BoundKind.Body)
+                {
+                    var uses = new Dictionary<int, SourceSpan>();
+                    var children = new Stack<int>();
+                    var visited = new HashSet<int>();
+                    children.Push(id);
+                    while (children.TryPop(out int child))
+                    {
+                        if (!visited.Add(child)) continue;
+                        var n = Node(child);
+                        if (n.Kind == V6BoundKind.Declaration) continue;
+                        if (n.Kind == V6BoundKind.Parameter && n.Ordinal is int ordinal &&
+                            n.Requested == V6Rights.Read && !n.Borrowed &&
+                            signature.Ordinal((uint)ordinal) is { Mode: V6ArgumentMode.Value } param &&
+                            param.Type.Kind is >= 1 and <= 5 && (param.Roles & V6Rights.Read) != 0)
+                        {
+                            var at = n.OperatorSpan ?? n.Span;
+                            if (!uses.TryGetValue(ordinal, out var prior) ||
+                                at.Start.ByteOffset < prior.Start.ByteOffset)
+                                uses[ordinal] = at;
+                        }
+                        foreach (int input in Op(child).Inputs) children.Push(input);
+                    }
+                    var captures = new List<ScalarCapture>();
+                    foreach (var use in uses.OrderBy(p => p.Key))
+                    {
+                        if (!byOrdinal.TryGetValue(use.Key, out var slot))
+                        {
+                            slot = new(use.Key, firstSlot + byOrdinal.Count, use.Value);
+                            byOrdinal.Add(use.Key, slot);
+                        }
+                        captures.Add(slot with { Span = use.Value });
+                    }
+                    blocks.Add(id, captures);
+                    continue;
+                }
+                for (int i = Op(id).Inputs.Count - 1; i >= 0; i--) pending.Push(Op(id).Inputs[i]);
+            }
+            return new(scope, byOrdinal, blocks);
+        }
+
+        private void CaptureLocal(Context c, int scope, int slot, SourceSpan at)
+        {
+            for (int depth = 0; depth < c.Scopes.Count; depth++)
+                if (c.Scopes[depth] == scope)
+                {
+                    Add(c, new(IrOp.Local, at, (uint)slot, (uint)depth));
+                    return;
+                }
+            throw new InvalidOperationException("Scalar parameter capture scope is absent.");
+        }
+
+        private void CaptureForBlock(int body, Context c)
+        {
+            // The outermost executing block receives lexical storage through
+            // the ABI capture site. Descendant blocks capture the same storage.
+            if (c.ParameterOwner != c.Function ||
+                !parameterCaptures.TryGetValue(c.Function, out var plan) ||
+                !plan.Blocks.TryGetValue(body, out var captures)) return;
+            foreach (var slot in captures)
+            {
+                CaptureLocal(c, plan.Scope, slot.Slot, slot.Span);
+                Add(c, new(IrOp.Parameter, slot.Span, (uint)slot.Ordinal, (uint)V6Rights.Read));
+                Add(c, new(IrOp.Bind, slot.Span));
+            }
         }
 
         private V6Route Route(string symbolId)
@@ -516,6 +618,7 @@ internal static class AppLowering
                     Parameter(c, n, ordinal);
                     return;
                 case V6BoundKind.Body:
+                    CaptureForBlock(id, c);
                     var index = Function(id, c, "block", IrSignature.Empty, 2, Code(c).Count);
                     Add(c, new(IrOp.ExecBlock, n.Span, (uint)index));
                     return;
@@ -576,10 +679,18 @@ internal static class AppLowering
         private void Parameter(Context c, V6BoundNode n, int ordinal)
         {
             var slot = functions[c.Function].Signature.Ordinal((uint)ordinal);
-            // A nested EXEC_BLOCK has no parameter sidecar of its own.
-            // Do not silently bind an enclosing callable's ordinal to it.
-            if (slot is null) throw Unsupported(n);
             var at = n.OperatorSpan ?? n.Span;
+            if (slot is null)
+            {
+                if (functions[c.Function].Flags != 2 || n.Requested != V6Rights.Read || n.Borrowed ||
+                    c.ParameterOwner is not int owner || !parameterCaptures.TryGetValue(owner, out var plan) ||
+                    !plan.Slots.TryGetValue(ordinal, out var captured))
+                    throw Unsupported(n);
+                CaptureLocal(c, plan.Scope, captured.Slot, at);
+                Add(c, new(IrOp.SlotRef, at));
+                Add(c, new(IrOp.Read, at, (uint)V6Rights.Read));
+                return;
+            }
             if (n.Requested == V6Rights.Transfer && slot.Mode == V6ArgumentMode.Ref)
                 Add(c, new(IrOp.ParameterRef, at, (uint)ordinal));
             else if (n.Requested is V6Rights.Read or V6Rights.Configure)
