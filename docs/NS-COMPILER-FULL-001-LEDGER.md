@@ -551,3 +551,8 @@ Run the existing owner-approved ordinary Binder probes and measurement adapter (
 
 Parent a10117628b0e261639e73a97c2bb309b1b5c8a39. ModuleAssembly now consumes the entry snapshot already read by the driver. The existing explicit provider DAG uses a ready set ordered by kind and ordinal name. The measurement report includes the provider order, dependency counts, original source names and lengths, capture sites and link counts. No manifest discovery or executable root ordering is implied.
 Release SDK 10.0.100 clean diagnostics. Tests/compiler-plan.mjs produced 1744 identical bytes across three provider orders (SHA256 c98e28c1e849a27d79476ffb82be6b314f9124d4055b070dc914a5dfd6b8a84c). Tests/compiler-multisource.mjs passed original SOURCE/MAP checks. Full rounds tracked separately.
+
+## CP12 — ordinary lexical VALUE and control flow
+
+Parent CP11. A nested executing block reading a Liste VALUE previously failed at Parameter with E_EMIT_UNSUPPORTED. AppLowering uses the existing immutable VALUE snapshot path for explicit list and result tags, retaining the original tag without GROUP conversion. Only a non-borrowed Read under the declared VALUE role qualifies. Consecutive conditional statements now lower iteratively with one continuation and distinct branch spans. No changes to authority checks or borrowed carriers.
+Release build 0 warnings/errors. compiler-composite passed nested list capture, a three-branch join and qualified object selection inside a block, each compiled twice. emitter-scalar-capture and emitter-lowering passed. CP11 compiler-project and compiler-exams-measurements also passed. Runtime HOLD.

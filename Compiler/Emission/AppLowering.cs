@@ -30,9 +30,9 @@ internal static class AppLowering
 
     private sealed record Context(int Function, IReadOnlyList<int> Scopes, int ActiveScopes = 1,
         int? ParameterOwner = null);
-    private sealed record ScalarCapture(int Ordinal, int Slot, SourceSpan Span);
-    private sealed record CapturePlan(int Scope, IReadOnlyDictionary<int, ScalarCapture> Slots,
-        IReadOnlyDictionary<int, IReadOnlyList<ScalarCapture>> Blocks);
+    private sealed record ValueCapture(int Ordinal, int Slot, SourceSpan Span);
+    private sealed record CapturePlan(int Scope, IReadOnlyDictionary<int, ValueCapture> Slots,
+        IReadOnlyDictionary<int, IReadOnlyList<ValueCapture>> Blocks);
     private sealed class Lowerer
     {
         private readonly V6BindingResult bound;
@@ -188,10 +188,18 @@ internal static class AppLowering
                     Add(c, new(IrOp.Drop, at));
                     return;
                 case V6BoundKind.Conditional when op.Inputs.Count == 2:
-                    Value(op.Inputs[0], c);
-                    var branch = Add(c, new(IrOp.BranchFalse, at));
-                    Statement(op.Inputs[1], c);
-                    Patch(c, branch);
+                    // Nested single-statement conditions have a common continuation.
+                    // Keep their own branch spans and left-to-right evaluation.
+                    var exits = new List<int>();
+                    do
+                    {
+                        Value(op.Inputs[0], c);
+                        exits.Add(Add(c, new(IrOp.BranchFalse, op.Value.OperatorSpan ?? op.Value.Span)));
+                        id = op.Inputs[1];
+                        op = Op(id);
+                    } while (op.Value.Kind == V6BoundKind.Conditional && op.Inputs.Count == 2);
+                    Statement(id, c);
+                    foreach (int exit in exits) Patch(c, exit);
                     return;
                 case V6BoundKind.Repeat when op.Inputs.Count == 0:
                     Add(c, new(IrOp.Repeat, at));
@@ -290,7 +298,7 @@ internal static class AppLowering
             int locals = layouts[scope].Slots.Count;
             if (flags == 0)
             {
-                var plan = PlanScalarCaptures(body.Inputs[0], scope, signature, locals);
+                var plan = PlanValueCaptures(body.Inputs[0], scope, signature, locals);
                 if (plan.Slots.Count > MaxLocals - locals)
                     throw new EmissionException("E_RESOURCE", "Parameter capture slots exceed ABI limits.", body.Value.Span);
                 locals += plan.Slots.Count;
@@ -305,15 +313,15 @@ internal static class AppLowering
             return index;
         }
 
-        // VALUE scalar parameters are immutable snapshots in ABI §8.3.
-        // Only READ of a scalar VALUE is captured. REF, ROW, Configure and
-        // aggregates keep their existing explicit rejection across block frames.
+        // ABI §8.3 VALUE snapshots retain their tag through BIND and READ.
+        // In particular an explicit list must not be rebuilt as a GROUP.
+        // No REF, ROW, command, borrowed or Configure capture.
         // The enclosing call already requires the READ role; its PARAM
         // instruction still performs the ordinary sidecar check before EXEC_BLOCK.
-        private CapturePlan PlanScalarCaptures(int program, int scope, IrSignature signature, int firstSlot)
+        private CapturePlan PlanValueCaptures(int program, int scope, IrSignature signature, int firstSlot)
         {
-            var byOrdinal = new Dictionary<int, ScalarCapture>();
-            var blocks = new Dictionary<int, IReadOnlyList<ScalarCapture>>();
+            var byOrdinal = new Dictionary<int, ValueCapture>();
+            var blocks = new Dictionary<int, IReadOnlyList<ValueCapture>>();
             var pending = new Stack<int>();
             var seen = new HashSet<int>();
             pending.Push(program);
@@ -339,7 +347,7 @@ internal static class AppLowering
                         if (n.Kind == V6BoundKind.Parameter && n.Ordinal is int ordinal &&
                             n.Requested == V6Rights.Read && !n.Borrowed &&
                             signature.Ordinal((uint)ordinal) is { Mode: V6ArgumentMode.Value } param &&
-                            param.Type.Kind is >= 1 and <= 5 && (param.Roles & V6Rights.Read) != 0)
+                            param.Type.Kind is (>= 1 and <= 5) or 7 or 8 && (param.Roles & V6Rights.Read) != 0)
                         {
                             var at = n.OperatorSpan ?? n.Span;
                             if (!uses.TryGetValue(ordinal, out var prior) ||
@@ -348,7 +356,7 @@ internal static class AppLowering
                         }
                         foreach (int input in Op(child).Inputs) children.Push(input);
                     }
-                    var captures = new List<ScalarCapture>();
+                    var captures = new List<ValueCapture>();
                     foreach (var use in uses.OrderBy(p => p.Key))
                     {
                         if (!byOrdinal.TryGetValue(use.Key, out var slot))
@@ -374,7 +382,7 @@ internal static class AppLowering
                     Add(c, new(IrOp.Local, at, (uint)slot, (uint)depth));
                     return;
                 }
-            throw new InvalidOperationException("Scalar parameter capture scope is absent.");
+            throw new InvalidOperationException("Value parameter capture scope is absent.");
         }
 
         private void CaptureForBlock(int body, Context c)
