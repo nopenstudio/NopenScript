@@ -4,7 +4,7 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.Binding;
 
 // Root-level, explicitly configured, one-word aliases. The disk schema of
-// .nt is not defined by v6 §6.3; callers supply validated project metadata.
+// .nt v1 loader supplies explicit project metadata; the original whitelist remains authoritative.
 internal static class ProjectTerminalAliases
 {
     private static readonly IReadOnlyDictionary<string, string> Core =
@@ -17,6 +17,8 @@ internal static class ProjectTerminalAliases
             ["oluştur"] = "CREATE", ["ise"] = "IF", ["değil"] = "NOT", ["tekrarla"] = "REPEAT",
             ["tut"] = "KEEP", ["ile"] = "WITH", ["bu"] = "SELF"
         };
+
+    internal static bool IsCoreTerminal(string spelling) => Core.ContainsKey(spelling);
 
     internal static V6SyntaxContext? Context(V6DeclarationInput project)
     {

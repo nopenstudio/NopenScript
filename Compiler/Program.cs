@@ -22,6 +22,8 @@ internal static class Program
           nopen compile <source.ns> -o <output.app|output.nbl> [options]
           nopen validate|diagnostics|symbols|signatures|grant-requests|format <source.ns> [options]
           nopen inspect-library <file.nbl>
+          nopen plan|build <project.xml> [--target <name>] [--alias <name> <terminal>]
+          nopen build <project.xml> [--measure] [--optimize]
         Options (explicit, no automatic provider discovery):
           --module <name>                    default main
           --part <declarations.ns>            repeat; declarations before entry (format prints entry only)
@@ -30,12 +32,12 @@ internal static class Program
           --import <local> <provider> <symbol>
           --native-import <local> <provider> <symbol>
           --export <name>                     repeat, .nbl output only
-          --nt-mode                          explicit project alias mode, no disk schema
+          --nt-mode                          explicit source alias mode
           --alias <one-word-name> <core-terminal>
           --optimize                         proven fresh-local declaration guard elision
           --measure                          compile-only JSON timing/allocation/peak RSS and dependency order
-        XML and .nt disk schemas require an approved versioned definition.
-        Explicit CLI inputs do not define either file schema.
+        Project XML v1 and standalone .nt v1: see docs/PROJECT-V1.md.
+        Use plan/build explicitly; legacy Foundation manifests are not inferred.
         """;
 
     private sealed class Options
@@ -53,6 +55,8 @@ internal static class Program
         internal List<ImportSelection> Imports { get; } = [];
         internal List<string> Exports { get; } = [];
         internal List<(string Name,string Terminal)> Aliases { get; } = [];
+        internal List<V6ProjectAlias> ProjectAliases { get; } = [];
+        internal Dictionary<string, ProviderExpectation>? ExpectedProviders { get; set; }
         internal Options(string command,string source){Command=command;Source=source;}
     }
     private sealed class UsageException(string message) : Exception(message);
@@ -77,6 +81,8 @@ internal static class Program
                 Print(new { catalog.Module, catalog.Kind, catalog.Exports, catalog.Imports });
                 return 0;
             }
+            if (args.Length != 0 && (args[0] is "plan" or "build"))
+                return ProjectCommand(args);
             var options = Parse(args);
             return Execute(options);
         }
@@ -85,6 +91,11 @@ internal static class Program
             Console.Error.WriteLine("E_USAGE: " + e.Message);
             Console.Error.WriteLine(Usage);
             return 2;
+        }
+        catch (ProjectInputException e)
+        {
+            Console.Error.WriteLine($"{e.Document}: declaration {e.Code}: {e.Message}");
+            return 1;
         }
         catch (PackageException e)
         {
@@ -105,6 +116,139 @@ internal static class Program
             // Never publish partial output on an internal lowering failure.
             Console.Error.WriteLine($"emit E_VERIFY: Internal compiler invariant: {e.Message}");
             return 1;
+        }
+    }
+
+
+    private static int ProjectCommand(string[] args)
+    {
+        if (args.Length < 2 || !string.Equals(Path.GetExtension(args[1]), ".xml", StringComparison.OrdinalIgnoreCase))
+            throw new UsageException("plan/build requires an explicit project XML path.");
+        bool build = args[0] == "build", measure = false, optimize = false;
+        var selected = new List<string>();
+        var extraAliases = new List<(string Name, string Terminal)>();
+        for (int i = 2; i < args.Length; i++)
+        {
+            string Next()
+            {
+                if (++i >= args.Length) throw new UsageException("Missing project option value.");
+                return args[i];
+            }
+            switch (args[i])
+            {
+                case "--target": selected.Add(Next()); break;
+                case "--alias": extraAliases.Add((Next(), Next())); break;
+                case "--measure" when build && !measure: measure = true; break;
+                case "--optimize" when build && !optimize: optimize = true; break;
+                default: throw new UsageException("Unknown or duplicate project option: " + args[i]);
+            }
+        }
+
+        var document = ProjectDocument.Read(args[1]);
+        var aliases = document.Aliases.ToList();
+        var names = aliases.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var record in extraAliases)
+        {
+            var alias = ProjectDocument.Alias(record.Name, record.Terminal, "command-line:alias");
+            if (!names.Add(alias.Name))
+                throw new ProjectInputException("E_ALIAS", document.PathName, "Duplicate alias: " + alias.Name);
+            aliases.Add(alias);
+        }
+        var order = document.Select(selected);
+        if (!build)
+        {
+            Print(new
+            {
+                project = document.Name, version = 1, language = "6.0",
+                aliasFile = document.AliasPath, aliases = aliases.Select(a => new { a.Name, a.Terminal }),
+                targets = order.Select(target => new
+                {
+                    target.Name, target.Module, target.Entry, target.Output, target.Parts, target.Exports,
+                    providers = document.Inventory(target).Select(p => new
+                    {
+                        p.Kind, p.Name, path = p.Path ?? document.Targets[p.Product!].Output, p.Product
+                    }),
+                    target.Imports
+                })
+            });
+            return 0;
+        }
+
+        // A normal compiler failure must not replace an existing product,
+        // including libraries that already succeeded earlier in this plan.
+        var staged = new Dictionary<string, string>(StringComparer.Ordinal);
+        var reports = new List<object>();
+        try
+        {
+            foreach (var target in order)
+            {
+                var parent = Path.GetDirectoryName(target.Output)!;
+                Directory.CreateDirectory(parent);
+                var path = Path.Combine(parent, $".nopen-project-{Guid.NewGuid():N}{Path.GetExtension(target.Output)}");
+                staged.Add(target.Name, path);
+                var expectedProviders = new Dictionary<string, ProviderExpectation>(ProjectDocument.PathComparer);
+                var options = new Options("compile", target.Entry)
+                {
+                    Output = path, Module = target.Module, Measure = measure, Optimize = optimize,
+                    NtMode = document.AliasPath is not null || aliases.Count != 0,
+                    ExpectedProviders = expectedProviders
+                };
+                options.Parts.AddRange(target.Parts);
+                options.Exports.AddRange(target.Exports);
+                options.Imports.AddRange(target.Imports);
+                options.ProjectAliases.AddRange(aliases);
+                foreach (var provider in document.Inventory(target))
+                {
+                    string input = provider.Product is { } product ? staged[product] : provider.Path!;
+                    string logical = provider.Path ?? document.Targets[provider.Product!].Output;
+                    expectedProviders.Add(input, new(provider.Kind, provider.Name, logical));
+                    (provider.Kind == 1 ? options.Libraries : options.Natives).Add(input);
+                }
+                object? metrics = null;
+                int result;
+                try { result = Execute(options, report => metrics = report); }
+                catch (PackageException e)
+                {
+                    Console.Error.WriteLine($"Project product {target.Name} failed.");
+                    // A temporary build path is not a stable provider locator.
+                    if (expectedProviders.TryGetValue(e.PackagePath, out var expected))
+                        throw new PackageException(e.Code, expected.LogicalPath, e.Message, e.Offset);
+                    throw;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    Console.Error.WriteLine($"Project product {target.Name} failed.");
+                    throw;
+                }
+                if (result != 0)
+                {
+                    Console.Error.WriteLine($"Project product {target.Name} failed.");
+                    return result;
+                }
+                using var stream = File.OpenRead(path);
+                reports.Add(new
+                {
+                    target.Name, target.Module, target.Output, bytes = stream.Length,
+                    sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant(),
+                    measurement = metrics
+                });
+            }
+            // Individual same-directory atomic replacements. No claim of
+            // cross-filesystem transactionality on an OS publication failure.
+            foreach (var target in order)
+            {
+                File.Move(staged[target.Name], target.Output, overwrite: true);
+                staged.Remove(target.Name);
+            }
+            Print(new { project = document.Name, version = 1, language = "6.0", products = reports });
+            return 0;
+        }
+        finally
+        {
+            foreach (var path in staged.Values)
+                try { File.Delete(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine("E_IO: " + e.Message); }
         }
     }
 
@@ -153,7 +297,7 @@ internal static class Program
         }
         if (string.Equals(Path.GetExtension(result.Source), ".xml", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(result.Source), ".nt", StringComparison.OrdinalIgnoreCase))
-            throw new UsageException("Project XML/.nt disk schema has no approved version; supply explicit source and provider options.");
+            throw new UsageException("Use plan/build for project XML v1; .nt is alias metadata, not source.");
         if (result.Parts.Any(p => !string.Equals(Path.GetExtension(p), ".ns", StringComparison.OrdinalIgnoreCase)))
             throw new UsageException("--part requires .ns sources.");
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -176,7 +320,7 @@ internal static class Program
         return result;
     }
 
-    private static int Execute(Options options)
+    private static int Execute(Options options, Action<object>? measurement = null)
     {
         string? temporary = null;
         string sourceName = Path.GetFileName(options.Source);
@@ -186,8 +330,9 @@ internal static class Program
         {
             var sourceBytes = File.ReadAllBytes(options.Source);
             var source = SourceText.FromUtf8(sourceBytes, sourceName);
-            var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports);
-            var aliases = new List<V6ProjectAlias>();
+            var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports,
+                options.ExpectedProviders);
+            var aliases = new List<V6ProjectAlias>(options.ProjectAliases);
             foreach (var alias in options.Aliases)
             {
                 string key;
@@ -283,7 +428,10 @@ internal static class Program
             temporary = null;
             measure?.Mark("publish");
             if (measure is not null)
-                Print(measure.Report(result, program, lexed.Tokens.Length - 1, outputLength, options.Optimize, provider.Plan));
+            {
+                var report = measure.Report(result, program, lexed.Tokens.Length - 1, outputLength, options.Optimize, provider.Plan);
+                if (measurement is null) Print(report); else measurement(report);
+            }
             return 0;
         }
         catch (ModulePartDiagnosticException e)

@@ -116,6 +116,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run emitter-scalar-capture node Tests/emitter-scalar-capture.mjs "$cdll"
   run compiler-composite node Tests/compiler-composite.mjs "$cdll"
   run compiler-project node Tests/compiler-project.mjs "$cdll"
+  run compiler-project-v1 node Tests/compiler-project-v1.mjs "$cdll"
   run compiler-plan node Tests/compiler-plan.mjs "$cdll"
   run compiler-multisource node Tests/compiler-multisource.mjs "$cdll"
   run compiler-module-tooling node Tests/compiler-module-tooling.mjs "$cdll"

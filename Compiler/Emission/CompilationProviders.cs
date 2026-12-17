@@ -6,13 +6,15 @@ namespace Nopen.Compiler.Emission;
 
 internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol);
 internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
+internal sealed record ProviderExpectation(uint Kind, string Name, string LogicalPath);
 internal sealed record CompilationProviders(V6DeclarationInput Project,
     IReadOnlyList<V6HostBinding> Hosts, IReadOnlyDictionary<string, IrImport> Imports, IReadOnlyList<ProviderStep> Plan)
 {
     // Explicit inputs are the complete build-time provider inventory. Reading
     // a package's IMPORT section never causes filesystem discovery.
     internal static CompilationProviders Resolve(string module, IReadOnlyList<string> libraries,
-        IReadOnlyList<string> natives, IReadOnlyList<ImportSelection> selections)
+        IReadOnlyList<string> natives, IReadOnlyList<ImportSelection> selections,
+        IReadOnlyDictionary<string, ProviderExpectation>? expectedProviders = null)
     {
         var catalog = new Dictionary<(uint Kind, string Name), ProviderCatalog>();
         foreach (var file in libraries) Register(PackageCatalog.ReadLibrary(file));
@@ -88,6 +90,14 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
 
         void Register(ProviderCatalog provider)
         {
+            if (expectedProviders is not null)
+            {
+                if (!expectedProviders.TryGetValue(provider.Path, out var expected))
+                    throw Link(provider.Path, "Provider is absent from the project inventory.");
+                if (provider.Kind != expected.Kind || provider.Module != expected.Name)
+                    throw Link(expected.LogicalPath, $"Provider identity differs from project declaration {expected.Name}.");
+                provider = provider with { Path = expected.LogicalPath };
+            }
             if (provider.Kind == 1 && provider.Module == module ||
                 !catalog.TryAdd((provider.Kind, provider.Module), provider))
                 throw Link(provider.Path, "Duplicate provider or self-module reference.");
