@@ -612,3 +612,36 @@ Parent `16a512946720ed2fd38d3606eaeb84f833a3e5c1`. The opt-in explicit-source fo
 CP16–CP18 source implements the three approved architecture decisions. Project XML v1 and separate .nt v1 no longer have an outstanding design decision. Implementation is not yet validated on this candidate. Full remaining language production is not complete: exact captured object owner and child creator carrier (ABI requires the original exact path, not an authority-changing alias), source inner/external nominal receiver and convention selection, general REF/ROW/Configure captures and chained ROW evaluation, mutation/global/host-policy source production, and full #23 application and corpus conformance remain limited. Do not invent nominal identities, root dispatchers, package version fields or grants to pass these gates. Existing CP15 ordinary verified cases remain inherited historical evidence; independent SEC006, ABI/target acceptance and CI remain separate.
 
 Local SDK is absent; no new Release build, project product, behavior test or performance result and no new two clean rounds. Run the updated Tests/compiler-full-termux.sh against exact delivery HEAD, two rounds after ordinary fixes. No Runtime, ABI, frozen fixtures/oracles, merge or release. PARTIAL_SOURCE / IMPLEMENTED_UNVERIFIED.
+
+## CP19 — source delivery audit (no new executable code)
+
+Parent CP18 `1daa1d7a42b70053b0d20612ae0d0191010efb73`. Exact file-content checks in the available local environment, Node v22.16.0:
+
+```text
+inventory.xml f7d1575187f280d2153cd134f7ee7af7f755a502 nopen-project 10 XML_PARSE_EXIT=0
+inventory.nt ba743b3777570abc3c8986d8ae3f6e3d7a0d537b nopen-nt 2 XML_PARSE_EXIT=0
+small.xml 26a0bb49927d12b48c7ab855a7ef14ff111db1b9 nopen-project 1 XML_PARSE_EXIT=0
+multi.xml f3d4f76320eb71529f2604b395442ce96d0616b7 nopen-project 3 XML_PARSE_EXIT=0
+node --check compiler-project-v1.mjs EXIT=0 SHA=f76dbbe457a35638144a2297e53d5672f79875b9
+node --check compiler-project-v1-examples.mjs EXIT=0 SHA=85f7eb3ef50bffba37a4e786709c30b2813f83f4
+node --check compiler-format-roles.mjs EXIT=0 SHA=393f719297b1ecf17a958a49f94b8cb5cc28c945
+dotnet --info: command not found
+SDK_EXIT=127
+```
+
+The XML check was Python ElementTree parsing of local copies with exact matching Git blob hashes; it did not execute ProjectDocument. The Node checks are syntax only. New suites' behavioral execution, clean builds, actual output hashes, peak RSS and both complete rounds remain NOT_RUN. The SDK download endpoint was not resolvable (curl exit 6). CP15 evidence does not qualify this source delta.
+
+| Current gate | Implementation / evidence |
+|---|---|
+| C3 XML v1 schema | Owner approved; documented and implemented CP16; SDK tests pending |
+| C3 separate .nt v1 | Owner approved; project-wide explicit alias metadata, duplicate/collision handling; SDK tests pending |
+| C3 multiple roots | Owner approved separate .app; explicit product DAG and staged outputs; SDK tests pending |
+| C3 library/native links | Existing CP15 verified explicit CLI; CP16 project identity and dependency plan source changes unverified |
+| C3 examples | CP17 small/medium/multi-target files, exact XML well-formedness checked; per-product output checks pending |
+| C4 tooling | CP18 opt-in role formatting, existing default retained; SDK tests pending |
+| C1/C2 ordinary remaining | See CP18: exact owner carrier, source nominal/convention metadata, borrowed REF/ROW and Configure capture, chained ROW, general mutation/global/host-policy output |
+| Final acceptance | PARTIAL_SOURCE; new exact build and two clean comprehensive rounds, independent ABI/defensive acceptance and corpus conformance remain open |
+
+The named provider descriptors identify callable signatures, not a new arbitrary host-object or policy declaration format. The current project v1 schema does not invent such authority metadata. ABI's original exact-path/creator requirement and capture semantics must remain intact when solving the remaining lowering cases. No new merge/release or Runtime work.
+
+Verification from an SDK-enabled checkout of the delivered exact HEAD: `bash Tests/compiler-full-termux.sh --expected-head "$(git rev-parse HEAD)" --rounds 2`. Read each suite log and summary; command exits alone do not substitute for conformance.
