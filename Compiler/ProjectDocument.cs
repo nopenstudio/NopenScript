@@ -144,6 +144,11 @@ internal sealed class ProjectDocument
         }
         if (targets.Count == 0) throw Bad(path, "At least one target is required.");
         if (outputs.Overlaps(inputs)) throw Bad(path, "Product output overlaps a project input.");
+        // A product is a file, never the parent directory of another input
+        // or output. Check the whole graph before any build creates folders.
+        foreach (string file in outputs.Concat(inputs))
+            for (string? parent = Path.GetDirectoryName(file); parent is not null; parent = Path.GetDirectoryName(parent))
+                if (outputs.Contains(parent)) throw Bad(path, "Product output is a parent of another project path: " + parent);
 
         var dependencies = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var consumers = new Dictionary<string, List<string>>(StringComparer.Ordinal);

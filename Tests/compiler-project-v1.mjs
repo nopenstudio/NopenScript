@@ -90,6 +90,7 @@ try{
     no(/E_PROJECT:/,'plan',xml('missingdep',service));
     no(/E_PROJECT:/,'plan',xml('notlibrary',app('audit')+math+service+app('report').replace('product="service"','product="audit"')));
     no(/E_PROJECT:/,'plan',xml('overlap',math+external.replace('out/external.app','out/report.app')));
+    no(/E_PROJECT:/,'plan',xml('parentpath',math+'<target name="nested" module="nested" entry="out/math.nbl/nested.ns" output="out/nested.app"/>'));
     const badNt=file('bad.nt','<nopen-nt version="1"><alias name="artı" terminal="+"/><alias name="ARTI" terminal="-"/></nopen-nt>');
     no(/E_ALIAS:/,'plan',xml('dupalias',math,'aliases="bad.nt"'));
     file('bad.nt','<nopen-nt version="1"><alias name="yol" terminal="pipeline"/></nopen-nt>');

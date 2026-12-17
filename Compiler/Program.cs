@@ -36,6 +36,7 @@ internal static class Program
           --alias <one-word-name> <core-terminal>
           --optimize                         proven fresh-local declaration guard elision
           --measure                          compile-only JSON timing/allocation/peak RSS and dependency order
+          --canonical-roles                  format: include parameter and simple selector roles
         Project XML v1 and standalone .nt v1: see docs/PROJECT-V1.md.
         Use plan/build explicitly; legacy Foundation manifests are not inferred.
         """;
@@ -49,6 +50,7 @@ internal static class Program
         internal bool Optimize { get; set; }
         internal bool Measure { get; set; }
         internal bool NtMode { get; set; }
+        internal bool CanonicalRoles { get; set; }
         internal List<string> Parts { get; } = [];
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
@@ -282,6 +284,10 @@ internal static class Program
                 case "--import": result.Imports.Add(new(1, Next(), Next(), Next())); break;
                 case "--native-import": result.Imports.Add(new(2, Next(), Next(), Next())); break;
                 case "--export": result.Exports.Add(Next()); break;
+                case "--canonical-roles":
+                    if (result.CanonicalRoles || result.Command != "format")
+                        throw new UsageException("--canonical-roles is a format-only option.");
+                    result.CanonicalRoles = true; break;
                 case "--nt-mode":
                     if (result.NtMode) throw new UsageException("Duplicate project mode.");
                     result.NtMode = true; break;
@@ -400,7 +406,7 @@ internal static class Program
                     else Print(result.Obligations.Select(o => ModuleTooling.GrantRequest(o, assembly)));
                     return 0;
                 case "format":
-                    var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider, assembly);
+                    var formatted = SourceFormatter.Format(sourceBytes, source, result, project, provider, assembly, options.CanonicalRoles);
                     Console.OpenStandardOutput().Write(formatted);
                     return 0;
             }

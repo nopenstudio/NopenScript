@@ -15,7 +15,7 @@ internal static class SourceFormatter
     private static readonly UTF8Encoding Utf8 = new(false,true);
 
     internal static byte[] Format(byte[] original, SourceText source, V6BindingResult bound,
-        V6DeclarationInput project, CompilationProviders providers, ModuleAssembly? assembly)
+        V6DeclarationInput project, CompilationProviders providers, ModuleAssembly? assembly, bool canonicalRoles = false)
     {
         if (!Comparable(bound)) return original;
         int entry = assembly?.EntryStart ?? 0;
@@ -24,10 +24,22 @@ internal static class SourceFormatter
         foreach(var operation in bound.Operations)
         {
             var n=operation.Value;
-            if(n.Kind is not(V6BoundKind.Reference or V6BoundKind.Read) || n.Placement is null ||
-                n.TerminalNameSpan is not { } name || n.OperatorSpan is not { } role ||
-                n.IsSelfReference || n.WholePathRole || n.Children.Count!=0 ||
-                name.Start.Line!=role.Start.Line || name.End.Line!=role.End.Line)
+            if(n.OperatorSpan is not { } role || n.IsSelfReference || n.WholePathRole) continue;
+            SourceSpan name;
+            if(n.Kind is (V6BoundKind.Reference or V6BoundKind.Read) && n.Placement is not null &&
+                n.TerminalNameSpan is { } simple && n.Children.Count==0)
+                name=simple;
+            else if(canonicalRoles && n.Kind==V6BoundKind.Parameter && !n.Borrowed &&
+                n.Requested is (V6Rights.Read or V6Rights.Configure) &&
+                ParameterName(source,n,role) is { } parameter)
+                name=parameter;
+            else if(canonicalRoles && n.Placement is not null && n.TerminalNameSpan is { } terminal &&
+                n.OperandSpan is { } selected && n.SelectorSpan is { } selector &&
+                selected.Start==terminal.Start && selector.End==selected.End &&
+                terminal.End.ByteOffset<=selector.Start.ByteOffset)
+                name=selected;
+            else continue;
+            if(name.Start.Line!=role.Start.Line || name.End.Line!=role.End.Line)
                 continue;
             var start=Math.Min(name.Start.ByteOffset,role.Start.ByteOffset);
             var end=Math.Max(name.End.ByteOffset,role.End.ByteOffset);
@@ -80,6 +92,38 @@ internal static class SourceFormatter
             return SameCode(left,right) ? candidate : original;
         }
         catch (EmissionException) { return original; }
+    }
+
+    // The selected parameter node already carries its exact role span.
+    // Recover only the adjacent literal Parametre name; no name resolution or
+    // role inference is performed here. Preserve the ordinal and its trivia.
+    private static SourceSpan? ParameterName(SourceText source,V6BoundNode node,SourceSpan role)
+    {
+        if(node.Ordinal is null || node.Span.Start.Line!=node.Span.End.Line ||
+            role.Start.ByteOffset<node.Span.Start.ByteOffset || role.End.ByteOffset>node.Span.End.ByteOffset)
+            return null;
+        var bytes=source.Utf8Bytes;
+        int start=node.Span.Start.ByteOffset,end=node.Span.End.ByteOffset;
+        int dot=bytes[start..role.Start.ByteOffset].IndexOf((byte)'.');
+        if(dot<0) return null;
+        int after=start+dot+1;
+        while(after<role.Start.ByteOffset && bytes[after] is (byte)' ' or (byte)'\t')after++;
+        int nameStart,nameEnd;
+        if(after<role.Start.ByteOffset)
+        {
+            nameStart=after;nameEnd=role.Start.ByteOffset;
+            while(nameEnd>nameStart && bytes[nameEnd-1] is (byte)' ' or (byte)'\t')nameEnd--;
+            if(role.End.ByteOffset!=end)return null;
+        }
+        else
+        {
+            nameStart=role.End.ByteOffset;nameEnd=end;
+            while(nameStart<nameEnd && bytes[nameStart] is (byte)' ' or (byte)'\t')nameStart++;
+        }
+        if(nameStart>=nameEnd)return null;
+        var span=new SourceSpan(source.GetPosition(nameStart),source.GetPosition(nameEnd));
+        try{return V6SyntaxContext.CanonicalSpelling(source.GetText(span))=="parametre"?span:null;}
+        catch(ArgumentException){return null;}
     }
 
     // Formatting never publishes an unproven rewrite. Compare every executable
