@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nopen-project version="1" language="6.0" name="inventory" aliases="inventory.nt">
+  <target name="quantity" module="quantity" entry="../quantity.ns" output="out/inventory/quantity.nbl">
+    <export name="F"/>
+  </target>
+  <target name="reserve" module="reserve" entry="../reserve.ns" output="out/inventory/reserve.nbl">
+    <export name="F"/>
+    <library name="quantity" product="quantity"/>
+    <import local="G" provider="quantity" symbol="F"/>
+  </target>
+  <target name="shipment" module="shipment" entry="../shipment.ns" output="out/inventory/shipment.nbl">
+    <export name="F"/>
+    <library name="reserve" product="reserve"/>
+    <import local="G" provider="reserve" symbol="F"/>
+  </target>
+  <target name="packaging" module="packaging" entry="../packaging.ns" output="out/inventory/packaging.nbl">
+    <export name="F"/>
+    <library name="shipment" product="shipment"/>
+    <import local="G" provider="shipment" symbol="F"/>
+  </target>
+  <target name="audit" module="audit" entry="../audit.ns" output="out/inventory/audit.nbl">
+    <export name="F"/>
+    <library name="packaging" product="packaging"/>
+    <import local="G" provider="packaging" symbol="F"/>
+  </target>
+  <target name="warehouse" module="warehouse" entry="../warehouse.ns" output="out/inventory/warehouse.nbl">
+    <export name="F"/>
+    <library name="audit" product="audit"/>
+    <import local="G" provider="audit" symbol="F"/>
+  </target>
+  <target name="dispatch" module="dispatch" entry="../dispatch.ns" output="out/inventory/dispatch.nbl">
+    <export name="F"/>
+    <library name="warehouse" product="warehouse"/>
+    <import local="G" provider="warehouse" symbol="F"/>
+  </target>
+  <target name="reconcile" module="reconcile" entry="../reconcile.ns" output="out/inventory/reconcile.nbl">
+    <export name="F"/>
+    <library name="dispatch" product="dispatch"/>
+    <import local="G" provider="dispatch" symbol="F"/>
+  </target>
+  <target name="report" module="report" entry="../report.ns" output="out/inventory/report.nbl">
+    <export name="F"/>
+    <library name="reconcile" product="reconcile"/>
+    <import local="G" provider="reconcile" symbol="F"/>
+  </target>
+  <target name="application" module="inventory" entry="../application.ns" output="out/inventory/application.app">
+    <library name="report" product="report"/>
+    <import local="G" provider="report" symbol="F"/>
+  </target>
+</nopen-project>
