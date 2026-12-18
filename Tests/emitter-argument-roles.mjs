@@ -49,8 +49,10 @@ try{
         'configured VALUE argument carries role 8');
     const command='oluştur |G|: () { 1 tut. } G ye T. G yi C.';
     const bytes=compile(command),code=rows(bytes,7,16),parameters=rows(bytes,4,16);
-    assert(parameters.some(p=>p[0]===6&&p[1]===4&&p[2]===1));
-    assert(parameters.some(p=>p[0]===6&&p[1]===8&&p[2]===1));
+    const types=rows(bytes,2,16);
+    for(const p of parameters)assert(p[0]<types.length,'PARAM type index must reference TYPE');
+    assert(parameters.some(p=>types[p[0]][0]===6&&p[1]===4&&p[2]===1));
+    assert(parameters.some(p=>types[p[0]][0]===6&&p[1]===8&&p[2]===1));
     assert(code.some(i=>i[0]===0x17&&i[1]===4));
     assert(code.some(i=>i[0]===0x17&&i[1]===8));
     assert.equal(code.filter(i=>i[0]===0x41).length,2);

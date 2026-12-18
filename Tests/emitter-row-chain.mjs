@@ -53,7 +53,10 @@ function inspect(textSource,expectedAxes){
     const code=section(bytes,7,16),maps=section(bytes,9,32),params=section(bytes,4,16);
     assert.equal(code.length,maps.length);
     assert.equal(params.length,1);
-    assert.deepEqual(params[0],[1,520,2,0]);
+    const types=section(bytes,2,16);
+    assert(params[0][0]<types.length,'PARAM type index must reference TYPE');
+    assert.equal(types[params[0][0]][0],1,'ROW parameter TYPE kind must be INT');
+    assert.deepEqual(params[0].slice(1),[520,2,0]);
     const rows=code.filter(instruction=>instruction[0]===0x13);
     assert.equal(rows.length,1,'one ROW_TARGET, never nested SELECT snapshots');
     assert.equal(rows[0][1],expectedAxes);
