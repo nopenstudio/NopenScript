@@ -638,7 +638,7 @@ internal static class AppLowering
             }
         }
 
-        private void Selection(int id, Context c, V6SelectionCheck selection, bool row)
+        private int SelectionBase(int id, Context c, V6SelectionCheck selection)
         {
             var op = Op(id);
             int baseIndex = op.Inputs.Count - selection.AxisIds.Count - 1;
@@ -674,6 +674,13 @@ internal static class AppLowering
                     previous = target;
                 }
             }
+            return baseIndex;
+        }
+
+        private void Selection(int id, Context c, V6SelectionCheck selection, bool row)
+        {
+            var op = Op(id);
+            int baseIndex = SelectionBase(id, c, selection);
             for (var i = 0; i < selection.AxisIds.Count; i++)
             {
                 var axis = selection.AxisIds[i];
@@ -683,6 +690,74 @@ internal static class AppLowering
             }
             Add(c, new(row ? IrOp.RowTarget : IrOp.Select, selection.Span, (uint)selection.AxisIds.Count));
         }
+
+        // Only flatten a fully linked, source-evaluated list selection chain.
+        // This preserves the initial Ref and original axes, never re-selecting
+        // a canonical binding or substituting one owner for another.
+        private void RowSelection(int id, Context c, V6SelectionCheck last)
+        {
+            var terminal = Node(id);
+            if (terminal.SelectionOwnerRoute is not { } owner || terminal.Coordinates is null)
+                throw Unsupported(terminal);
+            var segments = new List<(int Id, V6SelectionCheck Selection)>();
+            var visited = new HashSet<int>();
+            int current = id;
+            V6SelectionCheck selection = last;
+            while (true)
+            {
+                if (!visited.Add(current) || segments.Count >= 256)
+                    throw Unsupported(terminal);
+                var operation = Op(current);
+                var value = Node(current);
+                if (operation.Selection != selection ||
+                    !SameRoute(value.SelectionOwnerRoute, owner))
+                    throw Unsupported(terminal);
+                int baseIndex = operation.Inputs.Count - selection.AxisIds.Count - 1;
+                if (selection.OperationId != current || selection.AxisIds.Count == 0 ||
+                    baseIndex < 0 || operation.Inputs[baseIndex] != selection.BaseId)
+                    throw Unsupported(terminal);
+                for (int axis = 0; axis < selection.AxisIds.Count; axis++)
+                    if (operation.Inputs[baseIndex + axis + 1] != selection.AxisIds[axis])
+                        throw Unsupported(terminal);
+                segments.Add((current, selection));
+                int prior = selection.BaseId;
+                if (Node(prior).Kind != V6BoundKind.Selection ||
+                    Op(prior).Selection is not { } previous)
+                    break;
+                // An intermediate segment must have selected a list, not a
+                // reference or callable requiring a new owner route or gate.
+                if (Node(prior).Value.Kind != V6ValueKind.List ||
+                    Node(prior).Request is not null ||
+                    Node(prior).Requested != V6Rights.None)
+                    throw Unsupported(terminal);
+                current = prior;
+                selection = previous;
+            }
+            segments.Reverse();
+            var initial = segments[0];
+            var original = Node(initial.Selection.BaseId);
+            if (original.Kind is not (V6BoundKind.Reference or V6BoundKind.Group) ||
+                !SameRoute(original.Route, owner))
+                throw Unsupported(terminal);
+            int count = 0;
+            foreach (var segment in segments)
+                count = checked(count + segment.Selection.AxisIds.Count);
+            if (count != terminal.Coordinates.Count || count > 1_048_576)
+                throw Unsupported(terminal);
+            SelectionBase(initial.Id, c, initial.Selection);
+            foreach (var segment in segments)
+                foreach (int axis in segment.Selection.AxisIds)
+                {
+                    Value(axis, c);
+                    Add(c, new(IrOp.MarkSpan, Node(axis).Span));
+                }
+            Add(c, new(IrOp.RowTarget, last.Span, (uint)count));
+        }
+
+        private static bool SameRoute(V6Route? a, V6Route? b) =>
+            a is not null && b is not null && a.ScopeId == b.ScopeId &&
+            a.SymbolId == b.SymbolId && a.EntityId == b.EntityId &&
+            a.Path.SequenceEqual(b.Path);
 
         private void Parameter(Context c, V6BoundNode n, int ordinal)
         {
@@ -799,14 +874,15 @@ internal static class AppLowering
             {
                 if (op.Selection is not { } selection || n.SelectionOwnerRoute is null)
                     throw Unsupported(n);
-                // A chained ROW must keep the original owner and full tuple.
-                // The current lowering covers one selector family, not a
-                // flattened chain whose intermediate evaluation could differ.
-                if (n.Coordinates?.Count != selection.AxisIds.Count ||
-                    Node(selection.BaseId).Kind is not (V6BoundKind.Reference or V6BoundKind.Group) ||
-                    Node(selection.BaseId).Route?.SymbolId != n.SelectionOwnerRoute.SymbolId)
-                    throw Unsupported(n);
-                Selection(id, c, selection, row: true);
+                // A row target is one evaluated owner plus the complete tuple.
+                // A chained selector is NOT a succession of SELECT snapshots:
+                // doing so would lose the exact owner before the ROW borrow.
+                if (n.Coordinates?.Count == selection.AxisIds.Count &&
+                    Node(selection.BaseId).Kind is V6BoundKind.Reference or V6BoundKind.Group &&
+                    SameRoute(Node(selection.BaseId).Route, n.SelectionOwnerRoute))
+                    Selection(id, c, selection, row: true);
+                else
+                    RowSelection(id, c, selection);
                 Add(c, new(IrOp.MarkSpan, at));
                 Add(c, new(IrOp.MakeRowArg, at, (uint)requested));
                 return;
