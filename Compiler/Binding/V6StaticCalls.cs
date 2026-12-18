@@ -804,6 +804,11 @@ internal static partial class V6StaticBinder
 
         private bool FitsReference(V6ManifestParameter slot, V6BoundNode value)
         {
+            // READ is a value snapshot, even when the source route happens to
+            // name a callable. A REF parameter consumes a selected live
+            // binding identity, never its READ payload.
+            if (value.Kind == V6BoundKind.Read || value.Requested == V6Rights.Read)
+                return false;
             if (value.Route is not { } route)
                 return false;
             if (slot.ExactOwnerSymbolId is { } owner)

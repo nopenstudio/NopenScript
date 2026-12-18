@@ -870,6 +870,11 @@ internal static class AppLowering
             var n = op.Value;
             var at = n.OperatorSpan ?? n.Span;
             var requested = n.Request?.Requested ?? n.Requested;
+            // ABI REF args need an original bound Ref. A READ snapshot must
+            // not pass by accidental matching nominal/callable payload type.
+            if (parameter.Mode == V6ArgumentMode.Ref &&
+                (n.Kind == V6BoundKind.Read || requested == V6Rights.Read))
+                throw Unsupported(n);
             if (parameter.Mode == V6ArgumentMode.Row)
             {
                 if (op.Selection is not { } selection || n.SelectionOwnerRoute is null)
