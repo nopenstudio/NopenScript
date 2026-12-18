@@ -124,6 +124,7 @@ for ((round=1; round<=ROUNDS; round++)); do
   run compiler-format-complex node Tests/compiler-format-complex.mjs "$cdll"
   run compiler-format-roles node Tests/compiler-format-roles.mjs "$cdll"
   run emitter-lowering node Tests/emitter-lowering.mjs "$cdll"
+  run emitter-row-graph node Tests/emitter-row-graph.mjs "$dll"
   run emitter-row-chain node Tests/emitter-row-chain.mjs "$cdll"
   run emitter-argument-roles node Tests/emitter-argument-roles.mjs "$cdll"
   run compiler-scale node Tests/compiler-scale.mjs "$cdll"

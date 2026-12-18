@@ -77,9 +77,24 @@ try{
     inspect('Panel: [[7,8],[9,10]]. Panel_2,1_yı F.',2);
     inspect('Panel: [[7,8],[9,10]]. Panel_2__1_yı F.',2);
     inspect('Panel: [[[7,8],[9,10]],[[11,12],[13,14]]]. Panel_2__2__1_yı F.',3);
-    const qualified=inspect('oluştur |Ekran|: { oluştur |Panel|. Panel: [[7,8],[9,10]]. } Ekran daki Panel_2__1_yı F.',2);
-    assert(section(qualified,7,16).some(instruction=>instruction[0]===0x09),
-        'qualified owner traverses CHILD, not a rewritten canonical base');
+    const initializer='oluştur |Ekran|: { oluştur |Panel|. Panel: [[7,8],[9,10]]. } ';
+    for(const selector of ['Panel_2,1_yı','Panel_2__1_yı']){
+        const input=initializer+'Ekran daki '+selector+' F.';
+        const qualified=inspect(input,2);
+        const code=section(qualified,7,16),maps=section(qualified,9,32);
+        const row=code.findIndex(i=>i[0]===0x13);
+        // This CHILD must belong to the ROW argument, not an earlier
+        // initializer instruction. Owner is evaluated before either axis.
+        assert.deepEqual(code.slice(row-8,row).map(i=>i[0]),
+            [0x04,0x06,0x09,0x06,0x01,0x1f,0x01,0x1f]);
+        const raw=Buffer.from(input);
+        const span=pc=>raw.subarray(maps[pc][2],maps[pc][3]).toString();
+        assert.equal(span(row-3),'2');
+        assert.equal(span(row-1),'1');
+        assert.equal(span(row+1),'yı');
+        assert.equal(code[row+1][0],0x1f);
+        assert.deepEqual(code[row+2].slice(0,2),[0x27,520]);
+    }
     const preserved=readFileSync(output);
     const invalid=run('Panel: [[7,8],[9,10]]. Panel_2,1_yı Bilinmeyen.');
     assert.notEqual(invalid.status,0);

@@ -61,6 +61,7 @@ if [ "$built" -ne 1 ] || [ ! -s "$compiler" ] || [ ! -s "$frontend" ]; then
   printf 'HEAD=%s LOGS=%s FAILED=%s BLOCKED=1\n' "$HEAD" "$LOG_DIR" "$failed"
   exit 1
 fi
+run emitter-row-graph node Tests/emitter-row-graph.mjs "$frontend" || :
 run emitter-row-chain node Tests/emitter-row-chain.mjs "$compiler" || :
 run emitter-argument-roles node Tests/emitter-argument-roles.mjs "$compiler" || :
 run emitter-lowering node Tests/emitter-lowering.mjs "$compiler" || :

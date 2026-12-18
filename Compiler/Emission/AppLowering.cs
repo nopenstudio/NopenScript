@@ -726,11 +726,15 @@ internal static class AppLowering
                 if (Node(prior).Kind != V6BoundKind.Selection ||
                     Op(prior).Selection is not { } previous)
                     break;
-                // An intermediate segment must have selected a list, not a
-                // reference or callable requiring a new owner route or gate.
-                if (Node(prior).Value.Kind != V6ValueKind.List ||
-                    Node(prior).Request is not null ||
-                    Node(prior).Requested != V6Rights.None)
+                // B2 deliberately forgets payload facts across initializer
+                // boundaries. A single opaque projection of this exact owner
+                // does not introduce a new executable Ref. ABI 8.2 checks the
+                // full tuple against the original live owner at ROW_TARGET.
+                var intermediate = Node(prior);
+                if (intermediate.Request is not null ||
+                    intermediate.Requested != V6Rights.None ||
+                    (intermediate.Value.Kind != V6ValueKind.List &&
+                     !OpaqueRowIntermediate(intermediate, owner)))
                     throw Unsupported(terminal);
                 current = prior;
                 selection = previous;
@@ -767,6 +771,20 @@ internal static class AppLowering
                 }
             Add(c, new(IrOp.RowTarget, last.Span, (uint)count));
         }
+
+        // AddUnknown in V6CarrierProjection makes a non-executable literal
+        // witness with the original locator but no selected reference route.
+        // Do not admit mixed alternatives, scalar-only results or actual
+        // Reference/Command carriers as a new intermediate owner.
+        private static bool OpaqueRowIntermediate(V6BoundNode n, V6Route owner) =>
+            n.Value.Kind == V6ValueKind.Unknown && !n.ScalarOnly && !n.Borrowed &&
+            n.Kind == V6BoundKind.Selection && SameRoute(n.Route, owner) &&
+            SameRoute(n.LocatorRoute, owner) && SameRoute(n.SelectionOwnerRoute, owner) &&
+            n.SelectionAlternatives is [var witness] && ReferenceEquals(n.SelectedCarrier, witness) &&
+            witness.Kind == V6BoundKind.Literal && witness.Value.Kind == V6ValueKind.Unknown &&
+            witness.Children.Count == 0 && witness.Route is null && witness.Request is null &&
+            witness.Requested == V6Rights.None && !witness.Borrowed &&
+            SameRoute(witness.LocatorRoute, owner);
 
         private static bool SameRoute(V6Route? a, V6Route? b) =>
             a is not null && b is not null && a.ScopeId == b.ScopeId &&
