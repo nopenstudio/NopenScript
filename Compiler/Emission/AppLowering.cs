@@ -638,27 +638,29 @@ internal static class AppLowering
             }
         }
 
-        private int SelectionBase(int id, Context c, V6SelectionCheck selection)
+        private int SelectionBase(int id, Context c, V6SelectionCheck selection, IReadOnlyList<int>? outerPrefix = null)
         {
             var op = Op(id);
             int baseIndex = op.Inputs.Count - selection.AxisIds.Count - 1;
             if (selection.OperationId != id || selection.AxisIds.Count == 0 ||
                 baseIndex < 0 || op.Inputs[baseIndex] != selection.BaseId)
                 throw Unsupported(op.Value);
-            if (baseIndex == 0) Value(selection.BaseId, c);
+            // Scoped attaches Enter steps to the outermost selection, not
+            // necessarily to the first selector in a chained ROW.
+            var prefix = (outerPrefix ?? Array.Empty<int>()).Concat(op.Inputs.Take(baseIndex)).ToArray();
+            if (prefix.Length == 0) Value(selection.BaseId, c);
             else
             {
                 // The selected graph explicitly supplies the owner prefix.
                 // Preserve it rather than looking up the terminal's canonical
                 // lexical owner a second time. Nested prefixes which need a
                 // new carrier representation are still rejected.
-                var first = op.Inputs[0];
+                var first = prefix[0];
                 if (Node(first).Kind != V6BoundKind.Reference) throw Unsupported(op.Value);
                 Reference(first, c, V6Rights.Enter);
                 var previous = Node(first).Route;
-                for (int i = 1; i <= baseIndex; i++)
+                foreach (int stepId in prefix.Skip(1).Append(selection.BaseId))
                 {
-                    int stepId = op.Inputs[i];
                     var step = Node(stepId);
                     var target = step.Route;
                     if (step.Kind != V6BoundKind.Reference || Op(stepId).Inputs.Count != 0 ||
@@ -744,7 +746,19 @@ internal static class AppLowering
                 count = checked(count + segment.Selection.AxisIds.Count);
             if (count != terminal.Coordinates.Count || count > 1_048_576)
                 throw Unsupported(terminal);
-            SelectionBase(initial.Id, c, initial.Selection);
+            // Only the outermost scoped wrapper may supply a prefix outside
+            // the initial selector. Do not discard or reorder other prefixes.
+            var outerPrefix = Array.Empty<int>();
+            for (int i = 1; i < segments.Count; i++)
+            {
+                var segment = segments[i];
+                var inputs = Op(segment.Id).Inputs;
+                int prefixCount = inputs.Count - segment.Selection.AxisIds.Count - 1;
+                if (prefixCount == 0) continue;
+                if (i != segments.Count - 1) throw Unsupported(terminal);
+                outerPrefix = inputs.Take(prefixCount).ToArray();
+            }
+            SelectionBase(initial.Id, c, initial.Selection, outerPrefix);
             foreach (var segment in segments)
                 foreach (int axis in segment.Selection.AxisIds)
                 {
