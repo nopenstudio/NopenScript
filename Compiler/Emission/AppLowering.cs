@@ -29,7 +29,7 @@ internal static class AppLowering
     }
 
     private sealed record Context(int Function, IReadOnlyList<int> Scopes, int ActiveScopes = 1,
-        int? ParameterOwner = null);
+        int? ParameterOwner = null, IReadOnlyList<int>? StableInitializerScopes = null);
     private sealed record ValueCapture(int Ordinal, int Slot, SourceSpan Span);
     private sealed record CapturePlan(int Scope, IReadOnlyDictionary<int, ValueCapture> Slots,
         IReadOnlyDictionary<int, IReadOnlyList<ValueCapture>> Blocks);
@@ -266,8 +266,16 @@ internal static class AppLowering
                 // An object initializer is a lexical scope in the SAME dynamic
                 // frame, not an EXEC_BLOCK. Child slots are actual CHILD places.
                 Add(c, new(IrOp.EnvEnter, body.Value.Span, (uint)layouts[scope].Slots.Count));
-                var inner = new Context(c.Function, [scope, .. c.Scopes], c.ActiveScopes + 1, c.ParameterOwner);
+                var inner = new Context(c.Function, [scope, .. c.Scopes], c.ActiveScopes + 1,
+                    c.ParameterOwner, c.StableInitializerScopes);
                 CheckStableInitializer(body.Inputs[0], route, inner);
+                // The entire executing initializer, including its synchronous
+                // blocks, cannot call or rebind any protected owner. Publish
+                // that proof only within this initializer's lowering context.
+                inner = inner with
+                {
+                    StableInitializerScopes = [scope, .. (inner.StableInitializerScopes ?? Array.Empty<int>())]
+                };
                 // Only declared child slots can be addressed by CHILD. An
                 // implicit child BindSlot must be created explicitly first.
                 foreach (var slot in layouts[scope].Scope.Symbols)
@@ -306,7 +314,11 @@ internal static class AppLowering
             }
             functions.Add(new(name, signature, locals, flags, parent?.Function, capture));
             var context = new Context(index, parent is null ? [scope] : [scope, .. parent.Scopes],
-                ParameterOwner: flags == 0 ? index : parent?.ParameterOwner);
+                ParameterOwner: flags == 0 ? index : parent?.ParameterOwner,
+                // EXEC_BLOCK runs synchronously at its capture site. A
+                // callable closure may run after an owner has been rebound,
+                // so it must never inherit the initializer proof.
+                StableInitializerScopes: flags == 2 ? parent?.StableInitializerScopes : null);
             Program(body.Inputs[0], context);
             var end = body.Value.Span.End;
             Add(context, new(IrOp.End, new(end, end)));
@@ -405,10 +417,11 @@ internal static class AppLowering
             var s = symbols[symbolId];
             return new(symbolScopes[symbolId], symbolId, s.EntityId ?? symbolId, s.Path);
         }
-        // Until the ABI's exact captured owner carrier can be represented by
-        // the source IR, do not silently look up a new occupant of the old owner
-        // binding from a closure. Direct qualified paths still use their live
-        // evaluated owner.
+        // Ordinary closures still require an exact captured owner carrier.
+        // An executing block inside a checked initializer is different: the
+        // owner binding cannot change during that region, and EXEC_BLOCK
+        // captures its lexical environment at the source execution site.
+        // Direct qualified paths continue to use their live evaluated owner.
         private void Owner(int scope, Context c, SourceSpan at)
         {
             var id = layouts[scope].Scope.OwnerSymbolId ??
@@ -416,7 +429,9 @@ internal static class AppLowering
             bool active = false;
             for (int i = 0; i < c.ActiveScopes; i++)
                 if (c.Scopes[i] == scope) { active = true; break; }
-            if (!active)
+            bool stableInitializer = c.StableInitializerScopes?.Contains(scope) == true &&
+                c.Scopes.Contains(scope);
+            if (!active && !stableInitializer)
                 throw new EmissionException("E_EMIT_UNSUPPORTED", "Captured object owner requires an exact lexical owner carrier.", at);
             Place(Route(id), c, at);
             Add(c, new(IrOp.SlotRef, at));
@@ -425,8 +440,9 @@ internal static class AppLowering
         private void CheckStableInitializer(int id, V6Route owner, Context c)
         {
             var protectedOwners = new HashSet<string>(StringComparer.Ordinal) { owner.SymbolId };
-            for (int i = 0; i < c.ActiveScopes; i++)
-                if (layouts[c.Scopes[i]].Scope.OwnerSymbolId is { } ancestor)
+            foreach (int scope in c.Scopes.Take(c.ActiveScopes)
+                .Concat(c.StableInitializerScopes ?? Array.Empty<int>()))
+                if (layouts[scope].Scope.OwnerSymbolId is { } ancestor)
                     protectedOwners.Add(ancestor);
             var pending = new Stack<int>();
             var seen = new HashSet<int>();

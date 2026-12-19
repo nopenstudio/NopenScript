@@ -63,6 +63,7 @@ if [ "$built" -ne 1 ] || [ ! -s "$compiler" ] || [ ! -s "$frontend" ]; then
 fi
 run emitter-row-graph node Tests/emitter-row-graph.mjs "$frontend" || :
 run emitter-row-chain node Tests/emitter-row-chain.mjs "$compiler" || :
+run emitter-child-place node Tests/emitter-child-place.mjs "$compiler" || :
 run emitter-argument-roles node Tests/emitter-argument-roles.mjs "$compiler" || :
 run emitter-lowering node Tests/emitter-lowering.mjs "$compiler" || :
 run emitter-ir node Tests/emitter-ir.mjs "$compiler" || :
