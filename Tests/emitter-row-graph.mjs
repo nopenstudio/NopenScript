@@ -45,11 +45,24 @@ assert.equal(inner.value.kind,'Unknown','B2 initializer payload is opaque, not a
 assert.equal(inner.request,null);assert.equal(inner.requested,'None');
 assert.deepEqual(inner.route,outer.request.route);
 assert.deepEqual(inner.route.path,['ekran','panel']);
-assert.equal(outer.children.length,3);assert.equal(inner.children.length,2);
-const prefix=graph[outer.children[0]],base=graph[inner.children[0]];
-assert.equal(prefix.kind,'Reference');assert.deepEqual(prefix.route.path,['ekran']);
-assert.equal(prefix.request.requested,'Enter');
+// CP25 Owner's integrated witness: the qualified route is carried by
+// Panel's Reference, not an additional outer Selection input. Enter/CHILD
+// emission is checked separately in emitter-row-chain.mjs.
+assert.equal(outer.value.kind,'Unknown');
+assert.deepEqual(outer.route,inner.route);
+assert.equal(outer.requested,'Configure, Row');
+assert.equal(outer.request.requested,'Configure, Row');
+assert.equal(outer.request.required,'Configure, Row');
+assert.equal(outer.children.length,2);assert.equal(inner.children.length,2);
+assert.equal(graph[outer.children[0]],inner);
+const base=graph[inner.children[0]];
 assert.equal(base.kind,'Reference');assert.deepEqual(base.route,inner.route);
+assert.equal(outer.semanticId,18);assert.equal(inner.semanticId,16);
+assert.equal(base.semanticId,14);
+assert.equal(outer.selectionCheck.operationId,outer.semanticId);
+assert.equal(inner.selectionCheck.operationId,inner.semanticId);
+assert.equal(graph[inner.children[1]].semanticId,15);
+assert.equal(graph[outer.children[1]].semanticId,17);
 for(const [selection,coordinate] of [[inner,2],[outer,1]]){
     const axis=graph[selection.children.at(-1)];
     assert.equal(axis.value.constant,coordinate);
