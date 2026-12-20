@@ -4,10 +4,18 @@ on:
   push:
     branches:
       - feature/foundation-a0
+      - work/ns-compiler-full-001
   pull_request:
     branches:
       - main
+      - work/ns-compiler-full-001
+      - work/ns-009-emitter-001
   workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: 'Optional exact Compiler commit SHA for the full test'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -26,8 +34,66 @@ jobs:
       - name: Run production lexer conformance
         run: dotnet run --project Tests/Lexer --configuration Release
 
+  compiler-full:
+    name: Compiler complete regression (.NET 10, two rounds)
+    if: ${{ github.ref == 'refs/heads/work/ns-compiler-full-001' || github.event.pull_request.head.ref == 'work/ns-compiler-full-001' || github.event.pull_request.base.ref == 'work/ns-compiler-full-001' || (github.event_name == 'workflow_dispatch' && inputs.candidate_sha != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # The activation push itself changes the branch HEAD. On that one
+      # push only, pin the test checkout to the requested exact CP27 commit.
+      # Subsequent pushes/PRs test their own commit (or PR merge commit).
+      - name: Checkout exact test candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha || (github.event_name == 'push' && github.event.before == '3dff1aec2a5386803b89310ca51b00639b7b8962' && '3dff1aec2a5386803b89310ca51b00639b7b8962') || github.sha }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Record exact test HEAD and environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RUN_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Requested event SHA: $GITHUB_SHA"
+          echo "Actual test SHA: $(git rev-parse HEAD)"
+          dotnet --info
+          node --version
+      - name: Full Compiler build and tests (two clean rounds)
+        shell: bash
+        run: |
+          set -uo pipefail
+          LOG_DIR="$RUNNER_TEMP/ns-compiler-full"
+          mkdir -p "$LOG_DIR"
+          bash Tests/compiler-full-termux.sh --expected-head "$RUN_HEAD" --rounds 2 --logs "$LOG_DIR"
+          RC=$?
+          {
+            echo "### Full Compiler regression"
+            echo "Tested exact SHA: `$RUN_HEAD`"
+            echo "Runner exit: `$RC`"
+            if [ -f "$LOG_DIR/summary.tsv" ]; then
+              echo ''
+              echo 'Raw summary.tsv and per-suite logs are attached as a workflow artifact.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$RC"
+      - name: Upload complete Compiler logs (also on failure)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-full-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ns-compiler-full/
+          if-no-files-found: warn
+          retention-days: 30
+
   runtime:
     name: Runtime (C11)
+    # Runtime remains HOLD for the Compiler production branch, including
+    # PRs with this branch as either head or base.
+    if: ${{ github.ref != 'refs/heads/work/ns-compiler-full-001' && github.event.pull_request.head.ref != 'work/ns-compiler-full-001' && github.event.pull_request.base.ref != 'work/ns-compiler-full-001' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
