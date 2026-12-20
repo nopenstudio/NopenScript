@@ -44,99 +44,222 @@ typedef struct {
     uint32_t slots;
 } env_node_t;
 
+typedef enum {
+    POOL_OK = 0,
+    POOL_ERR_VERIFY = 1,
+    POOL_ERR_OOM = 2,
+    POOL_ERR_BUDGET = 3
+} pool_status_t;
+
 typedef struct {
     stack_node_t *nodes;
     uint32_t      count;
     uint32_t      cap;
+    uint32_t     *buckets; /* 0 = empty, else node index >= 1 */
+    uint32_t      bcap;    /* power of two */
 } stack_pool_t;
 
 typedef struct {
     env_node_t *nodes;
     uint32_t    count;
     uint32_t    cap;
+    uint32_t   *buckets;
+    uint32_t    bcap;
 } env_pool_t;
+
+static uint32_t hash_u32_mix(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static uint32_t hash_stack_key(uint32_t parent, stack_cell_t cell) {
+    uint32_t h = hash_u32_mix(parent);
+    h ^= hash_u32_mix((uint32_t)cell.kind * 2654435761u);
+    h ^= hash_u32_mix(cell.sig_idx + 0x9E3779B9u);
+    h ^= hash_u32_mix(cell.sym_str + 0x85EBCA6Bu);
+    return hash_u32_mix(h);
+}
+
+static uint32_t hash_env_key(uint32_t parent, uint32_t slots) {
+    uint32_t h = hash_u32_mix(parent);
+    h ^= hash_u32_mix(slots + 0x9E3779B9u);
+    return hash_u32_mix(h);
+}
 
 static bool stack_pool_init(stack_pool_t *p) {
     p->cap = 64u;
+    p->bcap = 128u;
     p->nodes = (stack_node_t *)calloc(p->cap, sizeof(stack_node_t));
-    if (!p->nodes) return false;
+    p->buckets = (uint32_t *)calloc(p->bcap, sizeof(uint32_t));
+    if (!p->nodes || !p->buckets) {
+        free(p->nodes); free(p->buckets);
+        p->nodes = NULL; p->buckets = NULL;
+        return false;
+    }
     p->count = 1u; /* node 0 = empty stack */
     return true;
 }
 
 static void stack_pool_free(stack_pool_t *p) {
     free(p->nodes);
+    free(p->buckets);
     p->nodes = NULL;
+    p->buckets = NULL;
     p->count = 0;
     p->cap = 0;
+    p->bcap = 0;
 }
 
 static bool stack_cell_eq(stack_cell_t a, stack_cell_t b) {
     return a.kind == b.kind && a.sig_idx == b.sig_idx && a.sym_str == b.sym_str;
 }
 
-static bool stack_pool_push(stack_pool_t *p, uint32_t parent, stack_cell_t cell,
-                            uint32_t max_allowed, uint32_t *out_id) {
-    uint32_t h = p->nodes[parent].height;
-    if (h >= max_allowed || h >= NAPP_MAX_STACK) return false;
-    for (uint32_t i = 1; i < p->count; i++) {
-        if (p->nodes[i].parent == parent && stack_cell_eq(p->nodes[i].cell, cell)) {
-            *out_id = i;
-            return true;
-        }
+static bool stack_pool_rehash(stack_pool_t *p, uint32_t new_bcap) {
+    uint32_t *nb = (uint32_t *)calloc(new_bcap, sizeof(uint32_t));
+    if (!nb) return false;
+    uint32_t mask = new_bcap - 1u;
+    for (uint32_t id = 1u; id < p->count; id++) {
+        uint32_t idx = hash_stack_key(p->nodes[id].parent, p->nodes[id].cell) & mask;
+        while (nb[idx] != 0u) idx = (idx + 1u) & mask;
+        nb[idx] = id;
     }
+    free(p->buckets);
+    p->buckets = nb;
+    p->bcap = new_bcap;
+    return true;
+}
+
+static pool_status_t stack_pool_push(stack_pool_t *p, uint32_t parent, stack_cell_t cell,
+                                     uint32_t max_allowed, uint64_t *steps_used,
+                                     uint64_t max_steps, uint32_t *out_id) {
+    uint32_t h = p->nodes[parent].height;
+    if (h >= max_allowed || h >= NAPP_MAX_STACK) return POOL_ERR_VERIFY;
+
+    uint32_t mask = p->bcap - 1u;
+    uint32_t idx = hash_stack_key(parent, cell) & mask;
+    for (;;) {
+        if (++(*steps_used) > max_steps) return POOL_ERR_BUDGET;
+        uint32_t id = p->buckets[idx];
+        if (id == 0u) break;
+        if (p->nodes[id].parent == parent && stack_cell_eq(p->nodes[id].cell, cell)) {
+            *out_id = id;
+            return POOL_OK;
+        }
+        idx = (idx + 1u) & mask;
+    }
+
     if (p->count == p->cap) {
-        if (p->cap > UINT32_MAX / 2u) return false;
+        if (p->cap > UINT32_MAX / 2u) return POOL_ERR_OOM;
         uint32_t ncap = p->cap * 2u;
         stack_node_t *nn = (stack_node_t *)realloc(p->nodes, (size_t)ncap * sizeof(stack_node_t));
-        if (!nn) return false;
+        if (!nn) return POOL_ERR_OOM;
         p->nodes = nn;
         p->cap = ncap;
+    }
+    if ((uint64_t)(p->count + 1u) * 2ULL >= (uint64_t)p->bcap) {
+        if (p->bcap > UINT32_MAX / 2u) return POOL_ERR_OOM;
+        if (!stack_pool_rehash(p, p->bcap * 2u)) return POOL_ERR_OOM;
+        mask = p->bcap - 1u;
+        idx = hash_stack_key(parent, cell) & mask;
+        while (p->buckets[idx] != 0u) {
+            if (++(*steps_used) > max_steps) return POOL_ERR_BUDGET;
+            idx = (idx + 1u) & mask;
+        }
     }
     uint32_t id = p->count++;
     p->nodes[id].parent = parent;
     p->nodes[id].cell = cell;
     p->nodes[id].height = h + 1u;
+    p->buckets[idx] = id;
     *out_id = id;
-    return true;
+    return POOL_OK;
 }
 
 static bool env_pool_init(env_pool_t *p) {
     p->cap = 32u;
+    p->bcap = 64u;
     p->nodes = (env_node_t *)calloc(p->cap, sizeof(env_node_t));
-    if (!p->nodes) return false;
+    p->buckets = (uint32_t *)calloc(p->bcap, sizeof(uint32_t));
+    if (!p->nodes || !p->buckets) {
+        free(p->nodes); free(p->buckets);
+        p->nodes = NULL; p->buckets = NULL;
+        return false;
+    }
     p->count = 1u; /* node 0 = null/rootless parent */
     return true;
 }
 
 static void env_pool_free(env_pool_t *p) {
     free(p->nodes);
+    free(p->buckets);
     p->nodes = NULL;
+    p->buckets = NULL;
     p->count = 0;
     p->cap = 0;
+    p->bcap = 0;
 }
 
-static bool env_pool_intern(env_pool_t *p, uint32_t parent, uint32_t slots, uint32_t *out_id) {
-    if (slots > NAPP_MAX_LOCALS) return false;
-    for (uint32_t i = 1; i < p->count; i++) {
-        if (p->nodes[i].parent == parent && p->nodes[i].slots == slots) {
-            *out_id = i;
-            return true;
-        }
+static bool env_pool_rehash(env_pool_t *p, uint32_t new_bcap) {
+    uint32_t *nb = (uint32_t *)calloc(new_bcap, sizeof(uint32_t));
+    if (!nb) return false;
+    uint32_t mask = new_bcap - 1u;
+    for (uint32_t id = 1u; id < p->count; id++) {
+        uint32_t idx = hash_env_key(p->nodes[id].parent, p->nodes[id].slots) & mask;
+        while (nb[idx] != 0u) idx = (idx + 1u) & mask;
+        nb[idx] = id;
     }
+    free(p->buckets);
+    p->buckets = nb;
+    p->bcap = new_bcap;
+    return true;
+}
+
+static pool_status_t env_pool_intern(env_pool_t *p, uint32_t parent, uint32_t slots,
+                                     uint64_t *steps_used, uint64_t max_steps,
+                                     uint32_t *out_id) {
+    if (slots > NAPP_MAX_LOCALS) return POOL_ERR_VERIFY;
+
+    uint32_t mask = p->bcap - 1u;
+    uint32_t idx = hash_env_key(parent, slots) & mask;
+    for (;;) {
+        if (++(*steps_used) > max_steps) return POOL_ERR_BUDGET;
+        uint32_t id = p->buckets[idx];
+        if (id == 0u) break;
+        if (p->nodes[id].parent == parent && p->nodes[id].slots == slots) {
+            *out_id = id;
+            return POOL_OK;
+        }
+        idx = (idx + 1u) & mask;
+    }
+
     if (p->count == p->cap) {
-        if (p->cap > UINT32_MAX / 2u) return false;
+        if (p->cap > UINT32_MAX / 2u) return POOL_ERR_OOM;
         uint32_t ncap = p->cap * 2u;
         env_node_t *nn = (env_node_t *)realloc(p->nodes, (size_t)ncap * sizeof(env_node_t));
-        if (!nn) return false;
+        if (!nn) return POOL_ERR_OOM;
         p->nodes = nn;
         p->cap = ncap;
+    }
+    if ((uint64_t)(p->count + 1u) * 2ULL >= (uint64_t)p->bcap) {
+        if (p->bcap > UINT32_MAX / 2u) return POOL_ERR_OOM;
+        if (!env_pool_rehash(p, p->bcap * 2u)) return POOL_ERR_OOM;
+        mask = p->bcap - 1u;
+        idx = hash_env_key(parent, slots) & mask;
+        while (p->buckets[idx] != 0u) {
+            if (++(*steps_used) > max_steps) return POOL_ERR_BUDGET;
+            idx = (idx + 1u) & mask;
+        }
     }
     uint32_t id = p->count++;
     p->nodes[id].parent = parent;
     p->nodes[id].slots = slots;
+    p->buckets[idx] = id;
     *out_id = id;
-    return true;
+    return POOL_OK;
 }
 
 typedef struct {
@@ -290,9 +413,14 @@ static bool verify_pass1_abi(const napp_package_t *pkg,
             captured_parent = captured_env_for_func[fi];
         }
         uint32_t base_env = 0;
-        if (!env_pool_intern(&envs, captured_parent, f->local_count, &base_env)) {
-            set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, f->code_start,
-                           "Failed to intern base lexical env");
+        pool_status_t eps = env_pool_intern(&envs, captured_parent, f->local_count,
+                                            &out_ver->verify_steps_used, max_steps, &base_env);
+        if (eps != POOL_OK) {
+            set_verify_err(diag,
+                           eps == POOL_ERR_VERIFY ? NP_E_VERIFY : NP_E_RESOURCE,
+                           eps == POOL_ERR_BUDGET ? MVP_PROTO_VERIFY_LIMIT :
+                           (eps == POOL_ERR_OOM ? MVP_PROTO_OOM : MVP_PROTO_NONE),
+                           fi, f->code_start, "Failed to intern base lexical env");
             goto fail_p1;
         }
 
@@ -351,8 +479,16 @@ static bool verify_pass1_abi(const napp_package_t *pkg,
 
 #define V_PUSH(ckind, csig, csym) do { \
     stack_cell_t _c = { (ckind), (csig), (csym) }; \
-    if (!stack_pool_push(&stacks, st, _c, f->max_stack, &st)) { \
-        set_verify_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, gpc, "Operand stack exceeds FUNC maxStack or ABI cap"); \
+    pool_status_t _ps = stack_pool_push(&stacks, st, _c, f->max_stack, \
+                                        &out_ver->verify_steps_used, max_steps, &st); \
+    if (_ps != POOL_OK) { \
+        if (_ps == POOL_ERR_BUDGET) { \
+            set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_VERIFY_LIMIT, fi, gpc, "Verification work budget exceeded"); \
+        } else if (_ps == POOL_ERR_OOM) { \
+            set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, gpc, "OOM growing verifier stack pool"); \
+        } else { \
+            set_verify_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, gpc, "Operand stack exceeds FUNC maxStack or ABI cap"); \
+        } \
         fn_ok = false; \
     } \
 } while (0)
@@ -622,12 +758,19 @@ static bool verify_pass1_abi(const napp_package_t *pkg,
                         fn_ok = false;
                     }
                     break;
-                case NP_OP_ENV_ENTER:
-                    if (ins->x > NAPP_MAX_LOCALS || !env_pool_intern(&envs, env, ins->x, &env)) {
-                        set_verify_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, gpc, "ENV_ENTER invalid size");
+                case NP_OP_ENV_ENTER: {
+                    pool_status_t eps2 = env_pool_intern(&envs, env, ins->x,
+                                                         &out_ver->verify_steps_used, max_steps, &env);
+                    if (eps2 != POOL_OK) {
+                        set_verify_err(diag,
+                                       eps2 == POOL_ERR_VERIFY ? NP_E_VERIFY : NP_E_RESOURCE,
+                                       eps2 == POOL_ERR_BUDGET ? MVP_PROTO_VERIFY_LIMIT :
+                                       (eps2 == POOL_ERR_OOM ? MVP_PROTO_OOM : MVP_PROTO_NONE),
+                                       fi, gpc, "ENV_ENTER invalid size or verifier budget exceeded");
                         fn_ok = false;
                     }
                     break;
+                }
                 case NP_OP_ENV_EXIT:
                     if (env == base_env) {
                         set_verify_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, gpc, "ENV_EXIT underflows base frame env");
@@ -827,6 +970,11 @@ static bool verify_pass1_abi(const napp_package_t *pkg,
                                "Function must terminate with END");
                 fn_ok = false;
             }
+            if (fn_ok && peak_stack != f->max_stack) {
+                set_verify_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, f->code_start,
+                               "FUNC maxStack does not match exact static peak stack height");
+                fn_ok = false;
+            }
         }
 
         free(states);
@@ -854,6 +1002,8 @@ fail_p1:
 
 /* ---------------- Pass 2: Strict MVP Admission & CALL_REF Prover ---------------- */
 
+#define NAPP_MAX_PASS2_ARENA_BYTES (16ULL * 1024ULL * 1024ULL)
+
 typedef enum {
     PROV_UNKNOWN = 0,
     PROV_SCALAR,
@@ -874,15 +1024,22 @@ typedef struct {
 typedef struct {
     bool         visited;
     uint32_t     height;
-    prov_cell_t *cells; /* allocated length = max_stack */
+    prov_cell_t *cells; /* allocated length = ms */
 } prov_state_t;
 
 static bool prov_cell_eq(prov_cell_t a, prov_cell_t b) {
     return a.kind == b.kind && a.slot == b.slot && a.req_mask == b.req_mask && a.clean == b.clean;
 }
 
-static prov_cell_t prov_cell_join(prov_cell_t a, prov_cell_t b) {
+static prov_cell_t prov_cell_join(prov_cell_t a, prov_cell_t b,
+                                  bool *slot_escaped, uint32_t nloc) {
     if (prov_cell_eq(a, b)) return a;
+    if ((a.kind == PROV_SLOT_REF || a.kind == PROV_NEW_REF) && a.slot < nloc) {
+        slot_escaped[a.slot] = true;
+    }
+    if ((b.kind == PROV_SLOT_REF || b.kind == PROV_NEW_REF) && b.slot < nloc) {
+        slot_escaped[b.slot] = true;
+    }
     prov_cell_t u = { PROV_UNKNOWN, NAPP_NONE, 0u, false };
     return u;
 }
@@ -922,7 +1079,8 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
 }
 
 static bool is_mvp_scalar_type_kind(uint32_t kind) {
-    return kind == NP_TAG_INT || kind == NP_TAG_DEC || kind == NP_TAG_BYTE || kind == NP_TAG_CHAR;
+    /* DEC (binary64) is consistently excluded from narrow MVP (no float arithmetic) */
+    return kind == NP_TAG_INT || kind == NP_TAG_BYTE || kind == NP_TAG_CHAR;
 }
 
 static bool verify_pass2_mvp(const napp_package_t *pkg,
@@ -975,7 +1133,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 uint8_t tag = pkg->consts[ins->x].tag;
                 if (!is_mvp_scalar_type_kind(tag)) {
                     set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "Non-scalar CONST tag outside isolated MVP subset");
+                                   "Non-admitted CONST tag outside isolated MVP subset");
                     return false;
                 }
             }
@@ -1024,8 +1182,17 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
      */
     for (uint32_t fi = 0; fi < pkg->func_count; fi++) {
         const napp_func_t *f = &pkg->funcs[fi];
-        uint32_t ms = f->max_stack > 0u ? f->max_stack : 1u;
+        uint32_t ms = out_ver->computed_max_stack[fi] > 0u ? out_ver->computed_max_stack[fi] : 1u;
         uint32_t nloc = f->local_count;
+
+        uint64_t total_cells = 0, arena_bytes = 0;
+        if (!napp_checked_mul_u64((uint64_t)f->code_count, (uint64_t)ms, &total_cells) ||
+            !napp_checked_mul_u64(total_cells, (uint64_t)sizeof(prov_cell_t), &arena_bytes) ||
+            arena_bytes > NAPP_MAX_PASS2_ARENA_BYTES) {
+            set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_VERIFY_LIMIT, fi, f->code_start,
+                           "Pass 2 provenance arena exceeds hard memory cap");
+            return false;
+        }
 
         uint32_t *slot_func_id = (uint32_t *)malloc((size_t)(nloc > 0u ? nloc : 1u) * sizeof(uint32_t));
         uint32_t *slot_new_cnt = (uint32_t *)calloc(nloc > 0u ? nloc : 1u, sizeof(uint32_t));
@@ -1034,7 +1201,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         bool *slot_escaped     = (bool *)calloc(nloc > 0u ? nloc : 1u, sizeof(bool));
         bool *slot_read_data   = (bool *)calloc(nloc > 0u ? nloc : 1u, sizeof(bool));
         prov_state_t *pstates  = (prov_state_t *)calloc(f->code_count, sizeof(prov_state_t));
-        prov_cell_t  *arena    = (prov_cell_t *)calloc((size_t)f->code_count * (size_t)ms, sizeof(prov_cell_t));
+        prov_cell_t  *arena    = (prov_cell_t *)calloc((size_t)total_cells, sizeof(prov_cell_t));
         prov_cell_t  *work_stk = (prov_cell_t *)calloc(ms, sizeof(prov_cell_t));
         bool         *in_queue = (bool *)calloc(f->code_count, sizeof(bool));
         uint32_t     qcap      = f->code_count + 1u;
@@ -1260,7 +1427,8 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 } else {
                     bool changed = false;
                     for (uint32_t k = 0; k < h; k++) {
-                        prov_cell_t j = prov_cell_join(pstates[nl].cells[k], work_stk[k]);
+                        prov_cell_t j = prov_cell_join(pstates[nl].cells[k], work_stk[k],
+                                                       slot_escaped, nloc);
                         if (!prov_cell_eq(j, pstates[nl].cells[k])) {
                             pstates[nl].cells[k] = j;
                             changed = true;

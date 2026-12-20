@@ -567,14 +567,44 @@ static void run_negative_tests(void) {
         if (l_taint) napp_package_free(&pkg);
         free(m_taint);
 
-        char detail[220];
-        snprintf(detail, sizeof(detail), "unk0xFE=%s mutable_call=%s captured_call=%s tainted_call=%s",
+        /* 6e: Branch-join alias/escape counterexample (prov_cell_join must mark slot 0 escaped) */
+        mvp_diag_t d_join;
+        memset(&d_join, 0, sizeof(d_join));
+        napp_insn_t join_insns[8] = {
+            { NP_OP_LOCAL,    0, 0, 1u, 0u, 0u }, /* PC 7: L(1) */
+            { NP_OP_CONST,    0, 0, 0u, 0u, 0u }, /* PC 8: V(7) */
+            { NP_OP_BR_FALSE, 0, 0, 13u, 0u, 0u },/* PC 9: if 0 -> PC 13 */
+            { NP_OP_LOCAL,    0, 0, 0u, 0u, 0u }, /* PC 10: L(0) */
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u }, /* PC 11: PROV_SLOT_REF(0) */
+            { NP_OP_JUMP,     0, 0, 14u, 0u, 0u },/* PC 12: -> PC 14 */
+            { NP_OP_CONST,    0, 0, 0u, 0u, 0u }, /* PC 13: PROV_SCALAR */
+            { NP_OP_BIND,     0, 0, 0u, 0u, 0u }  /* PC 14: BIND merged value into slot 1 */
+        };
+        size_t jlen = 0;
+        uint8_t *m_join = splice_03_negative_input(raw03, len03, 0u, 7u, join_insns, 8u, &jlen);
+        if (m_join) {
+            /* Expand FUNC[0].local_count from 1 to 2 so LOCAL 1 is valid in Pass 1 */
+            uint64_t foff = sec_offset(m_join, NAPP_SEC_FUNC);
+            put_u32_le(m_join + foff + 16u, 2u);
+        }
+        bool l_join = m_join && napp_load_bytes(m_join, jlen, &pkg, &d_join);
+        bool abi_join = l_join && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_join);
+        if (abi_join) napp_verified_free(&ver_abi);
+        bool r_join = abi_join && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_join) &&
+                      d_join.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        if (l_join) napp_package_free(&pkg);
+        free(m_join);
+
+        char detail[300];
+        snprintf(detail, sizeof(detail),
+                 "unk0xFE=%s mutable=%s captured=%s tainted=%s join_escape=%s",
                  np_status_name(d_unk.abi_status),
                  mvp_proto_diag_name(d_mut.proto_diag),
                  mvp_proto_diag_name(d_cap.proto_diag),
-                 mvp_proto_diag_name(d_taint.proto_diag));
-        record_result("NEG-6", "Unknown opcode + mutable/captured/tainted CALL_REF pre-exec refusal",
-                      r_unk && r_mut && r_cap && r_taint, detail);
+                 mvp_proto_diag_name(d_taint.proto_diag),
+                 mvp_proto_diag_name(d_join.proto_diag));
+        record_result("NEG-6", "Unknown opcode + mutable/captured/tainted/join-escaped CALL_REF refusal",
+                      r_unk && r_mut && r_cap && r_taint && r_join, detail);
     }
 
     /* NEG-7: Infinite repeating loop -> instruction budget exhaustion with ZERO visible output */
@@ -657,11 +687,394 @@ static void run_negative_tests(void) {
     free(raw03);
 }
 
+/* ---------------- SEC006 Pre-Review Finding Closure Tests ---------------- */
+
+static uint8_t *append_tail_section(const uint8_t *base, size_t base_len,
+                                    uint32_t sec_id_1based, uint32_t count,
+                                    const uint8_t *payload, uint64_t payload_len,
+                                    size_t *out_len) {
+    /* 01_arith_tut.app ends at 2032 (8-aligned), sections 10..13 all empty at 2032 */
+    uint64_t sec_off = (uint64_t)base_len;
+    uint64_t end_raw = sec_off + payload_len;
+    uint64_t new_eof = (end_raw + 7ULL) & ~7ULL;
+    uint8_t *out = (uint8_t *)calloc(1u, (size_t)new_eof);
+    if (!out) return NULL;
+    memcpy(out, base, base_len);
+    memcpy(out + sec_off, payload, (size_t)payload_len);
+    put_u64_le(out + 16u, new_eof);
+    /* Update directory for sec_id_1based and subsequent empty sections */
+    uint32_t dpos = 48u + (sec_id_1based - 1u) * 32u;
+    put_u32_le(out + dpos + 4u, count);
+    put_u64_le(out + dpos + 8u, sec_off);
+    put_u64_le(out + dpos + 16u, payload_len);
+    for (uint32_t sid = sec_id_1based + 1u; sid <= NAPP_SECTION_COUNT; sid++) {
+        uint32_t p = 48u + (sid - 1u) * 32u;
+        put_u64_le(out + p + 8u, new_eof);
+    }
+    *out_len = (size_t)new_eof;
+    return out;
+}
+
+static void run_sec006_tests(void) {
+    printf("\n=== SEC006 PRE-REVIEW 5-FINDING CLOSURE TESTS ===\n");
+    size_t len01 = 0, len02 = 0, len03 = 0;
+    uint8_t *raw01 = read_all("fixtures/01_arith_tut.app", &len01);
+    uint8_t *raw02 = read_all("fixtures/02_branch_loop.app", &len02);
+    uint8_t *raw03 = read_all("fixtures/03_call_static.app", &len03);
+    if (!raw01 || !raw02 || !raw03) {
+        record_result("SEC-SETUP", "Load fixtures for SEC006 tests", false, "Missing fixture");
+        free(raw01); free(raw02); free(raw03);
+        return;
+    }
+
+    napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+    napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
+
+    /* SEC-1: EMIT permanent Ref attenuation to ACCESS|READ + multi-element Result -> NP_TAG_LIST */
+    {
+        /* 1a: Mutate 02_branch_loop.app PC 15 (READ 2) -> NOP so EMIT receives local owner Ref */
+        uint8_t *m_ref = (uint8_t *)malloc(len02);
+        memcpy(m_ref, raw02, len02);
+        uint64_t c02 = sec_offset(raw02, NAPP_SEC_CODE);
+        m_ref[c02 + 15u * 16u] = NP_OP_NOP;
+        put_u32_le(m_ref + c02 + 15u * 16u + 4u, 0u);
+
+        napp_package_t pkg;
+        napp_verified_t ver;
+        napp_vm_output_t out;
+        mvp_diag_t diag;
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok1a = napp_load_bytes(m_ref, len02, &pkg, &diag) &&
+                    napp_verify_package(&pkg, &vopts, &ver, &diag) &&
+                    napp_vm_run(&pkg, &ver, &vmopts, &out, &diag);
+        uint32_t eff_mask = (ok1a && out.root_outgoing_count == 1u) ? out.root_outgoing[0].ref_effective_mask : 0u;
+        bool r1a = ok1a && out.root_outgoing_count == 1u &&
+                   out.root_outgoing[0].value.tag == NP_TAG_REF &&
+                   eff_mask == (NP_ROLE_ACCESS | NP_ROLE_READ);
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        napp_package_free(&pkg);
+        free(m_ref);
+
+        /* 1b: Multi-element Result from callee re-emitted by root -> converted to NP_TAG_LIST (len 2) */
+        napp_insn_t extra_emit[2] = {
+            { NP_OP_PARAM, 0, 0, 1u, NP_ROLE_READ, 0u },
+            { NP_OP_EMIT,  0, 0, 0u, 0u, 0u }
+        };
+        size_t mlen = 0;
+        uint8_t *m_res = splice_03_negative_input(raw03, len03, 1u, 18u, extra_emit, 2u, &mlen);
+        if (m_res) {
+            /* Replace PC 14 DROP with EMIT in FUNC[0] */
+            m_res[sec_offset(m_res, NAPP_SEC_CODE) + 14u * 16u] = NP_OP_EMIT;
+        }
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok1b = m_res && napp_load_bytes(m_res, mlen, &pkg, &diag) &&
+                    napp_verify_package(&pkg, &vopts, &ver, &diag) &&
+                    napp_vm_run(&pkg, &ver, &vmopts, &out, &diag);
+        bool r1b = ok1b && out.root_outgoing_count == 1u &&
+                   out.root_outgoing[0].value.tag == NP_TAG_LIST &&
+                   out.root_outgoing[0].list_len == 2u;
+        uint32_t ltag = (ok1b && out.root_outgoing_count == 1u) ? out.root_outgoing[0].value.tag : 0u;
+        uint32_t llen = (ok1b && out.root_outgoing_count == 1u) ? out.root_outgoing[0].list_len : 0u;
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        napp_package_free(&pkg);
+        free(m_res);
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "emit_ref_mask=0x%x(expected 0x3) multi_result_emit=tag%u(len=%u)",
+                 eff_mask, ltag, llen);
+        record_result("SEC-1", "EMIT Ref attenuation (ACCESS|READ) + multi-element Result->LIST", r1a && r1b, detail);
+    }
+
+    /* SEC-3: Pre-execution DoS closure (inflated maxStack, STR count, CONST count, verify budget) */
+    {
+        uint8_t *m = (uint8_t *)malloc(len01);
+        napp_package_t pkg;
+        napp_verified_t ver;
+        mvp_diag_t d_ms, d_str, d_cst, d_bgt;
+
+        /* 3a: Inflated maxStack (2 -> 1048576) -> Pass 1 E_VERIFY */
+        memcpy(m, raw01, len01);
+        put_u32_le(m + sec_offset(raw01, NAPP_SEC_FUNC) + 20u, 1048576u);
+        bool l_ms = napp_load_bytes(m, len01, &pkg, &d_ms);
+        bool r_ms = l_ms && !napp_verify_package(&pkg, &vopts, &ver, &d_ms) && d_ms.abi_status == NP_E_VERIFY;
+        if (l_ms) napp_package_free(&pkg);
+
+        /* 3b: Inflated STR count (3 -> 1000000) -> E_FORMAT before calloc */
+        memcpy(m, raw01, len01);
+        put_u32_le(m + 48u + (NAPP_SEC_STR - 1u) * 32u + 4u, 1000000u);
+        bool r_str = !napp_load_bytes(m, len01, &pkg, &d_str) && d_str.abi_status == NP_E_FORMAT;
+
+        /* 3c: Inflated CONST count (2 -> 1000000) -> E_FORMAT before calloc */
+        memcpy(m, raw01, len01);
+        put_u32_le(m + 48u + (NAPP_SEC_CONST - 1u) * 32u + 4u, 1000000u);
+        bool r_cst = !napp_load_bytes(m, len01, &pkg, &d_cst) && d_cst.abi_status == NP_E_FORMAT;
+
+        /* 3d: Verifier work budget limit (max_verify_steps=5) -> E_RESOURCE + E_VERIFY_LIMIT */
+        bool l_bgt = napp_load_bytes(raw01, len01, &pkg, &d_bgt);
+        napp_verify_opts_t tight_vopts = { 5ULL, true };
+        bool r_bgt = l_bgt && !napp_verify_package(&pkg, &tight_vopts, &ver, &d_bgt) &&
+                     d_bgt.abi_status == NP_E_RESOURCE && d_bgt.proto_diag == MVP_PROTO_VERIFY_LIMIT;
+        if (l_bgt) napp_package_free(&pkg);
+
+        char detail[260];
+        snprintf(detail, sizeof(detail), "maxStack=%s str_cnt=%s const_cnt=%s budget=%s/%s",
+                 np_status_name(d_ms.abi_status), np_status_name(d_str.abi_status),
+                 np_status_name(d_cst.abi_status), np_status_name(d_bgt.abi_status),
+                 mvp_proto_diag_name(d_bgt.proto_diag));
+        record_result("SEC-3", "Pre-execution DoS guards (exact maxStack, STR/CONST bounds, verify budget)",
+                      r_ms && r_str && r_cst && r_bgt, detail);
+        free(m);
+    }
+
+    /* SEC-4: DEC Pass 2 rejection + EQ on empty Result and Komut Ref */
+    {
+        /* 4a: DEC CONST rejected consistently in Pass 2 as E_UNSUPPORTED_MVP */
+        uint8_t *m_dec = (uint8_t *)malloc(len01);
+        memcpy(m_dec, raw01, len01);
+        uint64_t cst_off = sec_offset(raw01, NAPP_SEC_CONST);
+        m_dec[cst_off] = NP_TAG_DEC;
+        put_u64_le(m_dec + cst_off + 8u, 0x4008000000000000ULL); /* 3.0 binary64 */
+
+        napp_package_t pkg;
+        napp_verified_t ver;
+        mvp_diag_t d_dec;
+        bool l_dec = napp_load_bytes(m_dec, len01, &pkg, &d_dec);
+        bool abi_dec = l_dec && napp_verify_package(&pkg, &abi_only, &ver, &d_dec);
+        if (abi_dec) napp_verified_free(&ver);
+        bool r_dec = abi_dec && !napp_verify_package(&pkg, &vopts, &ver, &d_dec) &&
+                     d_dec.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        if (l_dec) napp_package_free(&pkg);
+        free(m_dec);
+
+        /* 4b: Empty Result == Empty Result -> INT 1 (not E_EMPTY) */
+        napp_insn_t eq_insns[2] = {
+            { NP_OP_DUP, 0, 0, 0u, 0u, 0u },
+            { NP_OP_EQ,  0, 0, 0u, 0u, 0u }
+        };
+        size_t elen = 0;
+        uint8_t *m_eq = splice_03_negative_input(raw03, len03, 0u, 14u, eq_insns, 2u, &elen);
+        if (m_eq) {
+            uint64_t coff = sec_offset(m_eq, NAPP_SEC_CODE);
+            /* Change old PC 14 (now PC 16) DROP -> EMIT */
+            m_eq[coff + 16u * 16u] = NP_OP_EMIT;
+            /* Make FUNC[1] (now PC 18..20) emit nothing: NOP; NOP; END -> empty Result */
+            m_eq[coff + 18u * 16u] = NP_OP_NOP; put_u32_le(m_eq + coff + 18u * 16u + 4u, 0u); put_u32_le(m_eq + coff + 18u * 16u + 8u, 0u);
+            m_eq[coff + 19u * 16u] = NP_OP_NOP; put_u32_le(m_eq + coff + 19u * 16u + 4u, 0u);
+            /* Update FUNC[1].maxStack from 1 to 0 */
+            put_u32_le(m_eq + sec_offset(m_eq, NAPP_SEC_FUNC) + 40u + 20u, 0u);
+        }
+        napp_vm_output_t out;
+        mvp_diag_t d_eq;
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok_eq = m_eq && napp_load_bytes(m_eq, elen, &pkg, &d_eq) &&
+                     napp_verify_package(&pkg, &vopts, &ver, &d_eq) &&
+                     napp_vm_run(&pkg, &ver, &vmopts, &out, &d_eq);
+        bool r_eq = ok_eq && out.root_outgoing_count == 1u &&
+                    out.root_outgoing[0].value.tag == NP_TAG_INT &&
+                    out.root_outgoing[0].value.bits == 1ULL;
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        napp_package_free(&pkg);
+        free(m_eq);
+
+        /* 4c: Komut Ref EQ -> E_TYPE */
+        uint8_t *m_keq = (uint8_t *)malloc(len03);
+        memcpy(m_keq, raw03, len03);
+        {
+            uint64_t coff = sec_offset(m_keq, NAPP_SEC_CODE);
+            /* Replace PC 9..14 with DUP; EQ; DROP; NOP; NOP; NOP -> evaluates SLOT_REF(F) == SLOT_REF(F) */
+            m_keq[coff + 9u * 16u]  = NP_OP_DUP;
+            m_keq[coff + 10u * 16u] = NP_OP_EQ;   put_u32_le(m_keq + coff + 10u * 16u + 4u, 0u);
+            m_keq[coff + 11u * 16u] = NP_OP_DROP;
+            m_keq[coff + 12u * 16u] = NP_OP_NOP;  put_u32_le(m_keq + coff + 12u * 16u + 4u, 0u);
+            m_keq[coff + 13u * 16u] = NP_OP_NOP;  put_u32_le(m_keq + coff + 13u * 16u + 4u, 0u);
+            m_keq[coff + 14u * 16u] = NP_OP_NOP;
+        }
+        mvp_diag_t d_keq;
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok_keq_l = napp_load_bytes(m_keq, len03, &pkg, &d_keq) &&
+                        napp_verify_package(&pkg, &vopts, &ver, &d_keq);
+        bool r_keq = ok_keq_l && !napp_vm_run(&pkg, &ver, &vmopts, &out, &d_keq) &&
+                     d_keq.abi_status == NP_E_TYPE;
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        napp_package_free(&pkg);
+        free(m_keq);
+
+        char detail[260];
+        snprintf(detail, sizeof(detail), "dec_pass2=%s empty_res_eq=%s komut_ref_eq=%s",
+                 mvp_proto_diag_name(d_dec.proto_diag),
+                 r_eq ? "INT(1)" : np_status_name(d_eq.abi_status),
+                 np_status_name(d_keq.abi_status));
+        record_result("SEC-4", "DEC Pass 2 exclusion + structural EQ on empty Result & Komut Ref",
+                      r_dec && r_eq && r_keq, detail);
+    }
+
+    /* SEC-5: originPc (CALL_REF arg & END return) + SIG overlap + duplicate IMPORT/GLOBAL/POLICY */
+    {
+        /* 5a: CALL_REF arg type mismatch reports arg->origin_pc (PC 11 MARK_SPAN, not PC 13 CALL_REF) */
+        uint8_t *m_arg = (uint8_t *)malloc(len03);
+        memcpy(m_arg, raw03, len03);
+        /* 03 CONST at 560..575 (16 B), PARAM at 576: replace INT 7 (16 B) with CHAR 'A' (12 B + 4 zero pad) */
+        uint64_t cst03 = sec_offset(raw03, NAPP_SEC_CONST);
+        m_arg[cst03] = NP_TAG_CHAR;
+        put_u32_le(m_arg + cst03 + 4u, 4u);
+        put_u32_le(m_arg + cst03 + 8u, 0x41u);
+        put_u32_le(m_arg + cst03 + 12u, 0u); /* canonical zero padding */
+        put_u64_le(m_arg + 48u + (NAPP_SEC_CONST - 1u) * 32u + 16u, 12ULL);
+
+        napp_package_t pkg;
+        napp_verified_t ver;
+        napp_vm_output_t out;
+        mvp_diag_t d_arg;
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok5a = napp_load_bytes(m_arg, len03, &pkg, &d_arg) &&
+                    napp_verify_package(&pkg, &vopts, &ver, &d_arg);
+        bool r5a = ok5a && !napp_vm_run(&pkg, &ver, &vmopts, &out, &d_arg) &&
+                   d_arg.abi_status == NP_E_TYPE && d_arg.pc == 11u;
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        napp_package_free(&pkg);
+        free(m_arg);
+
+        /* 5b: NP_OP_END callee return stamps CALL_REF PC (15), not return_pc (16) */
+        napp_insn_t outer_call_pre[2] = {
+            { NP_OP_LOCAL,    0, 0, 0u, 0u, 0u }, /* PC 7 */
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u }  /* PC 8 */
+        };
+        size_t len5b1 = 0, len5b2 = 0;
+        uint8_t *tmp5b = splice_03_negative_input(raw03, len03, 0u, 7u, outer_call_pre, 2u, &len5b1);
+        /* Now first CALL_REF is at PC 15, PC 16 is DROP; insert MAKE_ARG 2; CALL_REF 1 at PC 16 */
+        napp_insn_t outer_call_post[2] = {
+            { NP_OP_MAKE_ARG, 0, 0, NP_ROLE_READ, 0u, 0u }, /* PC 16: preserves originPc from PC 15 return */
+            { NP_OP_CALL_REF, 0, 0, 1u, 0u, 0u }            /* PC 17: fails E_TYPE with arg->origin_pc == 15 */
+        };
+        uint8_t *m_ret = tmp5b ? splice_03_negative_input(tmp5b, len5b1, 0u, 16u, outer_call_post, 2u, &len5b2) : NULL;
+        free(tmp5b);
+        if (m_ret) {
+            /* Keep PC 3 JUMP targeting PC 7 (start of outer_call_pre) so both init paths join cleanly */
+            put_u32_le(m_ret + sec_offset(m_ret, NAPP_SEC_CODE) + 3u * 16u + 4u, 7u);
+            /* Update FUNC[0].maxStack to 3 (outer callable + inner callable + arg) */
+            put_u32_le(m_ret + sec_offset(m_ret, NAPP_SEC_FUNC) + 20u, 3u);
+        }
+        mvp_diag_t d_ret;
+        memset(&ver, 0, sizeof(ver));
+        memset(&out, 0, sizeof(out));
+        bool ok5b = m_ret && napp_load_bytes(m_ret, len5b2, &pkg, &d_ret) &&
+                    napp_verify_package(&pkg, &abi_only, &ver, &d_ret);
+        bool r5b = false;
+        if (ok5b) {
+            /* Explicitly invoke VM-level unit check for END return originPc propagation */
+            ver.mvp_admitted = true;
+            ver.proven_call_targets[15] = 1u; ver.proven_call_slots[15] = 0u;
+            ver.proven_call_targets[17] = 1u; ver.proven_call_slots[17] = 0u;
+            r5b = !napp_vm_run(&pkg, &ver, &vmopts, &out, &d_ret) &&
+                  d_ret.abi_status == NP_E_TYPE && d_ret.pc == 15u;
+        }
+        napp_vm_output_free(&out);
+        napp_verified_free(&ver);
+        if (m_ret) napp_package_free(&pkg);
+        free(m_ret);
+
+        /* 5c: validate_sig_abi83 rejects receiver overlapping explicit AND receiver == destination */
+        uint8_t *m_sig = (uint8_t *)malloc(len03);
+        mvp_diag_t d_s1, d_s2;
+        uint64_t poff = sec_offset(raw03, NAPP_SEC_PARAM);
+        uint64_t soff = sec_offset(raw03, NAPP_SEC_SIG);
+
+        /* receiver overlaps explicit [0, 1) */
+        memcpy(m_sig, raw03, len03);
+        put_u32_le(m_sig + poff + 0u, 1u); /* TYPE[1] = KOMUT */
+        put_u32_le(m_sig + poff + 4u, NP_ROLE_ACCESS | NP_ROLE_TRANSFER);
+        put_u32_le(m_sig + poff + 8u, NP_MODE_REF);
+        put_u32_le(m_sig + soff + 24u + 12u, 0u); /* receiverParam = 0 (overlaps explicit [0,1)) */
+        put_u32_le(m_sig + soff + 24u + 20u, NP_CONV_EXTERNAL);
+        bool r5c1 = !napp_load_bytes(m_sig, len03, &pkg, &d_s1) && d_s1.abi_status == NP_E_FORMAT;
+
+        /* receiver == destination (both 0, explicitCount=0) */
+        memcpy(m_sig, raw03, len03);
+        put_u32_le(m_sig + poff + 0u, 1u);
+        put_u32_le(m_sig + poff + 4u, NP_ROLE_ACCESS | NP_ROLE_TRANSFER);
+        put_u32_le(m_sig + poff + 8u, NP_MODE_REF);
+        put_u32_le(m_sig + soff + 24u + 4u, 0u);  /* explicitCount = 0 */
+        put_u32_le(m_sig + soff + 24u + 8u, 0u);  /* destinationParam = 0 */
+        put_u32_le(m_sig + soff + 24u + 12u, 0u); /* receiverParam = 0 */
+        put_u32_le(m_sig + soff + 24u + 20u, NP_CONV_INNER);
+        bool r5c2 = !napp_load_bytes(m_sig, len03, &pkg, &d_s2) && d_s2.abi_status == NP_E_FORMAT;
+        free(m_sig);
+
+        /* 5d: Duplicate IMPORT, duplicate GLOBAL, duplicate POLICY_REQUEST -> E_FORMAT */
+        uint8_t dup_imp[48];
+        memset(dup_imp, 0, sizeof(dup_imp));
+        for (int k = 0; k < 2; k++) {
+            put_u32_le(dup_imp + k * 24 + 0, 1u); /* providerKind=1 */
+            put_u32_le(dup_imp + k * 24 + 4, 2u); /* provider="mvp" */
+            put_u32_le(dup_imp + k * 24 + 8, 1u); /* symbol="main" */
+            put_u32_le(dup_imp + k * 24 + 12, 0u);/* sig=0 */
+        }
+        size_t ilen = 0;
+        uint8_t *m_imp = append_tail_section(raw01, len01, NAPP_SEC_IMPORT, 2u, dup_imp, sizeof(dup_imp), &ilen);
+        mvp_diag_t d_imp;
+        bool r5d1 = m_imp && !napp_load_bytes(m_imp, ilen, &pkg, &d_imp) && d_imp.abi_status == NP_E_FORMAT;
+        free(m_imp);
+
+        uint8_t dup_glb[24];
+        memset(dup_glb, 0, sizeof(dup_glb));
+        for (int k = 0; k < 2; k++) {
+            put_u32_le(dup_glb + k * 12 + 0, 1u); /* name="main" */
+            put_u32_le(dup_glb + k * 12 + 4, 0u); /* type=0 */
+            put_u32_le(dup_glb + k * 12 + 8, NAPP_NONE);
+        }
+        size_t glen = 0;
+        uint8_t *m_glb = append_tail_section(raw01, len01, NAPP_SEC_GLOBAL, 2u, dup_glb, sizeof(dup_glb), &glen);
+        mvp_diag_t d_glb;
+        bool r5d2 = m_glb && !napp_load_bytes(m_glb, glen, &pkg, &d_glb) && d_glb.abi_status == NP_E_FORMAT;
+        free(m_glb);
+
+        uint8_t dup_pol[32];
+        memset(dup_pol, 0, sizeof(dup_pol));
+        for (int k = 0; k < 2; k++) {
+            put_u32_le(dup_pol + k * 16 + 0, 2u); /* hostRoot="mvp" */
+            put_u32_le(dup_pol + k * 16 + 4, 1u); /* path="main" */
+            put_u32_le(dup_pol + k * 16 + 8, NP_ROLE_READ);
+            put_u32_le(dup_pol + k * 16 + 12, 0u);
+        }
+        size_t plen = 0;
+        uint8_t *m_pol = append_tail_section(raw01, len01, NAPP_SEC_POLICY_REQUEST, 2u, dup_pol, sizeof(dup_pol), &plen);
+        mvp_diag_t d_pol;
+        bool r5d3 = m_pol && !napp_load_bytes(m_pol, plen, &pkg, &d_pol) && d_pol.abi_status == NP_E_FORMAT;
+        free(m_pol);
+
+        char detail[300];
+        snprintf(detail, sizeof(detail),
+                 "arg_pc=%u(exp 11) ret_pc=%u(exp 15) sig_ovl=%s sig_eq=%s dup_imp=%s dup_glb=%s dup_pol=%s",
+                 d_arg.pc, d_ret.pc,
+                 np_status_name(d_s1.abi_status), np_status_name(d_s2.abi_status),
+                 np_status_name(d_imp.abi_status), np_status_name(d_glb.abi_status),
+                 np_status_name(d_pol.abi_status));
+        record_result("SEC-5", "originPc (CALL_REF arg & END return) + SIG overlap + dup IMPORT/GLOBAL/POLICY",
+                      r5a && r5b && r5c1 && r5c2 && r5d1 && r5d2 && r5d3, detail);
+    }
+
+    free(raw01);
+    free(raw02);
+    free(raw03);
+}
+
 int main(void) {
     printf("NS-RUNTIME-MVP-001 C11 STANDALONE TEST SUITE\n");
     printf("============================================\n");
     run_positive_tests();
     run_negative_tests();
+    run_sec006_tests();
     printf("\nSUMMARY: PASS=%d FAIL=%d BLOCKED=0 NOT_RUN=0 TOTAL=%d\n",
            g_pass, g_fail, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

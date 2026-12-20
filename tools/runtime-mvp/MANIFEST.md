@@ -41,9 +41,9 @@ Toolchain used:
 
 ## 2. True Admitted MVP Subset vs Rejected Surfaces
 
-- **Supported wire sections (nonempty):** `STR (1)`, `TYPE (2)`, `CONST (3, scalar INT/DEC/BYTE/CHAR)`, `PARAM (4, scalar Read-only VALUE)`, `SIG (5, ordinary receiverless/destinationless)`, `FUNC (6, root + proven capture-free local callable)`, `CODE (7)`, `SOURCE (8)`, `MAP (9)`.
+- **Supported wire sections (nonempty):** `STR (1)`, `TYPE (2)`, `CONST (3, scalar INT/BYTE/CHAR)`, `PARAM (4, scalar Read-only VALUE)`, `SIG (5, ordinary receiverless/destinationless)`, `FUNC (6, root + proven capture-free local callable)`, `CODE (7)`, `SOURCE (8)`, `MAP (9)`.
 - **Rejected nonempty sections (pre-execution `E_UNSUPPORTED_MVP` or `E_FORMAT`):** `IMPORT (10)`, `EXPORT (11, E_FORMAT for .app)`, `GLOBAL (12)`, `POLICY_REQUEST (13)`, and `NNBL` magic.
-- **Admitted opcodes (26):** `NOP (0x00)`, `CONST (0x01, scalar)`, `DROP (0x02)`, `DUP (0x03)`, `LOCAL (0x04, depth 0 only)`, `SLOT_REF (0x06)`, `NEW (0x07, local LIST or root-local KOMUT)`, `BIND (0x08)`, `READ (0x0C, role 2 only)`, `PARAM (0x0E, role 2 VALUE scalar)`, `MAKE_ARG (0x17, mask 2 scalar)`, `IS_INIT (0x1B)`, `MARK_SPAN (0x1F)`, `ADD (0x20)`, `SUB (0x21)`, `MUL (0x22)`, `DIV (0x23)`, `NEG (0x24)`, `EQ (0x25)`, `NOT (0x26)`, `JUMP (0x30)`, `BR_FALSE (0x31)`, `REPEAT_MARK (0x32)`, `EMIT (0x33)`, `END (0x34)`, and `CALL_REF (0x42)` **strictly gated by the 5-point full-package static provenance proof + live ABI §8.4 runtime checks**.
+- **Admitted opcodes (26):** `NOP (0x00)`, `CONST (0x01, INT/BYTE/CHAR)`, `DROP (0x02)`, `DUP (0x03)`, `LOCAL (0x04, depth 0 only)`, `SLOT_REF (0x06)`, `NEW (0x07, local LIST or root-local KOMUT)`, `BIND (0x08)`, `READ (0x0C, role 2 only)`, `PARAM (0x0E, role 2 VALUE scalar)`, `MAKE_ARG (0x17, mask 2 scalar)`, `IS_INIT (0x1B)`, `MARK_SPAN (0x1F)`, `ADD (0x20)`, `SUB (0x21)`, `MUL (0x22)`, `DIV (0x23)`, `NEG (0x24)`, `EQ (0x25)`, `NOT (0x26)`, `JUMP (0x30)`, `BR_FALSE (0x31)`, `REPEAT_MARK (0x32)`, `EMIT (0x33)`, `END (0x34)`, and `CALL_REF (0x42)` **strictly gated by the 5-point full-package static provenance proof + live ABI §8.4 runtime checks**.
 - **Rejected opcodes (pre-execution `E_UNSUPPORTED_MVP`):** `GLOBAL`, `CHILD`, `NEW_CHILD`, `HOST_REF`, `SELF`, `DESTINATION`, `LIST`, `GROUP`, `SELECT`, `ROW_TARGET`, `REPLACE`, `DESTROY`, `CLEAR_ROW`, `ENV_ENTER`, `ENV_EXIT`, `EXEC_BLOCK`, `HAS_CHILD`, `APPEND`, `SET_PAYLOAD`, `MAKE_ROW_ARG`, `PARAM_REF`, `PARAM_ROW`, `READ_ROW`, `PREP_INNER`, `CALL_STATIC`, `CALL_IMPORT`, `CALL_INNER`.
 - **Normative ABI enum separation:** `np_status` contains **only** normative ABI 1.1 codes `NP_OK (0) .. NP_E_NOT_CALLABLE (18)`. Prototype diagnostics (`E_UNSUPPORTED_MVP`, `E_TIMEOUT`, `E_OOM`, `E_VERIFY_LIMIT`) live in a separate `mvp_proto_diag_t` field.
 
@@ -51,7 +51,7 @@ Toolchain used:
 
 - **GCC 13.3.0 (`gcc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined`):**
   - Command: `make -C tools/runtime-mvp CC=gcc clean all test cli-smoke`
-  - Result: **EXIT 0**, 0 warnings, 0 ASan/UBSan/LSan errors, **PASS=12 FAIL=0 BLOCKED=0 NOT_RUN=0**.
+  - Result: **EXIT 0**, 0 warnings, 0 ASan/UBSan/LSan errors, **PASS=16 FAIL=0 BLOCKED=0 NOT_RUN=0** (4 positive fixtures + 8 mandatory negative cases + 4 SEC006 closure test groups, with finding 2 also covered in `NEG-6`).
 - **Clang 18 (`CC=clang`):**
   - Compiled all C11 translation units with `-std=c11 -Wall -Wextra -Werror` cleanly, but linking `-fsanitize=address,undefined` failed due to missing `libclang_rt.asan-x86_64.a` on host (`NOT_RUN` for Clang sanitizer execution; GCC ASan/UBSan executed and passed).
 

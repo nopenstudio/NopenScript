@@ -178,6 +178,7 @@ typedef struct {
     uint64_t            receiver_ref;
     uint32_t            func_idx;
     uint32_t            pc;
+    uint32_t            call_pc;
     uint32_t            return_pc;
     uint32_t            stack_base;
     uint32_t            local_count;
@@ -468,6 +469,377 @@ static bool vm_record_callee_log(vm_state_t *vm, const rt_frame_t *callee) {
     return true;
 }
 
+/* ---------------- Cycle-Safe Graph Scanners (BIND, EMIT, EQ) ---------------- */
+
+#define VM_GRAPH_MAX_VISITED 4096u
+#define VM_GRAPH_MAX_DEPTH   64u
+
+typedef struct {
+    uint64_t old_h;
+    uint64_t new_h;
+} vm_hmap_entry_t;
+
+typedef struct {
+    vm_hmap_entry_t *entries;
+    uint32_t         count;
+    uint32_t         cap;
+} vm_hmap_t;
+
+static bool vm_hmap_lookup(const vm_hmap_t *m, uint64_t old_h, uint64_t *out_new) {
+    for (uint32_t i = 0; i < m->count; i++) {
+        if (m->entries[i].old_h == old_h) {
+            if (out_new) *out_new = m->entries[i].new_h;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool vm_hmap_insert(vm_state_t *vm, vm_hmap_t *m, uint64_t old_h, uint64_t new_h) {
+    if (m->count >= VM_GRAPH_MAX_VISITED) return false;
+    if (m->count >= m->cap) {
+        uint32_t ncap = (m->cap == 0u) ? 16u : m->cap * 2u;
+        if (ncap > VM_GRAPH_MAX_VISITED) ncap = VM_GRAPH_MAX_VISITED;
+        vm_hmap_entry_t *ne = (vm_hmap_entry_t *)vm_arena_alloc(&vm->arena, (size_t)ncap * sizeof(vm_hmap_entry_t));
+        if (!ne) return false;
+        if (m->entries && m->count > 0u) {
+            memcpy(ne, m->entries, (size_t)m->count * sizeof(vm_hmap_entry_t));
+        }
+        m->entries = ne;
+        m->cap = ncap;
+    }
+    m->entries[m->count].old_h = old_h;
+    m->entries[m->count].new_h = new_h;
+    m->count++;
+    return true;
+}
+
+/* Iterative cycle-safe borrow escape check for BIND (ABI §8.4) */
+static bool vm_check_borrow_escape(vm_state_t *vm, np_value_t root_val,
+                                   np_status *err, mvp_proto_diag_t *proto_err) {
+    *err = NP_OK;
+    *proto_err = MVP_PROTO_NONE;
+
+    uint32_t wcap = 32u, wcnt = 0u;
+    np_value_t *work = (np_value_t *)vm_arena_alloc(&vm->arena, (size_t)wcap * sizeof(np_value_t));
+    if (!work) { *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false; }
+
+    vm_hmap_t visited = { NULL, 0u, 0u };
+    work[wcnt++] = root_val;
+
+    while (wcnt > 0u) {
+        np_value_t v = work[--wcnt];
+        if (v.tag == NP_TAG_RESULT && v.flags == 1u) {
+            np_value_t inner = { (uint8_t)v.aux, 0u, 0u, 0u, v.bits };
+            if (wcnt >= wcap) {
+                if (wcap >= VM_GRAPH_MAX_VISITED) { *err = NP_E_RESOURCE; return false; }
+                uint32_t ncap = wcap * 2u;
+                np_value_t *nw = (np_value_t *)vm_arena_alloc(&vm->arena, (size_t)ncap * sizeof(np_value_t));
+                if (!nw) { *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false; }
+                memcpy(nw, work, (size_t)wcnt * sizeof(np_value_t));
+                work = nw;
+                wcap = ncap;
+            }
+            work[wcnt++] = inner;
+            continue;
+        }
+        if (v.tag == NP_TAG_REF) {
+            if (vm_hmap_lookup(&visited, v.bits, NULL)) continue;
+            if (!vm_hmap_insert(vm, &visited, v.bits, v.bits)) {
+                *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false;
+            }
+            const rt_ref_t *r = (const rt_ref_t *)vm_resolve_handle(vm, v.bits, HOBJ_REF);
+            if (!r) { *err = NP_E_NULL; return false; }
+            if (r->borrow_frame_id != 0ULL) { *err = NP_E_PERMISSION; return false; }
+            const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(vm, r->entity, HOBJ_ENTITY);
+            const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(vm, r->route, HOBJ_PATH);
+            if (!ent || !path) { *err = NP_E_NULL; return false; }
+        } else if ((v.tag == NP_TAG_LIST || v.tag == NP_TAG_RESULT) && v.bits != 0ULL) {
+            if (vm_hmap_lookup(&visited, v.bits, NULL)) continue;
+            if (!vm_hmap_insert(vm, &visited, v.bits, v.bits)) {
+                *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false;
+            }
+            const rt_vector_t *vec = (const rt_vector_t *)vm_resolve_handle(vm, v.bits, HOBJ_VECTOR);
+            if (!vec) { *err = NP_E_NULL; return false; }
+            for (uint32_t i = 0; i < vec->length; i++) {
+                if (wcnt >= wcap) {
+                    if (wcap >= VM_GRAPH_MAX_VISITED) { *err = NP_E_RESOURCE; return false; }
+                    uint32_t ncap = wcap * 2u;
+                    if (ncap > VM_GRAPH_MAX_VISITED) ncap = VM_GRAPH_MAX_VISITED;
+                    np_value_t *nw = (np_value_t *)vm_arena_alloc(&vm->arena, (size_t)ncap * sizeof(np_value_t));
+                    if (!nw) { *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false; }
+                    memcpy(nw, work, (size_t)wcnt * sizeof(np_value_t));
+                    work = nw;
+                    wcap = ncap;
+                }
+                work[wcnt++] = vec->items[i];
+            }
+        } else if (v.tag == NP_TAG_KOMUT) {
+            if (vm_hmap_lookup(&visited, v.bits, NULL)) continue;
+            if (!vm_hmap_insert(vm, &visited, v.bits, v.bits)) {
+                *err = NP_E_RESOURCE; *proto_err = MVP_PROTO_OOM; return false;
+            }
+            const rt_closure_t *cl = (const rt_closure_t *)vm_resolve_handle(vm, v.bits, HOBJ_CLOSURE);
+            if (!cl) { *err = NP_E_NULL; return false; }
+            if (cl->owner_ref != 0ULL) {
+                if (wcnt >= wcap) { *err = NP_E_RESOURCE; return false; }
+                work[wcnt++] = (np_value_t){ NP_TAG_REF, 0u, 0u, 0u, cl->owner_ref };
+            }
+        }
+    }
+    return true;
+}
+
+/* Cycle-safe EMIT graph projection: rejects borrowed Refs, attenuates permanent Refs to ACCESS|READ */
+static bool vm_project_emit_rec(vm_state_t *vm, np_value_t v, vm_hmap_t *map, uint32_t depth,
+                                np_value_t *out_v, np_status *err, mvp_proto_diag_t *proto_err) {
+    if (depth > VM_GRAPH_MAX_DEPTH) {
+        *err = NP_E_RESOURCE;
+        return false;
+    }
+    if (v.tag == NP_TAG_RESULT && v.flags == 1u) {
+        np_value_t inner = { (uint8_t)v.aux, 0u, 0u, 0u, v.bits };
+        np_value_t proj;
+        if (!vm_project_emit_rec(vm, inner, map, depth + 1u, &proj, err, proto_err)) return false;
+        *out_v = make_singleton_result(proj);
+        return true;
+    }
+    if (v.tag == NP_TAG_REF) {
+        uint64_t mapped = 0ULL;
+        if (vm_hmap_lookup(map, v.bits, &mapped)) {
+            *out_v = (np_value_t){ NP_TAG_REF, 0u, 0u, 0u, mapped };
+            return true;
+        }
+        const rt_ref_t *r = (const rt_ref_t *)vm_resolve_handle(vm, v.bits, HOBJ_REF);
+        if (!r) { *err = NP_E_NULL; return false; }
+        if (r->borrow_frame_id != 0ULL) { *err = NP_E_PERMISSION; return false; }
+        const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(vm, r->entity, HOBJ_ENTITY);
+        const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(vm, r->route, HOBJ_PATH);
+        if (!ent || !path) { *err = NP_E_NULL; return false; }
+
+        uint32_t eff = path->approved_mask & r->ceiling & ent->ceiling;
+        uint32_t att = eff & (NP_ROLE_ACCESS | NP_ROLE_READ);
+
+        uint64_t new_path_h = 0ULL, new_ref_h = 0ULL;
+        rt_path_t *npath = NULL;
+        rt_ref_t *nref = NULL;
+        if (!vm_alloc_handle(vm, HOBJ_PATH, sizeof(rt_path_t), &new_path_h, (void **)&npath) ||
+            !vm_alloc_handle(vm, HOBJ_REF, sizeof(rt_ref_t), &new_ref_h, (void **)&nref)) {
+            *err = NP_E_RESOURCE;
+            *proto_err = MVP_PROTO_OOM;
+            return false;
+        }
+        /* Re-resolve after potential handle table growth */
+        r = (const rt_ref_t *)vm_resolve_handle(vm, v.bits, HOBJ_REF);
+        path = (const rt_path_t *)vm_resolve_handle(vm, r->route, HOBJ_PATH);
+        npath->parent_route = path->parent_route;
+        npath->root_anchor = path->root_anchor;
+        npath->symbol = path->symbol;
+        npath->approved_mask = att;
+        nref->entity = r->entity;
+        nref->route = new_path_h;
+        nref->borrow_frame_id = 0ULL;
+        nref->ceiling = att;
+        nref->policy_id = r->policy_id;
+
+        if (!vm_hmap_insert(vm, map, v.bits, new_ref_h)) {
+            *err = NP_E_RESOURCE;
+            *proto_err = MVP_PROTO_OOM;
+            return false;
+        }
+        *out_v = (np_value_t){ NP_TAG_REF, 0u, 0u, 0u, new_ref_h };
+        return true;
+    }
+    if ((v.tag == NP_TAG_LIST || v.tag == NP_TAG_RESULT) && v.bits != 0ULL) {
+        uint64_t mapped = 0ULL;
+        if (vm_hmap_lookup(map, v.bits, &mapped)) {
+            *out_v = (np_value_t){ v.tag, 0u, 0u, 0u, mapped };
+            return true;
+        }
+        const rt_vector_t *src = (const rt_vector_t *)vm_resolve_handle(vm, v.bits, HOBJ_VECTOR);
+        if (!src) { *err = NP_E_NULL; return false; }
+        uint32_t len = src->length;
+
+        uint64_t new_vec_h = 0ULL;
+        rt_vector_t *dst = NULL;
+        if (!vm_alloc_handle(vm, HOBJ_VECTOR, sizeof(rt_vector_t), &new_vec_h, (void **)&dst)) {
+            *err = NP_E_RESOURCE;
+            *proto_err = MVP_PROTO_OOM;
+            return false;
+        }
+        dst->length = len;
+        if (len > 0u) {
+            dst->items = (np_value_t *)vm_arena_alloc(&vm->arena, (size_t)len * sizeof(np_value_t));
+            if (!dst->items) {
+                *err = NP_E_RESOURCE;
+                *proto_err = MVP_PROTO_OOM;
+                return false;
+            }
+        }
+        /* Register before children so cycles terminate without infinite recursion */
+        if (!vm_hmap_insert(vm, map, v.bits, new_vec_h)) {
+            *err = NP_E_RESOURCE;
+            *proto_err = MVP_PROTO_OOM;
+            return false;
+        }
+        for (uint32_t i = 0; i < len; i++) {
+            /* Re-resolve src and dst in case handle table reallocated */
+            src = (const rt_vector_t *)vm_resolve_handle(vm, v.bits, HOBJ_VECTOR);
+            np_value_t elem_proj;
+            if (!vm_project_emit_rec(vm, src->items[i], map, depth + 1u, &elem_proj, err, proto_err)) {
+                return false;
+            }
+            dst = (rt_vector_t *)vm_resolve_handle(vm, new_vec_h, HOBJ_VECTOR);
+            dst->items[i] = elem_proj;
+        }
+        *out_v = (np_value_t){ v.tag, 0u, 0u, 0u, new_vec_h };
+        return true;
+    }
+    if (v.tag == NP_TAG_KOMUT) {
+        uint64_t mapped = 0ULL;
+        if (vm_hmap_lookup(map, v.bits, &mapped)) {
+            *out_v = (np_value_t){ NP_TAG_KOMUT, 0u, 0u, 0u, mapped };
+            return true;
+        }
+        const rt_closure_t *cl = (const rt_closure_t *)vm_resolve_handle(vm, v.bits, HOBJ_CLOSURE);
+        if (!cl) { *err = NP_E_NULL; return false; }
+        if (cl->owner_ref != 0ULL) {
+            np_value_t oref_in = { NP_TAG_REF, 0u, 0u, 0u, cl->owner_ref };
+            np_value_t oref_out;
+            if (!vm_project_emit_rec(vm, oref_in, map, depth + 1u, &oref_out, err, proto_err)) return false;
+            uint64_t ncl_h = 0ULL;
+            rt_closure_t *ncl = NULL;
+            if (!vm_alloc_handle(vm, HOBJ_CLOSURE, sizeof(rt_closure_t), &ncl_h, (void **)&ncl)) {
+                *err = NP_E_RESOURCE;
+                *proto_err = MVP_PROTO_OOM;
+                return false;
+            }
+            cl = (const rt_closure_t *)vm_resolve_handle(vm, v.bits, HOBJ_CLOSURE);
+            *ncl = *cl;
+            ncl->owner_ref = oref_out.bits;
+            if (!vm_hmap_insert(vm, map, v.bits, ncl_h)) {
+                *err = NP_E_RESOURCE;
+                *proto_err = MVP_PROTO_OOM;
+                return false;
+            }
+            *out_v = (np_value_t){ NP_TAG_KOMUT, 0u, 0u, 0u, ncl_h };
+            return true;
+        }
+    }
+    *out_v = v;
+    return true;
+}
+
+static bool vm_project_for_emit(vm_state_t *vm, np_value_t v, np_value_t *out_contrib,
+                                np_status *err, mvp_proto_diag_t *proto_err) {
+    *err = NP_OK;
+    *proto_err = MVP_PROTO_NONE;
+    /* ABI §1 & §3: unwrap singleton Result; empty and multi-element Result become LIST */
+    np_value_t top = v;
+    if (v.tag == NP_TAG_RESULT) {
+        if (v.flags == 1u) {
+            top = (np_value_t){ (uint8_t)v.aux, 0u, 0u, 0u, v.bits };
+        } else {
+            top = (np_value_t){ NP_TAG_LIST, 0u, 0u, 0u, v.bits };
+        }
+    }
+    vm_hmap_t map = { NULL, 0u, 0u };
+    return vm_project_emit_rec(vm, top, &map, 0u, out_contrib, err, proto_err);
+}
+
+/* Structural recursive equality per ABI 1.1 §3 */
+static np_value_t normalize_result_for_eq(np_value_t v) {
+    if (v.tag == NP_TAG_RESULT) {
+        if (v.flags == 1u) {
+            return (np_value_t){ (uint8_t)v.aux, 0u, 0u, 0u, v.bits };
+        }
+        return (np_value_t){ NP_TAG_LIST, 0u, 0u, 0u, v.bits };
+    }
+    return v;
+}
+
+static bool vm_values_equal_rec(const vm_state_t *vm, np_value_t a, np_value_t b,
+                                bool in_list, uint32_t depth,
+                                bool *out_eq, np_status *err) {
+    if (depth > VM_GRAPH_MAX_DEPTH) {
+        *err = NP_E_RESOURCE;
+        return false;
+    }
+    a = normalize_result_for_eq(a);
+    b = normalize_result_for_eq(b);
+
+    if (a.tag == NP_TAG_KOMUT || b.tag == NP_TAG_KOMUT ||
+        a.tag == NP_TAG_LVALUE || b.tag == NP_TAG_LVALUE ||
+        a.tag == NP_TAG_ARG || b.tag == NP_TAG_ARG) {
+        *err = NP_E_TYPE;
+        return false;
+    }
+    if (!in_list && (a.tag == NP_TAG_NULL || b.tag == NP_TAG_NULL)) {
+        *err = NP_E_NULL;
+        return false;
+    }
+    if (a.tag == NP_TAG_REF) {
+        const rt_ref_t *ra = (const rt_ref_t *)vm_resolve_handle(vm, a.bits, HOBJ_REF);
+        const rt_entity_t *ea = ra ? (const rt_entity_t *)vm_resolve_handle(vm, ra->entity, HOBJ_ENTITY) : NULL;
+        if (!ra || !ea) { *err = NP_E_NULL; return false; }
+        if (ea->closure != 0ULL) { *err = NP_E_TYPE; return false; }
+    }
+    if (b.tag == NP_TAG_REF) {
+        const rt_ref_t *rb = (const rt_ref_t *)vm_resolve_handle(vm, b.bits, HOBJ_REF);
+        const rt_entity_t *eb = rb ? (const rt_entity_t *)vm_resolve_handle(vm, rb->entity, HOBJ_ENTITY) : NULL;
+        if (!rb || !eb) { *err = NP_E_NULL; return false; }
+        if (eb->closure != 0ULL) { *err = NP_E_TYPE; return false; }
+    }
+    if (a.tag != b.tag) {
+        *out_eq = false;
+        return true;
+    }
+    switch (a.tag) {
+        case NP_TAG_NULL:
+            *out_eq = true;
+            return true;
+        case NP_TAG_INT:
+        case NP_TAG_BYTE:
+        case NP_TAG_CHAR:
+            *out_eq = (a.bits == b.bits);
+            return true;
+        case NP_TAG_DEC: {
+            double da = 0.0, db = 0.0;
+            memcpy(&da, &a.bits, sizeof(double));
+            memcpy(&db, &b.bits, sizeof(double));
+            *out_eq = (da == db); /* IEEE binary64: -0.0 == +0.0 is true */
+            return true;
+        }
+        case NP_TAG_REF: {
+            const rt_ref_t *ra = (const rt_ref_t *)vm_resolve_handle(vm, a.bits, HOBJ_REF);
+            const rt_ref_t *rb = (const rt_ref_t *)vm_resolve_handle(vm, b.bits, HOBJ_REF);
+            *out_eq = (ra->entity == rb->entity);
+            return true;
+        }
+        case NP_TAG_LIST: {
+            if (a.bits == 0ULL && b.bits == 0ULL) { *out_eq = true; return true; }
+            if (a.bits == 0ULL || b.bits == 0ULL) { *out_eq = false; return true; }
+            if (a.bits == b.bits) { *out_eq = true; return true; }
+            const rt_vector_t *va = (const rt_vector_t *)vm_resolve_handle(vm, a.bits, HOBJ_VECTOR);
+            const rt_vector_t *vb = (const rt_vector_t *)vm_resolve_handle(vm, b.bits, HOBJ_VECTOR);
+            if (!va || !vb) { *err = NP_E_NULL; return false; }
+            if (va->length != vb->length) { *out_eq = false; return true; }
+            for (uint32_t i = 0; i < va->length; i++) {
+                bool elem_eq = false;
+                if (!vm_values_equal_rec(vm, va->items[i], vb->items[i], true, depth + 1u, &elem_eq, err)) {
+                    return false;
+                }
+                if (!elem_eq) { *out_eq = false; return true; }
+            }
+            *out_eq = true;
+            return true;
+        }
+        default:
+            *err = NP_E_TYPE;
+            return false;
+    }
+}
+
 static bool copy_event_vec_to_output(const vm_state_t *vm, const rt_event_vec_t *src,
                                      napp_tut_record_t **out_arr, uint32_t *out_cnt) {
     *out_arr = NULL;
@@ -485,6 +857,17 @@ static bool copy_event_vec_to_output(const vm_state_t *vm, const rt_event_vec_t 
         arr[i].iteration = ev->iteration;
         arr[i].seq = ev->seq;
         arr[i].value = ev->contribution;
+        if (ev->contribution.tag == NP_TAG_REF) {
+            const rt_ref_t *r = (const rt_ref_t *)vm_resolve_handle(vm, ev->contribution.bits, HOBJ_REF);
+            const rt_entity_t *e = r ? (const rt_entity_t *)vm_resolve_handle(vm, r->entity, HOBJ_ENTITY) : NULL;
+            const rt_path_t *p = r ? (const rt_path_t *)vm_resolve_handle(vm, r->route, HOBJ_PATH) : NULL;
+            if (r && e && p) {
+                arr[i].ref_effective_mask = p->approved_mask & r->ceiling & e->ceiling;
+            }
+        } else if (ev->contribution.tag == NP_TAG_LIST && ev->contribution.bits != 0ULL) {
+            const rt_vector_t *vec = (const rt_vector_t *)vm_resolve_handle(vm, ev->contribution.bits, HOBJ_VECTOR);
+            if (vec) arr[i].list_len = vec->length;
+        }
     }
     *out_arr = arr;
     *out_cnt = src->count;
@@ -740,6 +1123,19 @@ bool napp_vm_run(const napp_package_t *pkg,
                 if (!lv) {
                     vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Stale Lvalue on BIND");
                     goto abort_clean;
+                }
+                {
+                    np_status berr = NP_OK;
+                    mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+                    if (!vm_check_borrow_escape(&vm, rhs, &berr, &bproto)) {
+                        vm_set_err(diag, berr, bproto, fi, pc,
+                                   berr == NP_E_PERMISSION
+                                       ? "Borrowed Ref cannot escape into permanent BIND"
+                                       : "Invalid or resource-exceeded RHS graph on BIND");
+                        goto abort_clean;
+                    }
+                    /* Re-resolve lv after potential arena growth during borrow scan */
+                    lv = (const rt_lvalue_t *)vm_resolve_handle(&vm, lval.bits, HOBJ_LVALUE);
                 }
                 if (rhs.tag == NP_TAG_REF) {
                     const rt_ref_t *sref = (const rt_ref_t *)vm_resolve_handle(&vm, rhs.bits, HOBJ_REF);
@@ -1006,21 +1402,17 @@ bool napp_vm_run(const napp_package_t *pkg,
             }
 
             case NP_OP_EQ: {
-                np_value_t rv, lv, ru, lu;
+                np_value_t rv, lv;
                 if (!vm_pop(&vm, &rv, NULL) || !vm_pop(&vm, &lv, NULL)) {
                     vm_set_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, pc, "Stack underflow on EQ");
                     goto abort_clean;
                 }
+                bool eq = false;
                 np_status err = NP_OK;
-                if (!unwrap_singleton_for_op(lv, &lu, &err) || !unwrap_singleton_for_op(rv, &ru, &err)) {
+                if (!vm_values_equal_rec(&vm, lv, rv, false, 0u, &eq, &err)) {
                     vm_set_err(diag, err, MVP_PROTO_NONE, fi, pc, "Invalid operand on EQ");
                     goto abort_clean;
                 }
-                if (lu.tag == NP_TAG_KOMUT || ru.tag == NP_TAG_KOMUT) {
-                    vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, pc, "Komut cannot be compared with EQ");
-                    goto abort_clean;
-                }
-                bool eq = (lu.tag == ru.tag && lu.bits == ru.bits);
                 np_value_t inner = { NP_TAG_INT, 0u, 0u, 0u, eq ? 1ULL : 0ULL };
                 if (!vm_push(&vm, make_singleton_result(inner), pc)) {
                     vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Stack overflow on EQ");
@@ -1085,26 +1477,16 @@ bool napp_vm_run(const napp_package_t *pkg,
                     vm_set_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, pc, "Stack underflow on EMIT");
                     goto abort_clean;
                 }
-                /* ABI §1 & §3 contribution conversion: unwrap singleton Result; empty Result -> empty LIST */
-                np_value_t contrib = v;
-                if (v.tag == NP_TAG_RESULT) {
-                    if (v.flags == 1u) {
-                        contrib = (np_value_t){ (uint8_t)v.aux, 0u, 0u, 0u, v.bits };
-                    } else if (v.bits == 0ULL) {
-                        contrib = (np_value_t){ NP_TAG_LIST, 0u, 0u, 0u, 0ULL };
-                    }
-                }
-                if (contrib.tag == NP_TAG_REF) {
-                    const rt_ref_t *r = (const rt_ref_t *)vm_resolve_handle(&vm, contrib.bits, HOBJ_REF);
-                    if (!r) {
-                        vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Stale Ref on EMIT");
-                        goto abort_clean;
-                    }
-                    if (r->borrow_frame_id != 0ULL) {
-                        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc,
-                                   "Borrowed Ref cannot escape via EMIT");
-                        goto abort_clean;
-                    }
+                /* ABI §1, §3, §8.4: cycle-safe borrow check, Ref attenuation to ACCESS|READ, multi-Result->LIST */
+                np_value_t contrib;
+                np_status eerr = NP_OK;
+                mvp_proto_diag_t eproto = MVP_PROTO_NONE;
+                if (!vm_project_for_emit(&vm, v, &contrib, &eerr, &eproto)) {
+                    vm_set_err(diag, eerr, eproto, fi, pc,
+                               eerr == NP_E_PERMISSION
+                                   ? "Borrowed Ref cannot escape via EMIT"
+                                   : "EMIT projection/attenuation failed");
+                    goto abort_clean;
                 }
                 if (vm.next_event_seq == UINT64_MAX) {
                     vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_NONE, fi, pc, "Tut event sequence overflow");
@@ -1158,31 +1540,28 @@ bool napp_vm_run(const napp_package_t *pkg,
                     goto abort_clean;
                 }
 
-                /* Pop explicit args (preserve order 0..nargs-1) */
+                /* Pop explicit args (preserve order 0..nargs-1) and their originPc shadow values */
                 rt_param_sidecar_t *sidecar = NULL;
+                np_value_t *arg_vals = NULL;
+                uint32_t *arg_origins = NULL;
                 if (nargs > 0u) {
                     sidecar = (rt_param_sidecar_t *)vm_arena_alloc(&vm.arena, (size_t)nargs * sizeof(rt_param_sidecar_t));
-                    if (!sidecar) {
-                        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Arena OOM on param sidecar");
-                        goto abort_clean;
-                    }
-                }
-                np_value_t *arg_vals = NULL;
-                if (nargs > 0u) {
                     arg_vals = (np_value_t *)vm_arena_alloc(&vm.arena, (size_t)nargs * sizeof(np_value_t));
-                    if (!arg_vals) {
-                        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Arena OOM on arg temp");
+                    arg_origins = (uint32_t *)vm_arena_alloc(&vm.arena, (size_t)nargs * sizeof(uint32_t));
+                    if (!sidecar || !arg_vals || !arg_origins) {
+                        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Arena OOM on CALL_REF arg temps");
                         goto abort_clean;
                     }
                     for (uint32_t k = nargs; k > 0u; k--) {
-                        vm_pop(&vm, &arg_vals[k - 1u], NULL);
+                        vm_pop(&vm, &arg_vals[k - 1u], &arg_origins[k - 1u]);
                     }
                 }
 
                 np_value_t callee_v;
-                vm_pop(&vm, &callee_v, NULL);
+                uint32_t callee_origin = pc;
+                vm_pop(&vm, &callee_v, &callee_origin);
                 if (callee_v.tag != NP_TAG_REF) {
-                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, pc,
+                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, callee_origin,
                                "CALL_REF operand is not a live Ref");
                     goto abort_clean;
                 }
@@ -1190,11 +1569,11 @@ bool napp_vm_run(const napp_package_t *pkg,
                 /* 1. Resolve live Ref + borrow lifetime */
                 const rt_ref_t *cref = (const rt_ref_t *)vm_resolve_handle(&vm, callee_v.bits, HOBJ_REF);
                 if (!cref) {
-                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Stale callable Ref handle");
+                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, callee_origin, "Stale callable Ref handle");
                     goto abort_clean;
                 }
                 if (!vm_is_frame_active(&vm, cref->borrow_frame_id)) {
-                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Expired callable borrow");
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, callee_origin, "Expired callable borrow");
                     goto abort_clean;
                 }
 
@@ -1202,29 +1581,29 @@ bool napp_vm_run(const napp_package_t *pkg,
                 const rt_entity_t *cent = (const rt_entity_t *)vm_resolve_handle(&vm, cref->entity, HOBJ_ENTITY);
                 const rt_path_t *cpath = (const rt_path_t *)vm_resolve_handle(&vm, cref->route, HOBJ_PATH);
                 if (!cent || !cpath) {
-                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed callable Entity or Path");
+                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, callee_origin, "Destroyed callable Entity or Path");
                     goto abort_clean;
                 }
                 const rt_root_anchor_t *canc = (const rt_root_anchor_t *)vm_resolve_handle(&vm, cpath->root_anchor, HOBJ_ROOT_ANCHOR);
                 if (!canc || canc->kind != 0u) {
-                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Callable root anchor invalid");
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, callee_origin, "Callable root anchor invalid");
                     goto abort_clean;
                 }
 
                 /* 3. Re-verify live lexical route & current binding matches selected Entity (ABI §8.4) */
                 const rt_env_t *cenv = (const rt_env_t *)vm_resolve_handle(&vm, canc->target, HOBJ_ENV);
                 if (!cenv || cpath->symbol >= cenv->slot_count || !cenv->init_bitmap[cpath->symbol]) {
-                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Callable lexical binding no longer live");
+                    vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, callee_origin, "Callable lexical binding no longer live");
                     goto abort_clean;
                 }
                 const rt_ref_t *live_slot_ref = (const rt_ref_t *)vm_resolve_handle(&vm, cenv->bound_refs[cpath->symbol].bits, HOBJ_REF);
                 if (!live_slot_ref || live_slot_ref->entity != cref->entity) {
-                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, pc,
+                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, callee_origin,
                                "Callable slot was rebound after target selection");
                     goto abort_clean;
                 }
                 if (cpath->symbol != expected_slot) {
-                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_UNSUPPORTED_MVP, fi, pc,
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_UNSUPPORTED_MVP, fi, callee_origin,
                                "Live callable route slot disagrees with static proof");
                     goto abort_clean;
                 }
@@ -1232,19 +1611,19 @@ bool napp_vm_run(const napp_package_t *pkg,
                 /* 4. Check live Call + Access grant (Read never substitutes for Call) */
                 uint32_t eff_grant = cpath->approved_mask & cref->ceiling & cent->ceiling;
                 if ((eff_grant & NP_ROLE_ACCESS) == 0u || (eff_grant & NP_ROLE_CALL) == 0u) {
-                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc,
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, callee_origin,
                                "Missing live Access/Call grant on CALL_REF");
                     goto abort_clean;
                 }
 
                 /* 5. Resolve live Closure and verify exact proven FUNC + structural SIG */
                 if (cent->closure == 0ULL) {
-                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, pc, "Entity has no callable closure");
+                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, callee_origin, "Entity has no callable closure");
                     goto abort_clean;
                 }
                 const rt_closure_t *cl = (const rt_closure_t *)vm_resolve_handle(&vm, cent->closure, HOBJ_CLOSURE);
                 if (!cl || cl->module != 0u || cl->owner_ref != 0ULL || cl->function != expected_target) {
-                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, pc,
+                    vm_set_err(diag, NP_E_NOT_CALLABLE, MVP_PROTO_NONE, fi, callee_origin,
                                "Live closure target disagrees with proven local capture-free FUNC");
                     goto abort_clean;
                 }
@@ -1255,27 +1634,29 @@ bool napp_vm_run(const napp_package_t *pkg,
                     goto abort_clean;
                 }
 
-                /* 6. Validate each explicit Arg (mode, exact runtime tag, role ceiling B) */
+                /* 6. Validate each explicit Arg (mode, exact runtime tag, role ceiling B), reporting arg->origin_pc */
                 for (uint32_t a = 0; a < nargs; a++) {
                     if (arg_vals[a].tag != NP_TAG_ARG) {
-                        vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, pc, "CALL_REF arg is not Arg handle");
+                        vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, arg_origins[a],
+                                   "CALL_REF arg is not Arg handle");
                         goto abort_clean;
                     }
                     const rt_arg_t *arg = (const rt_arg_t *)vm_resolve_handle(&vm, arg_vals[a].bits, HOBJ_ARG);
                     if (!arg) {
-                        vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Stale Arg handle on CALL_REF");
+                        vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, arg_origins[a],
+                                   "Stale Arg handle on CALL_REF");
                         goto abort_clean;
                     }
                     const napp_param_t *p = &pkg->params[csig->first_param + a];
                     const napp_type_t *pt = &pkg->types[p->type_idx];
                     if (p->mode != NP_MODE_VALUE || arg->operand.tag != (uint8_t)pt->kind) {
-                        vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, pc,
+                        vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, arg->origin_pc,
                                    "CALL_REF explicit argument tag/mode mismatch");
                         goto abort_clean;
                     }
                     uint32_t eff_b = arg->requested_mask & (NP_ROLE_READ | NP_ROLE_CONFIGURE);
                     if ((eff_b & p->required_roles) != p->required_roles) {
-                        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc,
+                        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, arg->origin_pc,
                                    "CALL_REF explicit argument role ceiling insufficient");
                         goto abort_clean;
                     }
@@ -1301,6 +1682,7 @@ bool napp_vm_run(const napp_package_t *pkg,
                     goto abort_clean;
                 }
 
+                fr->call_pc = pc;
                 fr->return_pc = next_pc;
                 rt_frame_t *cf = &vm.frames[vm.frame_depth++];
                 if (vm.frame_depth > vm.peak_frames) vm.peak_frames = vm.frame_depth;
@@ -1379,9 +1761,10 @@ bool napp_vm_run(const napp_package_t *pkg,
 
                 vm.frame_depth--;
                 rt_frame_t *caller = &vm.frames[vm.frame_depth - 1u];
+                uint32_t origin_call_pc = caller->call_pc;
                 caller->pc = caller->return_pc;
-                if (!vm_push(&vm, ret_val, caller->pc)) {
-                    vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller->func_idx, caller->pc,
+                if (!vm_push(&vm, ret_val, origin_call_pc)) {
+                    vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller->func_idx, origin_call_pc,
                                "Stack overflow pushing callee Result");
                     goto abort_clean;
                 }

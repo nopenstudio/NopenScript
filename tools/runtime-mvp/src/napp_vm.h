@@ -26,6 +26,8 @@ typedef struct {
     uint64_t   iteration;
     uint64_t   seq;
     np_value_t value;
+    uint32_t   ref_effective_mask; /* populated when value.tag == NP_TAG_REF */
+    uint32_t   list_len;           /* populated when value.tag == NP_TAG_LIST */
 } napp_tut_record_t;
 
 typedef struct {

@@ -120,15 +120,22 @@ static bool validate_param_abi81(const napp_package_t *pkg, const napp_param_t *
 
 static bool validate_sig_abi83(const napp_package_t *pkg, const napp_sig_t *s) {
     if (s->explicit_count > NAPP_MAX_LOCALS) return false;
+    uint32_t end_p = 0;
     if (s->explicit_count == 0) {
         if (s->first_param != 0) return false;
     } else {
-        uint32_t end_p = 0;
         if (!napp_checked_add_u32(s->first_param, s->explicit_count, &end_p)) return false;
         if (end_p > pkg->param_count) return false;
     }
     if (s->destination_param != NAPP_NONE && s->destination_param >= pkg->param_count) return false;
     if (s->receiver_param != NAPP_NONE && s->receiver_param >= pkg->param_count) return false;
+    if (s->receiver_param != NAPP_NONE && s->receiver_param == s->destination_param) return false;
+    if (s->explicit_count > 0) {
+        if (s->receiver_param != NAPP_NONE &&
+            s->receiver_param >= s->first_param && s->receiver_param < end_p) return false;
+        if (s->destination_param != NAPP_NONE &&
+            s->destination_param >= s->first_param && s->destination_param < end_p) return false;
+    }
     if (s->result_type >= pkg->type_count || pkg->types[s->result_type].kind != NP_TAG_RESULT) return false;
     if (s->convention > NP_CONV_INNER) return false;
 
@@ -366,6 +373,13 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
     /* 3. Section 1: STR (variable) */
     {
         const napp_section_dir_t *d = &out_pkg->dirs[NAPP_SEC_STR - 1];
+        uint64_t min_bytes = 0;
+        if (!napp_checked_mul_u64((uint64_t)d->count, 4ULL, &min_bytes) || min_bytes > d->length) {
+            set_fmt_err(diag, 48ULL + (NAPP_SEC_STR - 1ULL) * 32ULL + 4ULL,
+                        "STR count * 4 exceeds section byteLength");
+            napp_package_free(out_pkg);
+            return false;
+        }
         out_pkg->string_count = d->count;
         if (d->count > 0) {
             out_pkg->strings = (napp_str_t *)calloc(d->count, sizeof(napp_str_t));
@@ -483,6 +497,13 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
     /* 5. Section 3: CONST (variable) */
     {
         const napp_section_dir_t *d = &out_pkg->dirs[NAPP_SEC_CONST - 1];
+        uint64_t min_bytes = 0;
+        if (!napp_checked_mul_u64((uint64_t)d->count, 8ULL, &min_bytes) || min_bytes > d->length) {
+            set_fmt_err(diag, 48ULL + (NAPP_SEC_CONST - 1ULL) * 32ULL + 4ULL,
+                        "CONST count * 8 exceeds section byteLength");
+            napp_package_free(out_pkg);
+            return false;
+        }
         out_pkg->const_count = d->count;
         if (d->count > 0) {
             out_pkg->consts = (napp_const_t *)calloc(d->count, sizeof(napp_const_t));
@@ -970,6 +991,20 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
                     napp_package_free(out_pkg);
                     return false;
                 }
+                if (i > 0) {
+                    const napp_import_t *prev = &out_pkg->imports[i - 1];
+                    bool lt = (prev->provider_kind < im->provider_kind) ||
+                              (prev->provider_kind == im->provider_kind &&
+                               prev->provider_name_str < im->provider_name_str) ||
+                              (prev->provider_kind == im->provider_kind &&
+                               prev->provider_name_str == im->provider_name_str &&
+                               prev->symbol_str < im->symbol_str);
+                    if (!lt) {
+                        set_fmt_err(diag, pos, "Duplicate or unsorted canonical IMPORT key");
+                        napp_package_free(out_pkg);
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -1008,6 +1043,11 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
                     napp_package_free(out_pkg);
                     return false;
                 }
+                if (i > 0 && out_pkg->globals[i - 1].name_str >= g->name_str) {
+                    set_fmt_err(diag, pos, "Duplicate or unsorted canonical GLOBAL name");
+                    napp_package_free(out_pkg);
+                    return false;
+                }
             }
         }
     }
@@ -1038,6 +1078,17 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
                     set_fmt_err(diag, pos, "Invalid POLICY_REQUEST record");
                     napp_package_free(out_pkg);
                     return false;
+                }
+                if (i > 0) {
+                    const napp_policy_req_t *prev = &out_pkg->policies[i - 1];
+                    bool lt = (prev->host_root_str < pr->host_root_str) ||
+                              (prev->host_root_str == pr->host_root_str &&
+                               prev->path_str < pr->path_str);
+                    if (!lt) {
+                        set_fmt_err(diag, pos, "Duplicate or unsorted canonical POLICY_REQUEST key");
+                        napp_package_free(out_pkg);
+                        return false;
+                    }
                 }
             }
         }
