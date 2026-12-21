@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
-using Nopen.Compiler.Binding;
 using Nopen.Compiler.Emission;
 using Nopen.Compiler.Syntax;
 
@@ -19,12 +18,12 @@ internal sealed class V07CompileException(V07Diagnostic diagnostic) : Exception(
 }
 
 /// <summary>
-/// Semantic binder and ABI 1.1 IR lowerer for NopenScript v0.7.
+/// Semantic binder and ABI 1.1 IR lowerer for NopenScript.
 /// Produces verified AppIr consumed directly by AppEmitter.Write.
 /// </summary>
 internal static class V07Compiler
 {
-    private const uint None = AppLowering.None;
+    private const uint None = AppIr.None;
     private const int MaxRecords = 16_777_216;
     private const int MaxLocals = 65_535;
     internal const string PureDataWarningMessage = "Saf veride güvenlik operatörü gerekmez.";
@@ -36,13 +35,14 @@ internal static class V07Compiler
         IReadOnlySet<string>? exports,
         bool optimize,
         IReadOnlyList<IrPrimitiveExport>? primitives = null,
-        bool trustedLibrary = false)
+        bool trustedLibrary = false,
+        NstTable? table = null)
     {
         var warnings = new List<V07Diagnostic>();
         int tokenCount = 0;
         try
         {
-            var tokens = V07Lexer.Lex(source);
+            var tokens = V07Lexer.Lex(source, table);
             tokenCount = tokens.Length - 1;
             var program = V07Parser.Parse(source, tokens);
             var builder = new Builder(source, module, providers, exports, optimize, primitives ?? [], trustedLibrary, warnings);
@@ -85,7 +85,7 @@ internal static class V07Compiler
         internal int PolicyIndex { get; set; } = -1;
         internal int ParamOrdinal { get; set; }
         internal bool ParamIsDestination { get; set; }
-        internal V6ArgumentMode ParamMode { get; set; } = V6ArgumentMode.Value;
+        internal AbiArgumentMode ParamMode { get; set; } = AbiArgumentMode.Value;
         internal V07CallableDeclStmt? CallableAst { get; set; }
         internal bool Rebound { get; set; }
         internal bool IsStaticEligible { get; set; }
@@ -176,15 +176,8 @@ internal static class V07Compiler
             rootScope = NewScope(null);
 
             // Register nominal types from providers
-            foreach (var host in providers.Hosts)
-            {
-                if (host.EntityId.StartsWith("type:", StringComparison.Ordinal) &&
-                    host.NominalName is { } nomName && host.NominalModule is { } nomMod &&
-                    host.Path.Count == 1)
-                {
-                    nominalTypes[host.Path[0]] = new IrType(9, nomName, nomMod);
-                }
-            }
+            foreach (var (localName, nomType) in providers.NominalTypes)
+                nominalTypes[localName] = nomType;
 
             // Register imports, globals, policies in canonical sorted order
             var importIndexByEntity = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -207,11 +200,10 @@ internal static class V07Compiler
             }
 
             var zeroSpan = new SourceSpan(new(0, 1, 1), new(0, 1, 1));
-            foreach (var host in providers.Hosts)
+            foreach (var binding in providers.LocalBindings)
             {
-                if (host.Path.Count != 1) continue;
-                var localKey = host.Path[0];
-                if (importIndexByEntity.TryGetValue(host.EntityId, out int impIdx))
+                var localKey = binding.LocalName;
+                if (importIndexByEntity.TryGetValue(binding.EntityId, out int impIdx))
                 {
                     var sym = new Symbol(localKey, localKey, SymKind.Import, rootScope, zeroSpan)
                     {
@@ -220,7 +212,7 @@ internal static class V07Compiler
                     };
                     rootScope.Symbols[localKey] = sym;
                 }
-                else if (globalIndexByEntity.TryGetValue(host.EntityId, out int globIdx))
+                else if (globalIndexByEntity.TryGetValue(binding.EntityId, out int globIdx))
                 {
                     var g = globals[globIdx];
                     var sym = new Symbol(localKey, localKey, SymKind.Global, rootScope, zeroSpan)
@@ -230,7 +222,7 @@ internal static class V07Compiler
                     };
                     rootScope.Symbols[localKey] = sym;
                 }
-                else if (policyIndexByEntity.TryGetValue(host.EntityId, out int polIdx))
+                else if (policyIndexByEntity.TryGetValue(binding.EntityId, out int polIdx))
                 {
                     var p = policies[polIdx];
                     var sym = new Symbol(localKey, localKey, SymKind.HostRef, rootScope, zeroSpan)
@@ -446,23 +438,23 @@ internal static class V07Compiler
         {
             IrParameter? receiver = innerOwner is null
                 ? null
-                : new IrParameter(new IrType(9, innerOwner.CanonicalName, module), V6Rights.Inner, V6ArgumentMode.Ref);
+                : new IrParameter(new IrType(9, innerOwner.CanonicalName, module), AbiRights.Inner, AbiArgumentMode.Ref);
             IrParameter? destination = null;
             var explicitParams = new List<IrParameter>();
-            var convention = innerOwner is null ? V6CallConvention.Ordinary : V6CallConvention.Inner;
+            var convention = innerOwner is null ? AbiCallConvention.Ordinary : AbiCallConvention.Inner;
 
             for (int i = 0; i < fn.Parameters.Length; i++)
             {
                 var p = fn.Parameters[i];
                 var irType = ResolveTypeRef(p.Type);
                 bool isNominal = irType.Kind == 9;
-                var mode = isNominal ? V6ArgumentMode.Ref : V6ArgumentMode.Value;
-                var roles = isNominal ? V6Rights.Transfer : V6Rights.Read;
+                var mode = isNominal ? AbiArgumentMode.Ref : AbiArgumentMode.Value;
+                var roles = isNominal ? AbiRights.Transfer : AbiRights.Read;
                 int ordinal = i + 1;
 
                 bool isDest = innerOwner is not null && i == 0 && isNominal;
                 if (isDest)
-                    destination = new IrParameter(irType, V6Rights.Transfer, V6ArgumentMode.Ref);
+                    destination = new IrParameter(irType, AbiRights.Transfer, AbiArgumentMode.Ref);
                 else
                     explicitParams.Add(new IrParameter(irType, roles, mode));
 
@@ -1002,8 +994,8 @@ internal static class V07Compiler
         private void LowerDestroyStmt(V07DestroyStmt destroy, Scope scope, LowerContext c)
         {
             var sym = ResolveRefOperand(destroy.Target, scope, c, out _);
-            if (sym.Kind == SymKind.PureData || sym.Kind == SymKind.Parameter && sym.ParamMode == V6ArgumentMode.Value)
-                throw Fail("E_TYPE", $"Saf veri ('{sym.Name}') üzerinde 'yok et' kullanılamaz; yalnızca canlı NESNE yok edilebilir.", destroy.Span);
+            if (sym.Kind == SymKind.PureData || sym.Kind == SymKind.Parameter && sym.ParamMode == AbiArgumentMode.Value)
+                throw Fail("E_TYPE", $"Saf veri ('{sym.Name}') üzerinde 'sil' kullanılamaz; yalnızca canlı NESNE yok edilebilir.", destroy.Span);
             Emit(c, new(IrOp.Destroy, destroy.Span));
         }
 
@@ -1047,10 +1039,10 @@ internal static class V07Compiler
             V07GroupExpr g => IsPureDataExpr(g.Inner, scope),
             V07ParamExpr p => scope.EnclosingCallableScope is { } cs &&
                 p.Ordinal >= 1 && p.Ordinal <= cs.ParametersByOrdinal.Count &&
-                cs.ParametersByOrdinal[p.Ordinal - 1].ParamMode == V6ArgumentMode.Value,
+                cs.ParametersByOrdinal[p.Ordinal - 1].ParamMode == AbiArgumentMode.Value,
             V07NameExpr n => Lookup(scope, n.CanonicalName) is { } sym &&
                 (sym.Kind == SymKind.PureData ||
-                 (sym.Kind == SymKind.Parameter && sym.ParamMode == V6ArgumentMode.Value) ||
+                 (sym.Kind == SymKind.Parameter && sym.ParamMode == AbiArgumentMode.Value) ||
                  (sym.Kind == SymKind.Global && sym.InferredType?.Kind != 9)),
             V07EnterExpr e => ResolveEnterChildSymbol(e, scope) is { Kind: SymKind.PureData },
             _ => false
@@ -1194,7 +1186,7 @@ internal static class V07Compiler
                 case SymKind.PureData:
                     EmitSymbolPlace(sym, c, name.Span);
                     Emit(c, new(IrOp.SlotRef, name.Span));
-                    Emit(c, new(IrOp.Read, name.Span, (uint)V6Rights.Read));
+                    Emit(c, new(IrOp.Read, name.Span, (uint)AbiRights.Read));
                     return sym.InferredType;
 
                 case SymKind.Global:
@@ -1202,13 +1194,13 @@ internal static class V07Compiler
                         throw Fail("E_TYPE", $"Canlı nesne ('{name.RawName}') doğrudan değer/matematik işleminde kullanılamaz; '{name.RawName}'in değeri' rolü gereklidir.", name.Span);
                     EmitSymbolPlace(sym, c, name.Span);
                     Emit(c, new(IrOp.SlotRef, name.Span));
-                    Emit(c, new(IrOp.Read, name.Span, (uint)V6Rights.Read));
+                    Emit(c, new(IrOp.Read, name.Span, (uint)AbiRights.Read));
                     return sym.InferredType;
 
                 case SymKind.Parameter:
-                    if (sym.ParamMode != V6ArgumentMode.Value)
+                    if (sym.ParamMode != AbiArgumentMode.Value)
                         throw Fail("E_TYPE", $"Canlı nesne parametresi ('{name.RawName}') doğrudan değer işleminde kullanılamaz; ''in değeri' rolü gereklidir.", name.Span);
-                    Emit(c, new(IrOp.Parameter, name.Span, (uint)sym.ParamOrdinal, (uint)V6Rights.Read));
+                    Emit(c, new(IrOp.Parameter, name.Span, (uint)sym.ParamOrdinal, (uint)AbiRights.Read));
                     return sym.InferredType;
 
                 case SymKind.LiveObject:
@@ -1234,12 +1226,12 @@ internal static class V07Compiler
                 throw Fail("E_ARITY", $"{param.Ordinal}. Parametre bu fonksiyonun imzasında tanımlı değil.", param.Span);
 
             var psym = cs.ParametersByOrdinal[param.Ordinal - 1];
-            if (psym.ParamMode == V6ArgumentMode.Ref)
+            if (psym.ParamMode == AbiArgumentMode.Ref)
             {
                 if (param.Role == V07RoleKind.Read)
                 {
                     EmitSymbolRef(psym, c, param.Span);
-                    Emit(c, new(IrOp.Read, param.Span, (uint)V6Rights.Read));
+                    Emit(c, new(IrOp.Read, param.Span, (uint)AbiRights.Read));
                     return null;
                 }
                 if (param.Role is V07RoleKind.Transfer or V07RoleKind.Configure)
@@ -1250,7 +1242,7 @@ internal static class V07Compiler
                 throw Fail("E_TYPE", $"Canlı nesne parametresi ({param.Ordinal}. Parametre) için rol eki gereklidir.", param.Span);
             }
 
-            Emit(c, new(IrOp.Parameter, param.Span, (uint)psym.ParamOrdinal, (uint)V6Rights.Read));
+            Emit(c, new(IrOp.Parameter, param.Span, (uint)psym.ParamOrdinal, (uint)AbiRights.Read));
             return psym.InferredType;
         }
 
@@ -1260,7 +1252,7 @@ internal static class V07Compiler
             if (childSym.Kind == SymKind.PureData)
             {
                 Emit(c, new(IrOp.SlotRef, enter.ChildSpan));
-                Emit(c, new(IrOp.Read, enter.ChildSpan, (uint)V6Rights.Read));
+                Emit(c, new(IrOp.Read, enter.ChildSpan, (uint)AbiRights.Read));
                 return childSym.InferredType;
             }
             if (childSym.Kind == SymKind.LiveObject)
@@ -1321,7 +1313,7 @@ internal static class V07Compiler
         {
             var sym = Lookup(scope, rootName.CanonicalName)
                 ?? throw Fail("E_UNRESOLVED", $"Tanımsız nesne: '{rootName.RawName}'.", rootName.Span);
-            if (sym.Kind == SymKind.PureData || (sym.Kind == SymKind.Parameter && sym.ParamMode == V6ArgumentMode.Value))
+            if (sym.Kind == SymKind.PureData || (sym.Kind == SymKind.Parameter && sym.ParamMode == AbiArgumentMode.Value))
                 throw Fail("E_TYPE", $"Saf veri ('{rootName.RawName}') üzerinde 'daki/'taki (Enter) kullanılamaz.", rootName.Span);
             if (sym.Kind is not (SymKind.LiveObject or SymKind.HostRef or SymKind.Parameter))
                 throw Fail("E_TYPE", $"'{rootName.RawName}' canlı nesne değildir.", rootName.Span);
@@ -1343,7 +1335,7 @@ internal static class V07Compiler
             {
                 // Live object read: EkBakiye'nin değeri / Ekran'daki AltPanel'in değeri / bu'nun değeri
                 ResolveRefOperand(role.Operand, scope, c, out _);
-                Emit(c, new(IrOp.Read, role.RoleSpan, (uint)V6Rights.Read));
+                Emit(c, new(IrOp.Read, role.RoleSpan, (uint)AbiRights.Read));
                 return null;
             }
 
@@ -1505,7 +1497,7 @@ internal static class V07Compiler
             // Inspect target symbol without emitting yet so we can resolve inner verbs vs external/ordinary verbs!
             var targetSym = PeekRefSymbol(target, scope, c);
             if (targetSym is not null &&
-                (targetSym.Kind == SymKind.PureData || (targetSym.Kind == SymKind.Parameter && targetSym.ParamMode == V6ArgumentMode.Value)))
+                (targetSym.Kind == SymKind.PureData || (targetSym.Kind == SymKind.Parameter && targetSym.ParamMode == AbiArgumentMode.Value)))
             {
                 Warn("W_PURE_DATA_ROLE", PureDataWarningMessage, targetRoleSpan);
             }
@@ -1529,7 +1521,7 @@ internal static class V07Compiler
                 ResolveRefOperand(target, scope, c, out _);
                 Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verbSym.CanonicalName));
                 if (sig.Destination is { } destParam)
-                    LowerCallArgument(destination!, destParam, scope, c, forceRefRole: V6Rights.Transfer);
+                    LowerCallArgument(destination!, destParam, scope, c, forceRefRole: AbiRights.Transfer);
                 for (int i = 0; i < sig.Explicit.Count; i++)
                     LowerCallArgument(resolvedArgs[i], sig.Explicit[i], scope, c);
                 Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verbSym.CanonicalName));
@@ -1673,10 +1665,10 @@ internal static class V07Compiler
             _ => null
         };
 
-        private void LowerCallArgument(V07Expr arg, IrParameter param, Scope scope, LowerContext c, V6Rights? forceRefRole = null)
+        private void LowerCallArgument(V07Expr arg, IrParameter param, Scope scope, LowerContext c, AbiRights? forceRefRole = null)
         {
             var at = arg.Span;
-            if (param.Mode == V6ArgumentMode.Ref)
+            if (param.Mode == AbiArgumentMode.Ref)
             {
                 ResolveRefOperand(arg, scope, c, out _);
                 Emit(c, new(IrOp.MarkSpan, at));
@@ -1686,7 +1678,7 @@ internal static class V07Compiler
                 Emit(c, new(IrOp.MakeArg, at, (uint)roles));
                 return;
             }
-            if (param.Mode == V6ArgumentMode.Row)
+            if (param.Mode == AbiArgumentMode.Row)
             {
                 if (arg is not V07SelectExpr sel)
                     throw Fail("E_TYPE", "ROW parametresi için alt indis seçimi gereklidir.", at);
@@ -1714,14 +1706,14 @@ internal static class V07Compiler
             Emit(c, new(IrOp.MakeArg, at, (uint)param.Roles));
         }
 
-        private static V6Rights RoleToRight(V07RoleKind role) => role switch
+        private static AbiRights RoleToRight(V07RoleKind role) => role switch
         {
-            V07RoleKind.Read => V6Rights.Read,
-            V07RoleKind.Enter => V6Rights.Enter,
-            V07RoleKind.Transfer => V6Rights.Transfer,
-            V07RoleKind.Configure => V6Rights.Configure,
-            V07RoleKind.Inner => V6Rights.Inner,
-            _ => V6Rights.None
+            V07RoleKind.Read => AbiRights.Read,
+            V07RoleKind.Enter => AbiRights.Enter,
+            V07RoleKind.Transfer => AbiRights.Transfer,
+            V07RoleKind.Configure => AbiRights.Configure,
+            V07RoleKind.Inner => AbiRights.Inner,
+            _ => AbiRights.None
         };
 
         private int EmitPrimitive(IrPrimitiveExport prim, SourceSpan at)
@@ -1733,34 +1725,34 @@ internal static class V07Compiler
             switch (prim.Kind)
             {
                 case "read_row" when prim.Types.Count == 1:
-                    sig = new(V6CallConvention.Ordinary, null, null, [new(prim.Types[0], V6Rights.Read | V6Rights.Row, V6ArgumentMode.Row)]);
-                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ReadRow, at, (uint)V6Rights.Read), new(IrOp.Emit, at), new(IrOp.End, at)];
+                    sig = new(AbiCallConvention.Ordinary, null, null, [new(prim.Types[0], AbiRights.Read | AbiRights.Row, AbiArgumentMode.Row)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ReadRow, at, (uint)AbiRights.Read), new(IrOp.Emit, at), new(IrOp.End, at)];
                     break;
                 case "replace_row" when prim.Types.Count is 1 or 2:
-                    sig = new(V6CallConvention.Ordinary, null, null,
-                        [new(prim.Types[0], V6Rights.Configure | V6Rights.Row, V6ArgumentMode.Row),
-                         new(prim.Types.Count == 2 ? prim.Types[1] : prim.Types[0], V6Rights.Configure, V6ArgumentMode.Value)]);
-                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Configure), new(IrOp.Replace, at), new(IrOp.End, at)];
+                    sig = new(AbiCallConvention.Ordinary, null, null,
+                        [new(prim.Types[0], AbiRights.Configure | AbiRights.Row, AbiArgumentMode.Row),
+                         new(prim.Types.Count == 2 ? prim.Types[1] : prim.Types[0], AbiRights.Configure, AbiArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.Parameter, at, 2, (uint)AbiRights.Configure), new(IrOp.Replace, at), new(IrOp.End, at)];
                     break;
                 case "clear_row" when prim.Types.Count == 1:
-                    sig = new(V6CallConvention.Ordinary, null, null, [new(prim.Types[0], V6Rights.Configure | V6Rights.Row | V6Rights.Destroy, V6ArgumentMode.Row)]);
+                    sig = new(AbiCallConvention.Ordinary, null, null, [new(prim.Types[0], AbiRights.Configure | AbiRights.Row | AbiRights.Destroy, AbiArgumentMode.Row)]);
                     code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ClearRow, at), new(IrOp.End, at)];
                     break;
                 case "destroy" when prim.Types.Count == 1:
-                    sig = new(V6CallConvention.Ordinary, null, null, [new(prim.Types[0], V6Rights.Configure | V6Rights.Destroy, V6ArgumentMode.Ref)]);
+                    sig = new(AbiCallConvention.Ordinary, null, null, [new(prim.Types[0], AbiRights.Configure | AbiRights.Destroy, AbiArgumentMode.Ref)]);
                     code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Destroy, at), new(IrOp.End, at)];
                     break;
                 case "append" when prim.Types.Count == 2:
                     if (!trustedLibrary)
                         throw Fail("E_EMIT_UNSUPPORTED", "APPEND primitive requires --trusted-library on .nbl output.", at, "emit");
-                    sig = new(V6CallConvention.External, new(prim.Types[0], V6Rights.Transfer, V6ArgumentMode.Ref), null, [new(prim.Types[1], V6Rights.Read, V6ArgumentMode.Value)]);
-                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Read), new(IrOp.Append, at), new(IrOp.End, at)];
+                    sig = new(AbiCallConvention.External, new(prim.Types[0], AbiRights.Transfer, AbiArgumentMode.Ref), null, [new(prim.Types[1], AbiRights.Read, AbiArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)AbiRights.Read), new(IrOp.Append, at), new(IrOp.End, at)];
                     break;
                 case "set_payload" when prim.Types.Count == 2:
                     if (!trustedLibrary)
                         throw Fail("E_EMIT_UNSUPPORTED", "SET_PAYLOAD primitive requires --trusted-library on .nbl output.", at, "emit");
-                    sig = new(V6CallConvention.External, new(prim.Types[0], V6Rights.Configure, V6ArgumentMode.Ref), null, [new(prim.Types[1], V6Rights.Read, V6ArgumentMode.Value)]);
-                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Read), new(IrOp.SetPayload, at), new(IrOp.End, at)];
+                    sig = new(AbiCallConvention.External, new(prim.Types[0], AbiRights.Configure, AbiArgumentMode.Ref), null, [new(prim.Types[1], AbiRights.Read, AbiArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)AbiRights.Read), new(IrOp.SetPayload, at), new(IrOp.End, at)];
                     break;
                 default:
                     throw Fail("E_EMIT_UNSUPPORTED", $"Unsupported library primitive '{prim.Kind}'.", at, "emit");

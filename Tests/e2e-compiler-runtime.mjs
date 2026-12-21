@@ -1,4 +1,4 @@
-// NS-COMPILER-1.0 Block A: Live C# Compiler -> C11 Runtime (nopen-runtime) E2E Suite
+// Live C# Compiler (unified .ns standard) -> C11 Runtime (nopen-runtime) ABI 1.1 E2E Suite
 // Compiles genuine .ns sources with Nopen.Compiler.dll into real .nbl/.app packages
 // and executes them directly on Runtime/build/nopen-runtime (ASan/UBSan C11 VM).
 import assert from 'node:assert/strict';
@@ -122,10 +122,10 @@ try {
   test('E2E-01-ROW-OPS | PARAM_ROW, READ_ROW, REPLACE, CLEAR_ROW, MAKE_ROW_ARG (pos + neg)', () => {
     rowOpsLib = compileOk('rowops.ns', '', 'rowops.nbl', [
       '--module', 'rowops',
-      '--export', 'oku', '--export', 'değiştir', '--export', 'sil',
+      '--export', 'oku', '--export', 'değiştir', '--export', 'temizle',
       '--primitive', 'oku=read_row:int',
       '--primitive', 'değiştir=replace_row:int',
-      '--primitive', 'sil=clear_row:int',
+      '--primitive', 'temizle=clear_row:int',
     ]);
     const libOps = parseSection(rowOpsLib.bytes, 7, 16).rows.map(r => r[0]);
     assert.ok(libOps.includes(0x29), 'rowops.nbl must emit PARAM_ROW (0x29)');
@@ -137,21 +137,23 @@ try {
     // Positive: read_row -> replace_row (CoW preserves snapshot) -> read_row -> clear_row (preserves sibling)
     const pos = compileOk(
       'row_pos.ns',
-      'oluştur |Panel|. oluştur |Anlık|. ' +
-        'Panel: [[10, 20], [30, 40]]. Anlık: Panel in. ' +
-        '(Panel_2,1_in Oku)_1_ tut. ' +
-        '(Panel_2,1_ ile 99)u Değiştir. ' +
-        '(Panel_2,1_in Oku)_1_ tut. ' +
-        'Anlık_2,1_ tut. ' +
-        'Panel_2,1_i Sil. ' +
-        'Panel_2,2_ tut.',
+      `
+        oluştur |Panel|: [[10, 20], [30, 40]].
+        Anlık: Panel'in değeri.
+        Oku(Panel_2,1_) tut.
+        Değiştir(Panel_2,1_, 99).
+        Oku(Panel_2,1_) tut.
+        Anlık_2,1_ tut.
+        Temizle(Panel_2,1_).
+        (Panel'in değeri)_2,2_ tut.
+      `,
       'row_pos.app',
       [
         '--module', 'rowapp',
         '--reference', rowOpsLib.outPath,
         '--import', 'Oku', 'rowops', 'oku',
         '--import', 'Değiştir', 'rowops', 'değiştir',
-        '--import', 'Sil', 'rowops', 'sil',
+        '--import', 'Temizle', 'rowops', 'temizle',
       ]
     );
     const appCode = parseSection(pos.bytes, 7, 16).rows;
@@ -166,13 +168,17 @@ try {
     // Negative A: reading cleared NULL slot -> E_NULL (7), 0 side effects
     const negNull = compileOk(
       'row_neg_null.ns',
-      'oluştur |Panel|. Panel: [10, 20]. Panel_1_i Sil. (Panel_1_in Oku)_1_ tut.',
+      `
+        oluştur |Panel|: [10, 20].
+        Temizle(Panel_1_).
+        Oku(Panel_1_) tut.
+      `,
       'row_neg_null.app',
       [
         '--module', 'rowapp',
         '--reference', rowOpsLib.outPath,
         '--import', 'Oku', 'rowops', 'oku',
-        '--import', 'Sil', 'rowops', 'sil',
+        '--import', 'Temizle', 'rowops', 'temizle',
       ]
     );
     const runNull = runVm('run', ['--lib', rowOpsLib.outPath, negNull.outPath]);
@@ -183,7 +189,11 @@ try {
     // Negative B: dynamic out-of-bounds row replace -> runtime E_INDEX (8), 0 side effects
     const negIdx = compileOk(
       'row_neg_idx.ns',
-      'oluştur |Panel|. oluştur |I|. Panel: [10, 20]. I: ((2 ile 3)ın Hesap)_1_. (Panel_I in_ ile 99)u Değiştir.',
+      `
+        oluştur |Panel|: [10, 20].
+        I: Hesap(2, 3).
+        Değiştir(Panel_I_, 99).
+      `,
       'row_neg_idx.app',
       [
         '--module', 'rowapp',
@@ -203,7 +213,7 @@ try {
     assert.equal(runIdx.stdout, '');
   });
 
-  test('E2E-02-DESTROY | DESTROY (0x15) target + alias invalidation + missing Destroy grant', () => {
+  test('E2E-02-DESTROY | Native sil (DESTROY 0x15) + alias invalidation + missing Destroy grant', () => {
     destroyLib = compileOk('destroyops.ns', '', 'destroyops.nbl', [
       '--module', 'destroyops',
       '--export', 'yoket', '--export', 'konsolyoket',
@@ -214,19 +224,22 @@ try {
     assert.ok(libOps.includes(0x15), 'destroyops.nbl must emit DESTROY (0x15)');
     verifyPackage(destroyLib.outPath);
 
-    // Positive: invoke callable, destroy it, continue cleanly
+    // Positive: invoke callable, destroy with native `sil` operator, continue cleanly
     const pos = compileOk(
       'destroy_pos.ns',
-      'oluştur |G|: () { 7 tut. } G. G yi Sil. 100 tut.',
+      `
+        oluştur |G|: () { 7 tut. }
+        G.
+        G'yi sil.
+        100 tut.
+      `,
       'destroy_pos.app',
-      [
-        '--module', 'dapp',
-        '--reference', destroyLib.outPath,
-        '--import', 'Sil', 'destroyops', 'yoket',
-      ]
+      ['--module', 'dapp']
     );
-    verifyPackage(pos.outPath, [destroyLib.outPath]);
-    const runPos = runVm('run', ['--lib', destroyLib.outPath, pos.outPath]);
+    const posOps = parseSection(pos.bytes, 7, 16).rows.map(r => r[0]);
+    assert.ok(posOps.includes(0x15), "G'yi sil. must emit DESTROY (0x15)");
+    verifyPackage(pos.outPath);
+    const runPos = runVm('run', [pos.outPath]);
     assert.equal(runPos.status, 0, runPos.stderr);
     assert.equal(extractLine(runPos.stdout, 'ROOT_OUTGOING:'), '[100]');
     assert.equal(extractLine(runPos.stdout, 'ROOT_INCOMING:'), '[7]');
@@ -234,12 +247,18 @@ try {
     // Negative A: alias bound to G becomes E_NULL immediately after DESTROY
     const negAlias = compileOk(
       'destroy_neg_alias.ns',
-      'oluştur |G|: () { 7 tut. } oluştur |Ayna|. Ayna: G. G yi Sil. Ayna in tut.',
+      `
+        oluştur |G|: () { 7 tut. }
+        oluştur |Ayna|.
+        Ayna: G.
+        G'yi YokEt.
+        Ayna'nın değeri tut.
+      `,
       'destroy_neg_alias.app',
       [
         '--module', 'dapp',
         '--reference', destroyLib.outPath,
-        '--import', 'Sil', 'destroyops', 'yoket',
+        '--import', 'YokEt', 'destroyops', 'yoket',
       ]
     );
     const runAlias = runVm('run', ['--lib', destroyLib.outPath, negAlias.outPath]);
@@ -250,13 +269,13 @@ try {
     // Negative B: HOST_REF without Destroy bit granted -> E_PERMISSION (6), 0 side effects
     const negGrant = compileOk(
       'destroy_neg_grant.ns',
-      'Konsol u Sil.',
+      `Konsol'u KonsolYokEt.`,
       'destroy_neg_grant.app',
       [
         '--module', 'dapp',
         '--host-ref', 'Konsol', 'sys', 'konsol', '265', 'sys:konsol',
         '--reference', destroyLib.outPath,
-        '--import', 'Sil', 'destroyops', 'konsolyoket',
+        '--import', 'KonsolYokEt', 'destroyops', 'konsolyoket',
       ]
     );
     const runGrant = runVm('run', [
@@ -302,7 +321,13 @@ try {
 
     const pos = compileOk(
       'trusted_pos.ns',
-      'Konsol a (10)un Ekle. Konsol a (20)nin Ekle. Konsol in tut. Konsol u (77)nin Ata. Konsol in tut.',
+      `
+        Konsol'a 10 Ekle.
+        Konsol'a 20 Ekle.
+        Konsol'un değeri tut.
+        Konsol'u 77 Ata.
+        Konsol'un değeri tut.
+      `,
       'trusted_pos.app',
       [
         '--module', 'tapp',
@@ -324,7 +349,10 @@ try {
     // Negative C: missing Transfer grant on APPEND -> E_PERMISSION (6), 0 side effects
     const negPerm = compileOk(
       'trusted_neg_perm.ns',
-      'Konsol a (10)un Ekle. Konsol in tut.',
+      `
+        Konsol'a 10 Ekle.
+        Konsol'un değeri tut.
+      `,
       'trusted_neg_perm.app',
       [
         '--module', 'tapp',
@@ -344,13 +372,18 @@ try {
   });
 
   test('E2E-04-INNER-SELF-DESTINATION | PREP_INNER, CALL_INNER, SELF, DESTINATION (pos + neg)', () => {
-    // Positive A: Pure NopenScript object inner verb reading bu daki Panel in
+    // Positive A: Pure NopenScript object inner verb reading bu'daki Panel'in değeri
     const posInner = compileOk(
       'inner_pos.ns',
-      'oluştur |Ekran|: { oluştur |Panel|. ' +
-        'oluştur |Yenile|: Tam Sayı { bu daki Panel in + 1. Parametrenin tut. } ' +
-        'Panel: 40. } ' +
-        '(Ekran dan (2)nin Yenile)_1_ tut.',
+      `
+        oluştur |Ekran|: {
+          oluştur |Panel|: 40.
+          fiil oluştur |Yenile|: Tam Sayı artis {
+            (bu'daki Panel'in değeri + artis) tut.
+          }
+        }
+        (Ekran'dan 2 Yenile) tut.
+      `,
       'inner_pos.app',
       ['--module', 'innerapp']
     );
@@ -366,11 +399,16 @@ try {
     // Positive B: Inner verb with DESTINATION (0x0F) forwarding to trusted APPEND
     const posDest = compileOk(
       'inner_dest_pos.ns',
-      'oluştur |Ekran|: { oluştur |Panel|. ' +
-        'oluştur |Aktar|: KonsolTipi, Tam Sayı { ' +
-        '1. Parametreye ((bu daki Panel in + 2. Parametrenin)_1_)nin Ekle. } ' +
-        'Panel: 50. } ' +
-        'Ekran dan Konsol a (8)in Aktar. Konsol in tut.',
+      `
+        oluştur |Ekran|: {
+          oluştur |Panel|: 50.
+          fiil oluştur |Aktar|: KonsolTipi hedef, Tam Sayı artis {
+            hedef'e (bu'daki Panel'in değeri + artis) Ekle.
+          }
+        }
+        Ekran'dan Konsol'a 8 Aktar.
+        Konsol'un değeri tut.
+      `,
       'inner_dest_pos.app',
       [
         '--module', 'destapp',
@@ -395,18 +433,23 @@ try {
     assert.equal(extractLine(runDest.stdout, 'ROOT_OUTGOING:'), '[[58]]');
 
     // Negative A: bu outside receiver frame -> binder E_CONTEXT
-    const badSelf = compileRaw(writeSource('bad_self.ns', 'bu in tut.'), join(workDir, 'bad_self.app'), ['--module', 'innerapp']);
+    const badSelf = compileRaw(writeSource('bad_self.ns', "bu'nun değeri tut."), join(workDir, 'bad_self.app'), ['--module', 'innerapp']);
     assert.equal(badSelf.status, 1, badSelf.stderr);
     assert.match(badSelf.stderr, /E_CONTEXT/);
 
     // Negative B: destination without Transfer grant -> E_PERMISSION (6), 0 side effects
     const negDest = compileOk(
       'inner_dest_neg.ns',
-      'oluştur |Ekran|: { oluştur |Panel|. ' +
-        'oluştur |Aktar|: KonsolTipi, Tam Sayı { ' +
-        '1. Parametreye ((bu daki Panel in + 2. Parametrenin)_1_)nin Ekle. } ' +
-        'Panel: 50. } ' +
-        'Ekran dan Konsol a (8)in Aktar. Konsol in tut.',
+      `
+        oluştur |Ekran|: {
+          oluştur |Panel|: 50.
+          fiil oluştur |Aktar|: KonsolTipi hedef, Tam Sayı artis {
+            hedef'e (bu'daki Panel'in değeri + artis) Ekle.
+          }
+        }
+        Ekran'dan Konsol'a 8 Aktar.
+        Konsol'un değeri tut.
+      `,
       'inner_dest_neg.app',
       [
         '--module', 'destapp',
@@ -429,8 +472,12 @@ try {
   test('E2E-05-CALL-STATIC | CALL_STATIC (0x40) + capture-free Parent=NONE & rebind safety', () => {
     const pos = compileOk(
       'call_static_pos.ns',
-      'oluştur |Topla|: Tam Sayı, Tam Sayı { 1. Parametrenin + 2. Parametrenin tut. } ' +
-        '((19 ile 23)in Topla)_1_ tut.',
+      `
+        oluştur |Topla|: Tam Sayı a, Tam Sayı b {
+          (a + b) tut.
+        }
+        Topla(19, 23) tut.
+      `,
       'call_static_pos.app',
       ['--module', 'staticapp', '--optimize']
     );
@@ -448,9 +495,12 @@ try {
     // Safety check: rebound callable stays CALL_REF (0x42) even with --optimize and executes rebound target
     const rebound = compileOk(
       'call_static_rebind.ns',
-      'oluştur |F|: Tam Sayı { 1. Parametrenin + 1 tut. } ' +
-        'oluştur |G|: Tam Sayı { 1. Parametrenin + 10 tut. } ' +
-        'F: G. ((5)ın F)_1_ tut.',
+      `
+        oluştur |F|: Tam Sayı x { (x + 1) tut. }
+        oluştur |G|: Tam Sayı x { (x + 10) tut. }
+        F: G.
+        F(5) tut.
+      `,
       'call_static_rebind.app',
       ['--module', 'staticapp', '--optimize']
     );
@@ -466,8 +516,16 @@ try {
     // Positive A: unsorted --global inputs -> canonically sorted SEC 12 GLOBAL + relocated GLOBAL (0x05)
     const globApp = compileOk(
       'global_pos.ns',
-      'oluştur |Artır|: Tam Sayı { Beta: Beta in + 1. Parametrenin. Beta in tut. } ' +
-        'Alfa in tut. Zebra in tut. ((7)ın Artır)_1_ tut. Beta in tut.',
+      `
+        oluştur |Artır|: Tam Sayı artis {
+          Beta: Beta + artis.
+          Beta tut.
+        }
+        Alfa tut.
+        Zebra tut.
+        Artır(7) tut.
+        Beta tut.
+      `,
       'global_pos.app',
       [
         '--module', 'globapp', '--optimize',
@@ -490,14 +548,22 @@ try {
     // Positive B: GLOBAL state inside an .nbl library persists across CALL_IMPORT invocations
     const counterLib = compileOk(
       'counter_lib.ns',
-      'oluştur |Artır|: Tam Sayı { Sayaç: Sayaç ın + 1. Parametrenin. Sayaç ın tut. }',
+      `
+        oluştur |Artır|: Tam Sayı artis {
+          Sayaç: Sayaç + artis.
+          Sayaç tut.
+        }
+      `,
       'counter_lib.nbl',
       ['--module', 'counterlib', '--export', 'Artır', '--global', 'Sayaç:int=10']
     );
     verifyPackage(counterLib.outPath);
     const counterApp = compileOk(
       'counter_caller.ns',
-      '((5)ın Artır)_1_ tut. ((3)ün Artır)_1_ tut.',
+      `
+        Artır(5) tut.
+        Artır(3) tut.
+      `,
       'counter_caller.app',
       [
         '--module', 'countercaller',
@@ -513,7 +579,11 @@ try {
     // Positive C & Negative D: SEC 13 POLICY_REQUEST canonical sort + HOST_REF (0x0B) + default DENY
     const polApp = compileOk(
       'policy_pos.ns',
-      'Konsol a (5)in Ekle. Konsol in tut. Ekran in tut.',
+      `
+        Konsol'a 5 Ekle.
+        Konsol'un değeri tut.
+        Ekran'ın değeri tut.
+      `,
       'policy_pos.app',
       [
         '--module', 'polapp',
@@ -560,7 +630,7 @@ try {
   test('E2E-07-NBL-AND-NPM2-NATIVE | .nbl CALL_IMPORT + NPM2 native yazdır & row (pos + neg)', () => {
     const mathLib = compileOk(
       'mathlib.ns',
-      'oluştur |Katla|: Tam Sayı { 1. Parametrenin * 2 tut. }',
+      'oluştur |Katla|: Tam Sayı x { (x * 2) tut. }',
       'mathlib.nbl',
       ['--module', 'mathlib', '--export', 'Katla']
     );
@@ -568,13 +638,18 @@ try {
 
     const app = compileOk(
       'native_e2e.ns',
-      'oluştur |Panel|. oluştur |A|. oluştur |B|. oluştur |C|. oluştur |D|. ' +
-        'Panel: [10, 21]. ' +
-        'A: ((Panel_2_yi RowDoubler)_1_). ' +
-        'B: ((A in)ın Katla)_1_. ' +
-        'C: ((4 ile 2)ın Hesap)_1_. ' +
-        'D: (("merhaba_e2e")ın Yazdır)_1_. ' +
-        'A in tut. B in tut. Panel_2_ tut. C in tut. D in tut.',
+      `
+        oluştur |Panel|: [10, 21].
+        A: RowDoubler(Panel_2_).
+        B: Katla(A).
+        C: Hesap(4, 2).
+        D: Yazdır("merhaba_e2e").
+        A tut.
+        B tut.
+        (Panel'in değeri)_2_ tut.
+        C tut.
+        D tut.
+      `,
       'native_e2e.app',
       [
         '--module', 'nativee2e',

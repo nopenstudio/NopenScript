@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
-using Nopen.Compiler.Binding;
 using Nopen.Compiler.Syntax;
+using Nopen.Compiler.V07;
 
 namespace Nopen.Compiler.Emission;
 
@@ -51,15 +51,22 @@ internal static class PackageCatalog
         {
             if (name.Length == 0 || name.Contains('\0') ||
                 (!qualified && name.Contains('.')) ||
-                V6SyntaxContext.CanonicalSpelling(name) != name)
+                CanonicalNames.CanonicalSpelling(name) != name)
                 return false;
             // Canonical spelling already validates each pinned-Unicode word.
             // Core keywords are not identifier/module/export segments.
-            var tokens = Lexer.Lex(SourceText.FromUtf8(Utf8.GetBytes(name), "<package-name>"), SourceDialect.V60).Tokens;
-            return tokens.Take(tokens.Length - 1).All(t =>
-                t.Kind == TokenKind.Identifier || qualified && t.Kind == TokenKind.Dot);
+            foreach (var dotPart in qualified ? name.Split('.') : [name])
+            {
+                if (dotPart.Length == 0) return false;
+                foreach (var word in dotPart.Split(' '))
+                {
+                    if (word.Length == 0 || V07Lexer.IsCoreKeyword(word))
+                        return false;
+                }
+            }
+            return true;
         }
-        catch (Exception e) when (e is ArgumentException or SourceException) { return false; }
+        catch (ArgumentException) { return false; }
     }
 
     private sealed class Wire(string path)
@@ -205,8 +212,8 @@ internal static class PackageCatalog
             {
                 int at=p.At(i);uint role=U(at+4),mode=U(at+8);Zero(at+12);
                 if(role>1023||mode>2)throw Format("Invalid PARAM mask or mode.",at);
-                var parameter=new IrParameter(Type(U(at),at),(V6Rights)role,(V6ArgumentMode)mode);
-                try{IrVerifier.ValidateSignature(new(V6CallConvention.Ordinary,null,null,[parameter]));}
+                var parameter=new IrParameter(Type(U(at),at),(AbiRights)role,(AbiArgumentMode)mode);
+                try{IrVerifier.ValidateSignature(new(AbiCallConvention.Ordinary,null,null,[parameter]));}
                 catch(InvalidOperationException e){throw Format(e.Message,at);}
                 parameters[i]=parameter;
             }
@@ -221,7 +228,7 @@ internal static class PackageCatalog
                     dest!=None&&dest>=first&&(ulong)dest<(ulong)first+count||
                     receiver!=None&&receiver>=first&&(ulong)receiver<(ulong)first+count)
                     throw Format("Invalid SIG.",at);
-                var sig=new IrSignature((V6CallConvention)convention,
+                var sig=new IrSignature((AbiCallConvention)convention,
                     receiver==None?null:Param(receiver,at+12),dest==None?null:Param(dest,at+8),
                     parameters.AsSpan((int)first,(int)count).ToArray());
                 try{IrVerifier.ValidateSignature(sig);}

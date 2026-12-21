@@ -1,57 +1,84 @@
-# Nopen Script
+# NopenScript
 
-Nopen Script is a compiled-language project under design. The S1 compiler can emit standalone ABI 1.1 applications for a small subset of v6 source.
+NopenScript is a compiled programming language with a C# compiler (`Compiler/`) targeting the ABI 1.1 bytecode format (`.app` / `.nbl`) and a C11 virtual machine & embeddable runtime (`Runtime/`).
+
+All `.ns` source files compile directly with the single unified NopenScript standard (there is no legacy v6.0 mode, `--lang` flag, or `.ns7` extension split).
+
+## Core Language Model: Nesne – Veri – Operatör
+
+NopenScript is built around three core concepts:
+
+1. **Veri (Pure Data)** — Plain immutable-by-value variables bound directly with `:` (e.g., `Toplam Puan: 42.`, `Devam: Doğru.`, `Kullanıcı Adı: "Ali".`). Multi-word Turkish identifiers are supported; apostrophes (`'` / `’`) are forbidden inside variable, object, or parameter names.
+2. **Nesne (Live Object)** — Persistent stateful entities created with `oluştur |Ad|.` / `oluştur |Ad|: <değer>.` / `oluştur |Ad|: { ... }` and inner verbs declared with `fiil oluştur |Fiil|: ... { ... }`. Live objects are accessed through five attached apostrophe role suffixes (`'in değeri` Read, `'daki`/`'taki` Enter, `'a`/`'e` Transfer, `'ı`/`'i`/`'u`/`'ü` Configure, `'dan`/`'den` Inner) and explicitly destroyed with the single-word **`sil`** operator (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`).
+3. **Operatör (Operator)** — Single-word core keywords in the lexer (`oluştur`, `fiil`, `sil`, `ise`, `tekrarla`, `tut`, `değil`, `Doğru`, `Yanlış`, plus `ile`, `bu`). Note that `fiil oluştur` is two independent operators (`fiil` + `oluştur`) working side by side so each can be aliased independently via `.nst`.
+
+## `.nst` — Nopen Script Table (N-Way Operator Replacement Table)
+
+A `.nst` file is a plain-text UTF-8 table that binds additional single-word operator spellings to canonical single-word NopenScript operators:
+
+```text
+# Each non-empty, non-comment line has exact 2 fields: <canonical_operator> <binder>
+oluştur create
+oluştur yap
+fiil func
+sil destroy
+tut return
+ise if
+değil not
+tekrarla repeat
+Doğru true
+Yanlış false
+```
+
+Rules:
+- Empty lines and `#`-comment lines are ignored.
+- Every active line must have **exact 2 fields** (`<canonical_operator> <binder>`). Spaces, newlines, or apostrophes (`'` / `’`) inside names, unknown canonical operators, or lines with `< 2` or `> 2` columns are compile errors (`E_TABLE`).
+- **N-way mapping:** Original Turkish canonical operators always remain valid. Any number of binders (2, 10, 200+) may map to the same canonical operator; all lower to the canonical operator token in the Lexer.
+- **Collision rule:** Reusing a binder name or colliding with any existing canonical operator aborts compilation with the exact message: `İki aynı operatör adı bulunamaz`.
+- **Reserved keyword rule:** Every binder defined in `.nst` is a reserved keyword in that compilation and cannot be used as a variable, object, field, or parameter name.
+- **CLI & Project integration:**
+  - Single-file CLI: `nopen compile <source.ns> -o <out.app|out.nbl> [--table <file.nst>]` (also supported on `validate` and `diagnostics`).
+  - Project manifest (`nopen.project.json`): optional `"table": "nopen.nst"` field. `nopen new <name>` generates an empty `nopen.nst` and sets `"table": "nopen.nst"`. If the table file is empty or absent, standard Turkish is used.
+  - **Security:** `nopen.project.json` enforces project-root containment, relative-path-only checks, `..` traversal rejection, and symlink-escape protection (`E_SECURITY`) on `"table"`, `"entry"`, `"libsDir"`, `"assetsDir"`, and `"outDir"`.
 
 ## Components
 
-- `Compiler/` — C# source analysis, binding, and S1 application emission.
-- `Runtime/` — C runtime **skeleton**. Future compiled operations will be executed here, not Turkish source syntax.
-- `Specifications/FOUNDATION.md` — confirmed architectural rules and deliberately unresolved questions.
-- `Tests/` — build and smoke checks.
-- `.github/workflows/` — CI for both components.
+- `Compiler/` — C# (.NET 10) unified `.ns` Lexer/Parser/Binder, `.nst` table loader, ABI 1.1 IR verifier & `.app`/`.nbl` emitter, and project CLI (`new`, `build`, `run`, `compile`, `validate`, `diagnostics`, `inspect-library`).
+- `Runtime/` — C11 ABI 1.1 bytecode verifier, VM, GC, native NPM2 plugin loader, and embeddable C API (`include/nopen_embed.h`).
+- `Specifications/FOUNDATION.md` — Language contract and architectural boundaries.
+- `Specifications/NS-004-ABI-v1.1.md` — ABI 1.1 binary package and opcode specification.
+- `Tests/` — Lexer/`.nst` conformance suite, Compiler & Runtime smoke scripts, and live Compiler → C11 Runtime E2E suites.
+- `.github/workflows/` — CI workflows for Compiler, Runtime, and live E2E gates.
 
 ## Prerequisites
 
 - .NET **10 SDK**
-- CMake **3.20+** and a C11-capable C compiler (GCC/Clang/MSVC)
-- Bash for the convenience smoke scripts
+- CMake **3.20+** and a C11-capable compiler (`gcc` / `clang` / MSVC)
+- Node.js **22+** (for E2E suites)
 
-## Build and run
+## Quick Start
 
 ```sh
-dotnet build Compiler/Nopen.Compiler.csproj --configuration Release
-dotnet run --project Compiler/Nopen.Compiler.csproj --configuration Release --no-build -- --version
+# Build Compiler (Release)
+dotnet build Compiler/Nopen.Compiler.csproj -c Release -nologo
 
-cmake -S Runtime -B build/runtime -DCMAKE_BUILD_TYPE=Release
-cmake --build build/runtime --config Release
-ctest --test-dir build/runtime --output-on-failure
-./build/runtime/nopen-runtime --version
+# Build & test C11 Runtime (ASan/UBSan + embed API + CLI smoke)
+make -C Runtime CC=gcc clean all test cli-smoke
+
+# Create, build, and run a project
+dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- new merhaba
+dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- build merhaba
+dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- run merhaba
 ```
 
-On Windows, the CMake executable path depends on the chosen generator and configuration.
-
-Or run the independently usable smoke checks:
+## Verification Gates
 
 ```sh
 bash Tests/smoke-compiler.sh
+dotnet run --project Tests/Lexer --configuration Release
+make -C Runtime CC=gcc clean all test cli-smoke
 bash Tests/smoke-runtime.sh
+node Tests/e2e-compiler-runtime.mjs
+node Tests/e2e-v07-runtime.mjs
+node Tests/e2e-cli-project.mjs
 ```
-
-## S1 application emission
-
-Compile the example with the production CLI after the Release build.
-
-```sh
-dotnet run --project Compiler/Nopen.Compiler.csproj --configuration Release --no-build -- \
-  compile Examples/NS-009-S1/sample.ns -o ./demo.app --module demo
-cmp ./demo.app Tests/Golden/fixtures/demo.app
-node Tests/emitter-s1.mjs
-```
-
-The compiler produces a little-endian ABI 1.1 `.app` from the integrated v6 Binder result. S1 supports scalar literals, plain lists, parenthesized expressions, arithmetic, equality, negation, and `tut`. The optional module identifier defaults to `main`. Bindings, declarations, calls, selectors, and control flow are outside S1. Diagnostics go to standard error and failed compilation leaves an existing output untouched.
-
-The Runtime CLI currently supports `--version`. S1 verifies the application wire format and does not execute the generated file. The compiler's `0.0.0-foundation` version identifies the development stage.
-
-## Project discipline
-
-Confirmed rules are documented in [FOUNDATION.md](Specifications/FOUNDATION.md). Unresolved language behavior and the internal formats of `.app`, `.nbl`, and `.hardapp` are **not** decided by this scaffold. Feature work is proposed via reviewed pull requests, not direct development pushes to `main`.

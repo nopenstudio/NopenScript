@@ -1,20 +1,23 @@
-using Nopen.Compiler.Binding;
-using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
 
 internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol);
 internal sealed record GlobalSelection(string Name, IrType Type, IrConstant? Initial);
-internal sealed record HostRefSelection(string Local, string HostRoot, string Path, V6Rights Mask, IrType NominalType);
+internal sealed record HostRefSelection(string Local, string HostRoot, string Path, AbiRights Mask, IrType NominalType);
 internal sealed record NominalTypeSelection(string Local, IrType NominalType);
 internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
 internal sealed record ProviderExpectation(uint Kind, string Name, string LogicalPath);
-internal sealed record CompilationProviders(V6DeclarationInput Project,
-    IReadOnlyList<V6HostBinding> Hosts, IReadOnlyDictionary<string, IrImport> Imports, IReadOnlyList<ProviderStep> Plan)
+internal sealed record LocalProviderBinding(string LocalName, string EntityId);
+
+internal sealed record CompilationProviders(
+    IReadOnlyList<LocalProviderBinding> LocalBindings,
+    IReadOnlyDictionary<string, IrImport> Imports,
+    IReadOnlyList<ProviderStep> Plan)
 {
     internal IReadOnlyDictionary<string, IrGlobal> Globals { get; init; } = new Dictionary<string, IrGlobal>(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, IrPolicyRequest> Policies { get; init; } = new Dictionary<string, IrPolicyRequest>(StringComparer.Ordinal);
+    internal IReadOnlyDictionary<string, IrType> NominalTypes { get; init; } = new Dictionary<string, IrType>(StringComparer.Ordinal);
 
     // Explicit inputs are the complete build-time provider inventory. Reading
     // a package's IMPORT section never causes filesystem discovery.
@@ -52,8 +55,8 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
             }
         }
         // Every tie, including newly ready providers, uses the same ordinal ordering.
-        var order = Comparer<(uint Kind, string Name)>.Create((a,b) =>
-            a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind) : StringComparer.Ordinal.Compare(a.Name,b.Name));
+        var order = Comparer<(uint Kind, string Name)>.Create((a, b) =>
+            a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind) : StringComparer.Ordinal.Compare(a.Name, b.Name));
         var ready = new SortedSet<(uint Kind, string Name)>(order);
         var counts = edges.ToDictionary(pair => pair.Key, pair => pair.Value.Count);
         foreach (var pair in counts)
@@ -72,13 +75,14 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
         if (plan.Count != catalog.Count)
             throw Link(module, "Configured provider dependency graph contains a cycle.");
 
-        var surface = new List<V6ImportSurface>();
-        var hosts = new List<V6HostBinding>();
+        var bindings = new List<LocalProviderBinding>();
         var imports = new Dictionary<string, IrImport>(StringComparer.Ordinal);
         var globals = new Dictionary<string, IrGlobal>(StringComparer.Ordinal);
         var policies = new Dictionary<string, IrPolicyRequest>(StringComparer.Ordinal);
+        var nominalTypes = new Dictionary<string, IrType>(StringComparer.Ordinal);
         var localNames = new HashSet<string>(StringComparer.Ordinal);
         var targets = new HashSet<(uint Kind, string Provider, string Symbol)>();
+
         foreach (var selection in selections)
         {
             var local = Canonical(selection.Local, module);
@@ -86,17 +90,15 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
             var symbol = Canonical(selection.Symbol, module);
             var key = (Kind: selection.Kind, Name: provider);
             var signature = Lookup(key, symbol, module);
-            if (signature.Convention == V6CallConvention.Inner)
+            if (signature.Convention == AbiCallConvention.Inner)
                 throw Link(catalog[key].Path, "Inner native callables need an explicit owner/child manifest, not a bare import.");
             if (!localNames.Add(local) || !targets.Add((key.Kind, provider, symbol)))
                 throw Link(module, "Duplicate local import or provider/symbol mapping.");
             var identity = FormattableString.Invariant($"import:{selection.Kind}:{provider}:{symbol}");
-            var origin = V6DeclarationLocation.Package(catalog[key].Path);
-            surface.Add(new(local, V6DeclarationKind.Callable, identity, [], origin));
-            hosts.Add(new([local], identity, new(V6ValueKind.Command), null,
-                [ToBindingSignature(signature, identity)]));
+            bindings.Add(new(local, identity));
             imports.Add(identity, new(selection.Kind, provider, symbol, signature));
         }
+
         if (globalSelections is not null)
         {
             var seenGlobals = new HashSet<string>(StringComparer.Ordinal);
@@ -108,15 +110,11 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 if (g.Initial is { } init && g.Type.Kind != 9 && IrVerifier.ConstantTag(init.Kind) != g.Type.Kind)
                     throw Link(module, "Global initial constant disagrees with global type: " + name);
                 var identity = FormattableString.Invariant($"global:{name}");
-                var origin = V6DeclarationLocation.Package($"global:{module}:{name}");
-                surface.Add(new(name, V6DeclarationKind.Object, identity, [], origin));
-                var boundVal = g.Type.Kind == 9
-                    ? new V6BoundValue(V6ValueKind.Reference)
-                    : g.Initial is { } c ? ToBoundConstant(c) : new V6BoundValue(V6ValueKind.List, Items: []);
-                hosts.Add(new([name], identity, boundVal, g.Type.Name, [], false, g.Type.Module));
+                bindings.Add(new(name, identity));
                 globals.Add(identity, new(name, g.Type, g.Initial));
             }
         }
+
         if (hostRefSelections is not null)
         {
             var seenPolicies = new HashSet<(string Root, string Path)>();
@@ -131,12 +129,11 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 if (!localNames.Add(local) || !seenPolicies.Add((root, path)))
                     throw Link(module, "Duplicate host-ref local name or policy key: " + local);
                 var identity = FormattableString.Invariant($"policy:{root}:{path}");
-                var origin = V6DeclarationLocation.Package($"policy:{root}:{path}");
-                surface.Add(new(local, V6DeclarationKind.Object, identity, [], origin));
-                hosts.Add(new([local], identity, new(V6ValueKind.Reference), h.NominalType.Name, [], false, h.NominalType.Module));
+                bindings.Add(new(local, identity));
                 policies.Add(identity, new(root, path, h.Mask, h.NominalType));
             }
         }
+
         if (nominalTypeSelections is not null)
         {
             foreach (var nt in nominalTypeSelections)
@@ -146,12 +143,16 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                     throw Link(module, "Invalid nominal type declaration: " + local);
                 if (!localNames.Add(local))
                     throw Link(module, "Duplicate local nominal type name: " + local);
-                var identity = FormattableString.Invariant($"type:{nt.NominalType.Module}:{nt.NominalType.Name}");
-                var origin = V6DeclarationLocation.Package(identity);
-                surface.Add(new(local, V6DeclarationKind.NominalType, identity, [], origin));
+                nominalTypes.Add(local, nt.NominalType);
             }
         }
-        return new(new(module, false, surface, []), hosts, imports, plan) { Globals = globals, Policies = policies };
+
+        return new(bindings, imports, plan)
+        {
+            Globals = globals,
+            Policies = policies,
+            NominalTypes = nominalTypes
+        };
 
         void Register(ProviderCatalog provider)
         {
@@ -167,6 +168,7 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 !catalog.TryAdd((provider.Kind, provider.Module), provider))
                 throw Link(provider.Path, "Duplicate provider or self-module reference.");
         }
+
         IrSignature Lookup((uint Kind, string Name) key, string symbol, string context)
         {
             if (!catalog.TryGetValue(key, out var provider))
@@ -181,7 +183,7 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
     {
         try
         {
-            string key = V6SyntaxContext.CanonicalSpelling(raw);
+            string key = CanonicalNames.CanonicalSpelling(raw);
             if (PackageCatalog.IsCanonicalName(key)) return key;
         }
         catch (ArgumentException) { }
@@ -192,38 +194,11 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
     {
         try
         {
-            string key = V6SyntaxContext.CanonicalSpelling(raw);
+            string key = CanonicalNames.CanonicalSpelling(raw);
             if (PackageCatalog.IsCanonicalName(key, qualified: true)) return key;
         }
         catch (ArgumentException) { }
         throw Link(context, "Invalid canonical host policy path.");
-    }
-
-    private static V6BoundValue ToBoundConstant(IrConstant item) => item.Kind switch
-    {
-        ConstantKind.Null => new(V6ValueKind.Null),
-        ConstantKind.Integer => new(V6ValueKind.Int, item.Bits),
-        ConstantKind.Decimal => new(V6ValueKind.Decimal, BitConverter.Int64BitsToDouble(item.Bits)),
-        ConstantKind.Byte => new(V6ValueKind.Byte, (byte)item.Bits),
-        ConstantKind.Character => new(V6ValueKind.Character, new System.Text.Rune((int)item.Bits).ToString()),
-        ConstantKind.Text => new(V6ValueKind.Text, item.Text),
-        ConstantKind.List => new(V6ValueKind.List, Items: (item.Items ?? []).Select(ToBoundConstant).ToArray()),
-        _ => new(V6ValueKind.Unknown)
-    };
-
-    private static V6ManifestSignature ToBindingSignature(IrSignature signature, string id)
-    {
-        V6ManifestParameter Slot(IrParameter p) => new(p.Mode, p.Type.Kind switch
-        {
-            1 => V6ValueKind.Int, 2 => V6ValueKind.Decimal, 3 => V6ValueKind.Byte,
-            4 => V6ValueKind.Character, 5 => V6ValueKind.Text, 6 => V6ValueKind.Command,
-            7 => V6ValueKind.List, 8 => V6ValueKind.Result, 9 => V6ValueKind.Reference,
-            _ => throw new InvalidOperationException("Invalid validated TYPE.")
-        }, p.Roles, p.Type.Name, p.Type.Module);
-        return new(id, signature.Convention,
-            signature.Receiver is { } r ? Slot(r) : null,
-            signature.Destination is { } d ? Slot(d) : null,
-            signature.Explicit.Select(Slot).ToArray());
     }
 
     private static PackageException Link(string path, string message) => new("E_LINK", path, message);

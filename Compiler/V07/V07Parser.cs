@@ -6,9 +6,9 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.V07;
 
 /// <summary>
-/// Deterministic recursive-descent parser for NopenScript v0.7 natural Turkish syntax.
+/// Deterministic recursive-descent parser for NopenScript.
 /// Supports multi-word Turkish identifiers, apostrophe-separated roles, named and ordinal
-/// parameters, prefix function calls, inner verbs, flexible tut, and explicit destroy (yok et).
+/// parameters, prefix function calls, inner verbs, flexible tut, and explicit destroy (sil).
 /// </summary>
 public sealed class V07Parser
 {
@@ -17,6 +17,7 @@ public sealed class V07Parser
     private readonly ImmutableArray<V07Token> tokens;
     private int index;
     private int depth;
+    private int subscriptDepth;
 
     private V07Parser(SourceText source, ImmutableArray<V07Token> tokens)
     {
@@ -24,9 +25,9 @@ public sealed class V07Parser
         this.tokens = tokens;
     }
 
-    public static V07Program Parse(SourceText source)
+    public static V07Program Parse(SourceText source, NstTable? table = null)
     {
-        var tokens = V07Lexer.Lex(source);
+        var tokens = V07Lexer.Lex(source, table);
         return Parse(source, tokens);
     }
 
@@ -95,7 +96,7 @@ public sealed class V07Parser
     private void EnterDepth(SourceSpan span)
     {
         if (++depth > MaxDepth)
-            throw Error("E_RESOURCE", "v0.7 sözdizimi iç içe geçme sınırı aşıldı.", span);
+            throw Error("E_RESOURCE", "Sözdizimi iç içe geçme sınırı aşıldı.", span);
     }
 
     private V07Stmt ParseStatement()
@@ -329,19 +330,15 @@ public sealed class V07Parser
             return new V07EmitStmt(expr, false, null, kw.Span, new(start, dot.Span.End));
         }
 
-        // 4. Role command or Destroy: <target>'i yok et. / <target>'u Kapat. / <target>'a <arg> yazdır.
+        // 4. Role command or Destroy: <target>'i sil. / <target>'u Kapat. / <target>'a <arg> yazdır.
         if (expr is V07RoleExpr roleExpr &&
             roleExpr.Role is V07RoleKind.Configure or V07RoleKind.Transfer or V07RoleKind.Inner &&
             Current.Kind != V07TokenKind.Dot)
         {
-            if (roleExpr.Role == V07RoleKind.Configure &&
-                Current.Kind == V07TokenKind.Identifier && Current.Canonical == "yok" &&
-                Peek(1).Kind == V07TokenKind.Identifier && Peek(1).Canonical == "et" &&
-                Peek(2).Kind == V07TokenKind.Dot)
+            if (roleExpr.Role == V07RoleKind.Configure && Current.Kind == V07TokenKind.KwSil)
             {
-                Advance(); // yok
-                Advance(); // et
-                var dot = Advance(); // .
+                Advance(); // sil
+                var dot = Expect(V07TokenKind.Dot, "'sil' deyimi '.' ile bitmelidir.");
                 return new V07DestroyStmt(roleExpr.Operand, roleExpr.RoleSpan, new(start, dot.Span.End));
             }
 
@@ -610,19 +607,28 @@ public sealed class V07Parser
             }
 
             // Subscript selector: _i, j_
-            if (Current.Kind == V07TokenKind.Underscore)
+            if (Current.Kind == V07TokenKind.Underscore &&
+                (subscriptDepth == 0 || LooksLikeNestedSubscript()))
             {
                 var open = Advance();
-                var coords = ImmutableArray.CreateBuilder<V07Expr>();
-                while (true)
+                subscriptDepth++;
+                try
                 {
-                    coords.Add(ParseExpression());
-                    if (Current.Kind == V07TokenKind.Comma) { Advance(); continue; }
-                    break;
+                    var coords = ImmutableArray.CreateBuilder<V07Expr>();
+                    while (true)
+                    {
+                        coords.Add(ParseExpression());
+                        if (Current.Kind == V07TokenKind.Comma) { Advance(); continue; }
+                        break;
+                    }
+                    var close = Expect(V07TokenKind.Underscore, "Alt indis seçicisi '_' ile kapanmalıdır.");
+                    var selSpan = new SourceSpan(open.Span.Start, close.Span.End);
+                    expr = new V07SelectExpr(expr, coords.ToImmutable(), selSpan, new(expr.Span.Start, close.Span.End));
                 }
-                var close = Expect(V07TokenKind.Underscore, "Alt indis seçicisi '_' ile kapanmalıdır.");
-                var selSpan = new SourceSpan(open.Span.Start, close.Span.End);
-                expr = new V07SelectExpr(expr, coords.ToImmutable(), selSpan, new(expr.Span.Start, close.Span.End));
+                finally
+                {
+                    subscriptDepth--;
+                }
                 continue;
             }
 
@@ -646,6 +652,42 @@ public sealed class V07Parser
             break;
         }
         return expr;
+    }
+
+    private bool LooksLikeNestedSubscript()
+    {
+        var next = Peek(1).Kind;
+        if (next is not (V07TokenKind.Identifier or V07TokenKind.IntegerLiteral or V07TokenKind.DecimalLiteral or
+            V07TokenKind.ByteLiteral or V07TokenKind.CharacterLiteral or V07TokenKind.TextLiteral or
+            V07TokenKind.LeftParen or V07TokenKind.LeftBracket or V07TokenKind.Minus or
+            V07TokenKind.KwBu or V07TokenKind.KwDogru or V07TokenKind.KwYanlis or V07TokenKind.KwDegil))
+            return false;
+
+        int p = index + 1;
+        int paren = 0, bracket = 0, underscores = 0;
+        while (p < tokens.Length)
+        {
+            var k = tokens[p].Kind;
+            if (k == V07TokenKind.LeftParen) paren++;
+            else if (k == V07TokenKind.RightParen) { if (paren == 0) break; paren--; }
+            else if (k == V07TokenKind.LeftBracket) bracket++;
+            else if (k == V07TokenKind.RightBracket) { if (bracket == 0) break; bracket--; }
+            else if (paren == 0 && bracket == 0)
+            {
+                if (k == V07TokenKind.Underscore)
+                {
+                    underscores++;
+                    if (underscores >= 2) return true;
+                }
+                else if (k is V07TokenKind.Dot or V07TokenKind.Colon or V07TokenKind.RightBrace or
+                         V07TokenKind.KwTut or V07TokenKind.KwIse or V07TokenKind.EndOfFile)
+                {
+                    break;
+                }
+            }
+            p++;
+        }
+        return false;
     }
 
     private V07Expr ParseAttachedRole(V07Expr operand)

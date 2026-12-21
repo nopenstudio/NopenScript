@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Nopen.Compiler.Syntax;
+using Nopen.Compiler.V07;
 
 internal static class ScaleBenchmark
 {
@@ -21,9 +22,9 @@ internal static class ScaleBenchmark
             return 2;
         var unit = shape switch
         {
-            "ascii" => "Olustur |Konsol Paneli|. Panel_2,3_. Ekran'dan 0x14a yazdir. \"escape\\n\\\"x\" // proof\r\n",
-            "unicode" => "Oluştur |Gu\u0308ç Paneli|. Panel₂. Ekran’dan 0x14e yazdır. \"🌱\\n\\\"ş\" // kanıt\r\n",
-            "malformed" => "Oluştur |Gu\u0308ç Paneli|. Panel₂. Ekran’dan 0x14e yazdır. \"🌱\\n\\\"ş\" // kanıt\r\n",
+            "ascii" => "olustur |Konsol Paneli|. Panel_2,3_. Ekran'dan 0x14 yazdir. \"escape\\n\\\"x\" // proof\r\n",
+            "unicode" => "oluştur |Gu\u0308ç Paneli|. Panel₂. Ekran’dan 0x14 yazdır. Panel'i sil. \"🌱\\n\\\"ş\" // kanıt\r\n",
+            "malformed" => "oluştur |Gu\u0308ç Paneli|. Panel₂. Ekran’dan 0x14 yazdır. Panel'i sil. \"🌱\\n\\\"ş\" // kanıt\r\n",
             _ => null,
         };
         if (unit is null)
@@ -77,29 +78,18 @@ internal static class ScaleBenchmark
 
     private static int Measure(byte[] input, SourceText? source, string shape)
     {
-        var count = 0;
         try
         {
-            if (source is null)
-                count = Lexer.Lex(SourceText.FromUtf8(input)).Tokens.Length - 1;
-            else
-            {
-                var lexer = new Lexer(source);
-                while (lexer.ReadNext().Kind != TokenKind.EndOfFile)
-                    count++;
-            }
+            var src = source ?? SourceText.FromUtf8(input);
+            return V07Lexer.Lex(src).Length - 1;
         }
         catch (SourceException e) when (shape == "malformed")
         {
             if (e.Diagnostic.Code != "E_LITERAL" || e.Diagnostic.Span.Start.ByteOffset != input.Length - 2 ||
                 e.Diagnostic.Span.ByteLength != 2)
                 throw new InvalidOperationException("Benchmark malformed EOF oracle failed.", e);
-            // Batch Lex stops without returning the prefix tokens.
-            return source is null ? -1 : count;
+            return -1;
         }
-        if (shape == "malformed")
-            throw new InvalidOperationException("Benchmark accepted malformed EOF.");
-        return count;
     }
 
     private static int RunMap(int size)

@@ -1,4 +1,4 @@
-// NS-COMPILER-1.0 Block C: One-Command Project CLI (`new`, `build`, `run`) + nopen.project.json E2E Suite
+// One-Command Project CLI (`new`, `build`, `run`) + nopen.project.json + .nst Table & Security E2E Suite
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -50,13 +50,15 @@ function test(name, fn) {
 }
 
 try {
-  test('CLI-01-NEW-BUILD-RUN | nopen new -> nopen.project.json layout -> build -> run', () => {
+  test('CLI-01-NEW-BUILD-RUN | nopen new creates empty nopen.nst + table field -> build -> run', () => {
     const projDir = join(workDir, 'merhaba');
     const created = runNopen(['new', 'merhaba']);
     assert.equal(created.status, 0, created.stderr);
 
-    // Verify standard Nopen Editor-compatible layout
+    // Verify standard Nopen Editor-compatible layout including empty nopen.nst
     assert.ok(existsSync(join(projDir, 'nopen.project.json')), 'missing nopen.project.json');
+    assert.ok(existsSync(join(projDir, 'nopen.nst')), 'missing empty nopen.nst');
+    assert.equal(readFileSync(join(projDir, 'nopen.nst'), 'utf8'), '', 'nopen.nst must start empty');
     assert.ok(existsSync(join(projDir, 'src', 'main.ns')), 'missing src/main.ns');
     assert.ok(statSync(join(projDir, 'libs')).isDirectory(), 'missing libs/');
     assert.ok(statSync(join(projDir, 'assets')).isDirectory(), 'missing assets/');
@@ -64,8 +66,8 @@ try {
 
     const manifest = JSON.parse(readFileSync(join(projDir, 'nopen.project.json'), 'utf8'));
     assert.equal(manifest.name, 'merhaba');
-    assert.equal(manifest.lang, 'v0.7');
     assert.equal(manifest.entry, 'src/main.ns');
+    assert.equal(manifest.table, 'nopen.nst');
     assert.equal(manifest.libsDir, 'libs');
     assert.equal(manifest.assetsDir, 'assets');
     assert.equal(manifest.outDir, 'build');
@@ -75,12 +77,32 @@ try {
     assert.equal(built.status, 0, built.stderr);
     const buildInfo = JSON.parse(built.stdout);
     assert.equal(buildInfo.project, 'merhaba');
-    assert.equal(buildInfo.lang, 'v0.7');
+    assert.equal(buildInfo.table, 'nopen.nst');
     assert.ok(existsSync(buildInfo.app), 'compiled .app missing in build/');
 
     const ran = runNopen(['run', projDir]);
     assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[42, "Merhaba NopenScript v0.7"]');
+    assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[42, "Merhaba NopenScript"]');
+
+    // Existing nopen.project.json with legacy "lang": "v0.7" (and missing nopen.nst) builds cleanly
+    rmSync(join(projDir, 'nopen.nst'));
+    writeFileSync(
+      join(projDir, 'nopen.project.json'),
+      JSON.stringify({ ...manifest, lang: 'v0.7' }, null, 2) + '\n',
+      'utf8'
+    );
+    const legacyOk = runNopen(['build', projDir]);
+    assert.equal(legacyOk.status, 0, legacyOk.stderr);
+
+    // Removed "lang": "v6.0" is rejected cleanly
+    writeFileSync(
+      join(projDir, 'nopen.project.json'),
+      JSON.stringify({ ...manifest, lang: 'v6.0' }, null, 2) + '\n',
+      'utf8'
+    );
+    const v6Denied = runNopen(['build', projDir]);
+    assert.equal(v6Denied.status, 2, v6Denied.stderr);
+    assert.match(v6Denied.stderr, /E_USAGE/);
   });
 
   test('CLI-02-LIBS-AND-POLICY-GATING | libs/*.ns + explicit manifest policy opt-in (--allow-manifest-policies / --allow-policy)', () => {
@@ -141,13 +163,67 @@ try {
     assert.match(extractLine(ranOne.stdout, 'ROOT_INCOMING:'), /"LOG:36"/);
   });
 
-  test('CLI-03-NEGATIVE-DUPLICATE-NEW | Refuses overwriting an existing nopen.project.json', () => {
+  test('CLI-03-NST-PROJECT-NWAY | Project nopen.nst works across libs/*.ns and src/main.ns + collision error', () => {
+    const projDir = join(workDir, 'nstproj');
+    assert.equal(runNopen(['new', 'nstproj']).status, 0);
+
+    writeFileSync(
+      join(projDir, 'nopen.nst'),
+      `
+        # Proje operatör tablosu
+        oluştur create
+        oluştur yap
+        fiil func
+        sil destroy
+        tut return
+      `,
+      'utf8'
+    );
+
+    writeFileSync(
+      join(projDir, 'libs', 'yardim.ns'),
+      'create |UcKat|: Tam Sayı x { (x * 3) return. }\n',
+      'utf8'
+    );
+
+    writeFileSync(
+      join(projDir, 'src', 'main.ns'),
+      `
+        oluştur |SayacA|: 5.
+        yap |Oda|: {
+          Deger: 10.
+          func create |Artir|: {
+            bu'daki Deger: bu'daki Deger + 2.
+          }
+        }
+        Oda'yı Artir.
+        Sonuc: UcKat(SayacA'nın değeri) + Oda'daki Deger.
+        SayacA'yı destroy.
+        Oda'yı sil.
+        Sonuc return.
+      `,
+      'utf8'
+    );
+
+    const ran = runNopen(['run', projDir]);
+    assert.equal(ran.status, 0, ran.stderr);
+    // UcKat(5)=15 + Oda.Deger(12) = 27
+    assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[27]');
+
+    // Collision inside project nopen.nst -> exact error message
+    writeFileSync(join(projDir, 'nopen.nst'), 'oluştur create\ntut create\n', 'utf8');
+    const col = runNopen(['build', projDir]);
+    assert.equal(col.status, 1, col.stderr);
+    assert.ok(col.stderr.includes('İki aynı operatör adı bulunamaz'), col.stderr);
+  });
+
+  test('CLI-04-NEGATIVE-DUPLICATE-NEW | Refuses overwriting an existing nopen.project.json', () => {
     const dup = runNopen(['new', 'merhaba']);
     assert.equal(dup.status, 1);
     assert.match(dup.stderr, /E_IO/);
   });
 
-  test('CLI-04-NEG-PATH-TRAVERSAL | Rejects outDir/entry/libsDir/assetsDir traversal, absolute paths, and unsafe name without touching victim files', () => {
+  test('CLI-05-NEG-PATH-TRAVERSAL | Rejects outDir/entry/libsDir/assetsDir/table traversal, absolute paths, and unsafe name without touching victim files', () => {
     const projDir = join(workDir, 'travproj');
     assert.equal(runNopen(['new', 'travproj']).status, 0);
 
@@ -159,6 +235,9 @@ try {
 
     const outsideSource = join(workDir, 'outside.ns');
     writeFileSync(outsideSource, '999 tut.\n', 'utf8');
+
+    const evilTable = join(workDir, 'evil.nst');
+    writeFileSync(evilTable, 'oluştur create\n', 'utf8');
 
     const manifestPath = join(projDir, 'nopen.project.json');
     const baseManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -200,7 +279,18 @@ try {
     assert.notEqual(res.status, 0, 'assetsDir ../victim must be rejected');
     assert.match(res.stderr, /E_SECURITY/);
 
-    // 6. name: "../evil" and path separators
+    // 6. table: "../evil.nst" traversal and absolute path table
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, table: '../evil.nst' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'table ../evil.nst must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, table: evilTable }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'absolute table path must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    // 7. name: "../evil" and path separators
     const evilApp = join(workDir, 'evil.app');
     writeFileSync(evilApp, sentinel, 'utf8');
     writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, name: '../evil' }, null, 2) + '\n', 'utf8');
@@ -216,7 +306,7 @@ try {
   });
 
   if (process.platform !== 'win32') {
-    test('CLI-05-NEG-SYMLINK-ESCAPE | Rejects outDir, entry, libs/, and output file symlinks pointing outside project', () => {
+    test('CLI-06-NEG-SYMLINK-ESCAPE | Rejects outDir, entry, table, libs/, and output file symlinks pointing outside project', () => {
       const projDir = join(workDir, 'symproj');
       assert.equal(runNopen(['new', 'symproj']).status, 0);
 
@@ -230,6 +320,8 @@ try {
       writeFileSync(outsideLib, 'oluştur |Gizli|: Tam Sayı x { (x + 1) tut. }\n', 'utf8');
       const outsideEntry = join(workDir, 'outside_entry.ns');
       writeFileSync(outsideEntry, '123 tut.\n', 'utf8');
+      const outsideTable = join(workDir, 'outside_table.nst');
+      writeFileSync(outsideTable, 'oluştur create\n', 'utf8');
 
       const manifestPath = join(projDir, 'nopen.project.json');
       const baseManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -249,7 +341,14 @@ try {
       assert.notEqual(res.status, 0, 'symlink entry outside project must be rejected');
       assert.match(res.stderr, /E_SECURITY/);
 
-      // 3. Symlink in libs/ -> ../../outside_lib.ns
+      // 3. Symlink table -> ../outside_table.nst
+      symlinkSync(outsideTable, join(projDir, 'evil_link.nst'));
+      writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, table: 'evil_link.nst' }, null, 2) + '\n', 'utf8');
+      res = runNopen(['build', projDir]);
+      assert.notEqual(res.status, 0, 'symlink table outside project must be rejected');
+      assert.match(res.stderr, /E_SECURITY/);
+
+      // 4. Symlink in libs/ -> ../../outside_lib.ns
       writeFileSync(manifestPath, JSON.stringify(baseManifest, null, 2) + '\n', 'utf8');
       const libLink = join(projDir, 'libs', 'escape.ns');
       symlinkSync(outsideLib, libLink);
@@ -258,7 +357,7 @@ try {
       assert.match(res.stderr, /E_SECURITY/);
       rmSync(libLink);
 
-      // 4. Symlink output file build/symproj.app -> ../sym_victim/symproj.app
+      // 5. Symlink output file build/symproj.app -> ../sym_victim/symproj.app
       const outFileLink = join(projDir, 'build', 'symproj.app');
       symlinkSync(symVictimApp, outFileLink);
       res = runNopen(['build', projDir]);
