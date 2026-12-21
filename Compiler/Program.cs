@@ -5,6 +5,7 @@ using Nopen.Compiler.Binding;
 using Nopen.Compiler.Declarations;
 using Nopen.Compiler.Emission;
 using Nopen.Compiler.Syntax;
+using Nopen.Compiler.V07;
 
 namespace Nopen.Compiler;
 
@@ -25,6 +26,7 @@ internal static class Program
           nopen plan|build <project.xml> [--target <name>] [--alias <name> <terminal>]
           nopen build <project.xml> [--measure] [--optimize]
         Options (explicit, no automatic provider discovery):
+          --lang <v6.0|v0.7>                 source language frontend (default v6.0; auto v0.7 for .ns7)
           --module <name>                    default main
           --part <declarations.ns>            repeat; declarations before entry (format prints entry only)
           --reference <file.nbl>              repeat for all linked library dependencies
@@ -53,6 +55,7 @@ internal static class Program
         internal string Source { get; }
         internal string? Output { get; set; }
         internal string Module { get; set; } = "main";
+        internal string? Language { get; set; }
         internal bool Optimize { get; set; }
         internal bool Measure { get; set; }
         internal bool NtMode { get; set; }
@@ -284,6 +287,9 @@ internal static class Program
                 case "-o":
                     if (result.Output is not null) throw new UsageException("Duplicate output.");
                     result.Output = Path.GetFullPath(Next()); break;
+                case "--lang":
+                    if (result.Language is not null) throw new UsageException("Duplicate --lang option.");
+                    result.Language = NormalizeLanguage(Next()); break;
                 case "--module":
                     if (moduleSet) throw new UsageException("Duplicate module.");
                     moduleSet = true;
@@ -359,6 +365,10 @@ internal static class Program
             var source = SourceText.FromUtf8(sourceBytes, sourceName);
             var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports,
                 options.ExpectedProviders, options.Globals, options.HostRefs, options.NominalTypes);
+            string effectiveLang = options.Language ??
+                (string.Equals(Path.GetExtension(options.Source), ".ns7", StringComparison.OrdinalIgnoreCase) ? "v0.7" : "v6.0");
+            if (effectiveLang == "v0.7")
+                return ExecuteV07(options, source, sourceName, provider);
             var aliases = new List<V6ProjectAlias>(options.ProjectAliases);
             foreach (var alias in options.Aliases)
             {
@@ -489,6 +499,92 @@ internal static class Program
             if (temporary is not null)
                 try { File.Delete(temporary); }
                 catch (Exception e) when(e is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine($"E_IO: {e.Message}"); }
+        }
+    }
+
+    private static string NormalizeLanguage(string raw) => raw.Trim().ToLowerInvariant() switch
+    {
+        "v6.0" or "6.0" => "v6.0",
+        "v0.7" or "0.7" => "v0.7",
+        _ => throw new UsageException($"Unsupported --lang value '{raw}'. Expected v6.0 or v0.7.")
+    };
+
+    private static int ExecuteV07(Options options, SourceText source, string sourceName,
+        CompilationProviders provider)
+    {
+        if (options.Parts.Count != 0)
+            throw new UsageException("--part is currently only supported in v6.0 mode.");
+        if (options.Command is not ("compile" or "validate" or "diagnostics"))
+            throw new UsageException($"Command '{options.Command}' is not supported for --lang v0.7.");
+
+        var exports = options.Exports.Count == 0 ? null : options.Exports
+            .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
+        if (exports is not null && exports.Count != options.Exports.Count)
+            throw new UsageException("Duplicate canonical export name.");
+
+        var compiled = V07Compiler.Compile(source, options.Module, provider, exports, options.Optimize,
+            options.Primitives, options.TrustedLibrary);
+
+        if (options.Command == "diagnostics")
+        {
+            var all = compiled.Warnings.Concat(compiled.Errors).Select(d => new
+            {
+                languageVersion = "0.7",
+                stage = d.Stage,
+                code = d.Code,
+                severity = d.Severity == V07DiagnosticSeverity.Warning ? "warning" : "error",
+                message = d.Message,
+                primarySpan = d.Span is { } s
+                    ? new
+                    {
+                        sourceId = d.SourceName,
+                        start = new[] { s.Start.ByteOffset, s.Start.Line, s.Start.Column },
+                        end = new[] { s.End.ByteOffset, s.End.Line, s.End.Column }
+                    }
+                    : null,
+                locator = new { kind = "source", sourceId = d.SourceName },
+                related = Array.Empty<object>()
+            });
+            Print(all);
+            return compiled.Errors.Count == 0 ? 0 : 1;
+        }
+
+        foreach (var w in compiled.Warnings)
+        {
+            var loc = w.Span is { } ws ? $"{w.SourceName}:{ws.Start.Line}:{ws.Start.Column}" : w.SourceName;
+            Console.Error.WriteLine($"{loc}: warning {w.Code}: {w.Message}");
+        }
+
+        if (compiled.Errors.Count != 0)
+        {
+            foreach (var e in compiled.Errors)
+                Report(e.SourceName, e.Span, e.Stage, e.Code, e.Message);
+            return 1;
+        }
+
+        if (options.Command == "validate")
+            return 0;
+
+        string? temporary = null;
+        try
+        {
+            var output = options.Output!;
+            var path = Path.Combine(Path.GetDirectoryName(output)!, $".nopen-{Guid.NewGuid():N}.tmp");
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                temporary = path;
+                AppEmitter.Write(stream, compiled.Program!, source, options.Module);
+            }
+            File.Move(temporary, output, overwrite: true);
+            temporary = null;
+            return 0;
+        }
+        finally
+        {
+            if (temporary is not null)
+                try { File.Delete(temporary); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { Console.Error.WriteLine($"E_IO: {e.Message}"); }
         }
     }
