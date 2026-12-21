@@ -1,0 +1,12 @@
+oluştur |Stres|: Tam Sayı {
+    oluştur |Sayac|.
+    oluştur |Gecici|.
+    oluştur |Dizi|.
+    Sayac ın = [] ise { Sayac: 1. Parametrenin. }
+    Gecici: "gecici_metin_parcasi_0123456789_0123456789_" + "eklenen_yazi_abcdefghijklmnopqrstuvwxyz_0123456789".
+    Dizi: [1, 2, 3, 4, 5, 6, 7, 8] + [9, 10, 11, 12, 13, 14, 15, 16].
+    (Sayac ın = 0) değil ise { Sayac: Sayac ın - 1. }
+    (Sayac ın = 0) değil ise tekrarla.
+    Sayac ın = 0 ise 1. Parametrenin tut.
+}
+((250)nin Stres)_1_ tut.

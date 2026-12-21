@@ -216,16 +216,11 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
     bool is_napp = (memcmp(buf, "NAPP", 4) == 0);
     bool is_nnbl = (memcmp(buf, "NNBL", 4) == 0);
     if (!is_napp && !is_nnbl) {
-        set_fmt_err(diag, 0, "Invalid magic (expected NAPP)");
+        set_fmt_err(diag, 0, "Invalid magic (expected NAPP or NNBL)");
         napp_package_free(out_pkg);
         return false;
     }
-    if (is_nnbl) {
-        set_proto_err(diag, NP_E_LINK, MVP_PROTO_UNSUPPORTED_MVP, 0, true,
-                      "NNBL library packages are outside isolated .app MVP subset");
-        napp_package_free(out_pkg);
-        return false;
-    }
+    out_pkg->is_library = is_nnbl;
 
     out_pkg->header.major = read_u16_le(buf + 4);
     out_pkg->header.minor = read_u16_le(buf + 6);
@@ -841,11 +836,19 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
             napp_package_free(out_pkg);
             return false;
         }
-        if (root_count != 1u || out_pkg->header.entry_func >= df->count ||
-            out_pkg->funcs[out_pkg->header.entry_func].flags != NP_FUNC_ROOT) {
-            set_fmt_err(diag, 24, "NAPP must have exactly one root FUNC pointed to by header.entry");
-            napp_package_free(out_pkg);
-            return false;
+        if (out_pkg->is_library) {
+            if (root_count != 0u || out_pkg->header.entry_func != NAPP_NONE) {
+                set_fmt_err(diag, 24, "NNBL must have no root FUNC and header.entry == NONE");
+                napp_package_free(out_pkg);
+                return false;
+            }
+        } else {
+            if (root_count != 1u || out_pkg->header.entry_func >= df->count ||
+                out_pkg->funcs[out_pkg->header.entry_func].flags != NP_FUNC_ROOT) {
+                set_fmt_err(diag, 24, "NAPP must have exactly one root FUNC pointed to by header.entry");
+                napp_package_free(out_pkg);
+                return false;
+            }
         }
 
         for (uint32_t pc = 0; pc < dc->count; pc++) {
@@ -1009,13 +1012,47 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
         }
     }
 
-    /* 12. Section 11: EXPORT (stride 8) — MUST be empty for .app per ABI §4 */
+    /* 12. Section 11: EXPORT (stride 8) — empty for NAPP, >=1 bare callable for NNBL */
     {
         const napp_section_dir_t *d = &out_pkg->dirs[NAPP_SEC_EXPORT - 1];
-        if (d->count != 0u) {
-            set_fmt_err(diag, d->offset, "NAPP must have empty EXPORT section");
-            napp_package_free(out_pkg);
-            return false;
+        if (!out_pkg->is_library) {
+            if (d->count != 0u) {
+                set_fmt_err(diag, d->offset, "NAPP must have empty EXPORT section");
+                napp_package_free(out_pkg);
+                return false;
+            }
+        } else {
+            if (d->count == 0u) {
+                set_fmt_err(diag, d->offset, "NNBL must have at least one EXPORT record");
+                napp_package_free(out_pkg);
+                return false;
+            }
+            out_pkg->export_count = d->count;
+            out_pkg->exports = (napp_export_t *)calloc(d->count, sizeof(napp_export_t));
+            if (!out_pkg->exports) {
+                set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, d->offset, true, "OOM allocating EXPORT");
+                napp_package_free(out_pkg);
+                return false;
+            }
+            for (uint32_t i = 0; i < d->count; i++) {
+                uint64_t pos = d->offset + (uint64_t)i * 8ULL;
+                napp_export_t *ex = &out_pkg->exports[i];
+                ex->symbol_str = read_u32_le(buf + pos);
+                ex->func_idx = read_u32_le(buf + pos + 4);
+                if (!valid_ident_str(out_pkg, ex->symbol_str) ||
+                    ex->func_idx >= out_pkg->func_count ||
+                    out_pkg->funcs[ex->func_idx].flags != NP_FUNC_CALLABLE ||
+                    out_pkg->funcs[ex->func_idx].lexical_parent_func != NAPP_NONE) {
+                    set_fmt_err(diag, pos, "Invalid NNBL EXPORT record (must be bare capture-free callable)");
+                    napp_package_free(out_pkg);
+                    return false;
+                }
+                if (i > 0 && out_pkg->exports[i - 1].symbol_str >= ex->symbol_str) {
+                    set_fmt_err(diag, pos, "Duplicate or unsorted canonical EXPORT symbol");
+                    napp_package_free(out_pkg);
+                    return false;
+                }
+            }
         }
     }
 
@@ -1042,6 +1079,15 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
                     set_fmt_err(diag, pos, "Invalid GLOBAL record");
                     napp_package_free(out_pkg);
                     return false;
+                }
+                if (g->initial_const != NAPP_NONE) {
+                    uint32_t gkind = out_pkg->types[g->type_idx].kind;
+                    uint8_t ctag = out_pkg->consts[g->initial_const].tag;
+                    if (gkind != 9u && (uint32_t)ctag != gkind) {
+                        set_fmt_err(diag, pos + 8, "GLOBAL initialConst tag incompatible with GLOBAL type");
+                        napp_package_free(out_pkg);
+                        return false;
+                    }
                 }
                 if (i > 0 && out_pkg->globals[i - 1].name_str >= g->name_str) {
                     set_fmt_err(diag, pos, "Duplicate or unsorted canonical GLOBAL name");
@@ -1144,31 +1190,200 @@ bool napp_load_file(const char *path, napp_package_t *out_pkg, mvp_diag_t *diag)
     return ok;
 }
 
-static bool params_structurally_equal(const napp_package_t *pkg, uint32_t pa, uint32_t pb) {
-    if (pa == NAPP_NONE || pb == NAPP_NONE) return pa == pb;
-    const napp_param_t *a = &pkg->params[pa];
-    const napp_param_t *b = &pkg->params[pb];
-    if (a->mode != b->mode || a->required_roles != b->required_roles) return false;
-    const napp_type_t *ta = &pkg->types[a->type_idx];
-    const napp_type_t *tb = &pkg->types[b->type_idx];
+bool napp_str_equal(const napp_str_t *a, const napp_str_t *b) {
+    if (!a || !b) return false;
+    if (a->length != b->length) return false;
+    return a->length == 0u || memcmp(a->bytes, b->bytes, a->length) == 0;
+}
+
+bool napp_types_equal_cross(const napp_package_t *pa, uint32_t ta_idx,
+                            const napp_package_t *pb, uint32_t tb_idx) {
+    if (!pa || !pb || ta_idx >= pa->type_count || tb_idx >= pb->type_count) return false;
+    const napp_type_t *ta = &pa->types[ta_idx];
+    const napp_type_t *tb = &pb->types[tb_idx];
     if (ta->kind != tb->kind) return false;
     if (ta->kind == 9u) {
-        if (ta->name_str != tb->name_str || ta->owner_module_str != tb->owner_module_str) return false;
+        if (!napp_str_equal(&pa->strings[ta->owner_module_str], &pb->strings[tb->owner_module_str])) return false;
+        if (!napp_str_equal(&pa->strings[ta->name_str], &pb->strings[tb->name_str])) return false;
+    }
+    return true;
+}
+
+static bool params_equal_cross(const napp_package_t *pa, uint32_t pa_idx,
+                               const napp_package_t *pb, uint32_t pb_idx) {
+    if (pa_idx == NAPP_NONE || pb_idx == NAPP_NONE) return pa_idx == pb_idx;
+    if (pa_idx >= pa->param_count || pb_idx >= pb->param_count) return false;
+    const napp_param_t *a = &pa->params[pa_idx];
+    const napp_param_t *b = &pb->params[pb_idx];
+    if (a->mode != b->mode || a->required_roles != b->required_roles) return false;
+    return napp_types_equal_cross(pa, a->type_idx, pb, b->type_idx);
+}
+
+bool napp_sigs_equal_cross(const napp_package_t *pa, uint32_t sig_a,
+                           const napp_package_t *pb, uint32_t sig_b) {
+    if (!pa || !pb || sig_a >= pa->sig_count || sig_b >= pb->sig_count) return false;
+    const napp_sig_t *a = &pa->sigs[sig_a];
+    const napp_sig_t *b = &pb->sigs[sig_b];
+    if (a->convention != b->convention) return false;
+    if (a->explicit_count != b->explicit_count) return false;
+    if (!napp_types_equal_cross(pa, a->result_type, pb, b->result_type)) return false;
+    if (!params_equal_cross(pa, a->receiver_param, pb, b->receiver_param)) return false;
+    if (!params_equal_cross(pa, a->destination_param, pb, b->destination_param)) return false;
+    for (uint32_t i = 0; i < a->explicit_count; i++) {
+        if (!params_equal_cross(pa, a->first_param + i, pb, b->first_param + i)) return false;
     }
     return true;
 }
 
 bool napp_sigs_structurally_equal(const napp_package_t *pkg, uint32_t sig_a, uint32_t sig_b) {
-    if (sig_a >= pkg->sig_count || sig_b >= pkg->sig_count) return false;
-    const napp_sig_t *a = &pkg->sigs[sig_a];
-    const napp_sig_t *b = &pkg->sigs[sig_b];
-    if (a->convention != b->convention) return false;
-    if (a->explicit_count != b->explicit_count) return false;
-    if (pkg->types[a->result_type].kind != pkg->types[b->result_type].kind) return false;
-    if (!params_structurally_equal(pkg, a->receiver_param, b->receiver_param)) return false;
-    if (!params_structurally_equal(pkg, a->destination_param, b->destination_param)) return false;
-    for (uint32_t i = 0; i < a->explicit_count; i++) {
-        if (!params_structurally_equal(pkg, a->first_param + i, b->first_param + i)) return false;
+    return napp_sigs_equal_cross(pkg, sig_a, pkg, sig_b);
+}
+
+void napp_linked_free(napp_linked_t *linked) {
+    if (!linked) return;
+    if (linked->imports_by_mod) {
+        for (uint32_t i = 0; i < linked->module_count; i++) {
+            free(linked->imports_by_mod[i]);
+        }
+        free(linked->imports_by_mod);
     }
+    free(linked->modules);
+    memset(linked, 0, sizeof(*linked));
+}
+
+static bool dfs_check_import_cycles(const napp_linked_t *L, uint32_t mi, uint8_t *color) {
+    color[mi] = 1u; /* gray */
+    const napp_package_t *m = L->modules[mi];
+    for (uint32_t ii = 0; ii < m->import_count; ii++) {
+        const napp_resolved_import_t *ri = &L->imports_by_mod[mi][ii];
+        if (ri->is_native) continue;
+        uint32_t nxt = ri->target_module;
+        if (color[nxt] == 1u) return false; /* cycle! */
+        if (color[nxt] == 0u && !dfs_check_import_cycles(L, nxt, color)) return false;
+    }
+    color[mi] = 2u; /* black */
+    return true;
+}
+
+bool napp_link_modules(const napp_package_t *entry_app,
+                       const napp_package_t *const *libs,
+                       uint32_t lib_count,
+                       napp_linked_t *out_linked,
+                       mvp_diag_t *diag) {
+    memset(out_linked, 0, sizeof(*out_linked));
+    if (diag) memset(diag, 0, sizeof(*diag));
+
+    if (!entry_app || entry_app->is_library) {
+        set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Entry package must be a NAPP executable");
+        return false;
+    }
+    uint32_t total = 1u + lib_count;
+    out_linked->modules = (const napp_package_t **)calloc(total, sizeof(const napp_package_t *));
+    out_linked->imports_by_mod = (napp_resolved_import_t **)calloc(total, sizeof(napp_resolved_import_t *));
+    if (!out_linked->modules || !out_linked->imports_by_mod) {
+        napp_linked_free(out_linked);
+        set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0, false, "OOM allocating linker tables");
+        return false;
+    }
+    out_linked->module_count = total;
+    out_linked->modules[0] = entry_app;
+
+    for (uint32_t i = 0; i < lib_count; i++) {
+        if (!libs || !libs[i] || !libs[i]->is_library) {
+            napp_linked_free(out_linked);
+            set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Linked provider must be a valid NNBL library");
+            return false;
+        }
+        const napp_str_t *mname = &libs[i]->strings[libs[i]->header.module_name_str];
+        for (uint32_t j = 0; j < i; j++) {
+            const napp_str_t *pname = &libs[j]->strings[libs[j]->header.module_name_str];
+            if (napp_str_equal(mname, pname)) {
+                napp_linked_free(out_linked);
+                set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Duplicate NNBL provider module name");
+                return false;
+            }
+        }
+        out_linked->modules[1u + i] = libs[i];
+    }
+
+    for (uint32_t mi = 0; mi < total; mi++) {
+        const napp_package_t *m = out_linked->modules[mi];
+        if (m->import_count == 0u) continue;
+        out_linked->imports_by_mod[mi] = (napp_resolved_import_t *)calloc(
+            m->import_count, sizeof(napp_resolved_import_t));
+        if (!out_linked->imports_by_mod[mi]) {
+            napp_linked_free(out_linked);
+            set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0, false, "OOM allocating import table");
+            return false;
+        }
+        for (uint32_t ii = 0; ii < m->import_count; ii++) {
+            const napp_import_t *im = &m->imports[ii];
+            napp_resolved_import_t *ri = &out_linked->imports_by_mod[mi][ii];
+            if (im->provider_kind == 2u) {
+                ri->target_module = NAPP_NONE;
+                ri->target_func = NAPP_NONE;
+                ri->is_native = true;
+                continue;
+            }
+            const napp_str_t *prov_name = &m->strings[im->provider_name_str];
+            const napp_str_t *sym_name = &m->strings[im->symbol_str];
+            uint32_t found_mod = NAPP_NONE;
+            for (uint32_t li = 1u; li < total; li++) {
+                const napp_package_t *lib = out_linked->modules[li];
+                if (napp_str_equal(prov_name, &lib->strings[lib->header.module_name_str])) {
+                    found_mod = li;
+                    break;
+                }
+            }
+            if (found_mod == NAPP_NONE) {
+                napp_linked_free(out_linked);
+                set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Unresolved NNBL import provider");
+                return false;
+            }
+            const napp_package_t *tlib = out_linked->modules[found_mod];
+            uint32_t found_func = NAPP_NONE;
+            for (uint32_t ei = 0; ei < tlib->export_count; ei++) {
+                if (napp_str_equal(sym_name, &tlib->strings[tlib->exports[ei].symbol_str])) {
+                    found_func = tlib->exports[ei].func_idx;
+                    break;
+                }
+            }
+            if (found_func == NAPP_NONE) {
+                napp_linked_free(out_linked);
+                set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Missing exported symbol in NNBL provider");
+                return false;
+            }
+            if (!napp_sigs_equal_cross(m, im->sig_idx, tlib, tlib->funcs[found_func].sig_idx)) {
+                napp_linked_free(out_linked);
+                set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false,
+                              "Cross-module IMPORT/EXPORT signature or nominal type mismatch");
+                return false;
+            }
+            ri->target_module = found_mod;
+            ri->target_func = found_func;
+            ri->is_native = false;
+        }
+    }
+
+    uint8_t *color = (uint8_t *)calloc(total, sizeof(uint8_t));
+    if (!color) {
+        napp_linked_free(out_linked);
+        set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0, false, "OOM allocating cycle check");
+        return false;
+    }
+    bool acyclic = true;
+    for (uint32_t mi = 0; mi < total; mi++) {
+        if (color[mi] == 0u && !dfs_check_import_cycles(out_linked, mi, color)) {
+            acyclic = false;
+            break;
+        }
+    }
+    free(color);
+    if (!acyclic) {
+        napp_linked_free(out_linked);
+        set_proto_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0, false, "Cyclic NNBL import dependency graph");
+        return false;
+    }
+
     return true;
 }

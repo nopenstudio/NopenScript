@@ -3,8 +3,8 @@
 
 #include "napp_verifier.h"
 
-#define NAPP_DEFAULT_MAX_STEPS       100000ULL
-#define NAPP_DEFAULT_MAX_ARENA_BYTES (1024ULL * 1024ULL) /* 1 MiB bounded VM arena */
+#define NAPP_DEFAULT_MAX_STEPS       1000000ULL
+#define NAPP_DEFAULT_MAX_ARENA_BYTES (1024ULL * 1024ULL) /* 1 MiB bounded GC heap */
 
 /* ABI 1.1 §1 16-byte Value layout */
 typedef struct {
@@ -15,13 +15,22 @@ typedef struct {
     uint64_t bits;
 } np_value_t;
 
+/* Explicit host policy grant entry (default policy is DENY ALL). */
 typedef struct {
-    uint64_t max_steps;
-    size_t   max_arena_bytes;
-    uint32_t max_frames;
+    const char *host_root;
+    const char *path;         /* "" for root path */
+    uint32_t    granted_mask; /* allowed ABI §2 role bitmask */
+} napp_host_policy_grant_t;
+
+typedef struct {
+    uint64_t                        max_steps;
+    size_t                          max_arena_bytes; /* hard GC managed heap byte cap */
+    uint32_t                        max_frames;
+    const napp_host_policy_grant_t *policy_grants;
+    uint32_t                        policy_grant_count;
 } napp_vm_opts_t;
 
-/* Host-owned deep snapshot of a published Value (safe after VM arena is freed). */
+/* Host-owned deep snapshot of a published Value (safe after VM heap is freed). */
 typedef struct napp_val_view_s {
     np_value_t              raw;
     uint32_t                ref_effective_mask; /* populated when raw.tag == NP_TAG_REF */
@@ -44,6 +53,7 @@ typedef struct {
 } napp_tut_record_t;
 
 typedef struct {
+    uint32_t           mod_idx;
     uint32_t           func_idx;
     uint64_t           invocation;
     napp_tut_record_t *outgoing;
@@ -53,7 +63,10 @@ typedef struct {
 typedef struct {
     bool                 completed;
     uint64_t             steps_executed;
-    size_t               arena_bytes_used;
+    size_t               arena_bytes_used;  /* live managed heap bytes at completion/abort */
+    size_t               peak_heap_bytes;   /* peak live managed heap bytes */
+    uint64_t             gc_collections;    /* number of Mark/Sweep GC cycles run */
+    uint64_t             gc_bytes_reclaimed;/* total managed heap bytes reclaimed by GC */
     uint32_t             peak_frames;
 
     /* Published ONLY when execution completes with NP_OK (zero side effects on failure). */
@@ -68,14 +81,23 @@ typedef struct {
 } napp_vm_output_t;
 
 /*
- * Execute a verified, MVP-admitted NAPP package inside a bounded arena and step budget.
- * Refuses to execute any package unless ver->mvp_admitted is true.
+ * Execute a verified single-module NAPP package inside a bounded Mark/Sweep GC heap.
  */
 bool napp_vm_run(const napp_package_t *pkg,
                  const napp_verified_t *ver,
                  const napp_vm_opts_t *opts,
                  napp_vm_output_t *out,
                  mvp_diag_t *diag);
+
+/*
+ * Execute a verified multi-module linked program (entry .app + linked .nbl libraries).
+ * ver_by_mod[0 .. linked->module_count - 1] must all be verified with mvp_admitted == true.
+ */
+bool napp_vm_run_linked(const napp_linked_t *linked,
+                        const napp_verified_t *const *ver_by_mod,
+                        const napp_vm_opts_t *opts,
+                        napp_vm_output_t *out,
+                        mvp_diag_t *diag);
 
 void napp_vm_output_free(napp_vm_output_t *out);
 

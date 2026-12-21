@@ -50,9 +50,19 @@ cli-smoke: $(CLI_BIN)
 	@echo "=== CLI: 09_repeat_child.app ==="
 	./$(CLI_BIN) verify fixtures/09_repeat_child.app
 	./$(CLI_BIN) run fixtures/09_repeat_child.app
-	@echo "=== CLI: 10_block2_unsupported_guard.app (expected exit 20 E_UNSUPPORTED_MVP) ==="
-	./$(CLI_BIN) verify --abi-only fixtures/10_block2_unsupported_guard.app
-	@./$(CLI_BIN) run fixtures/10_block2_unsupported_guard.app; ec=$$?; echo "exit_code=$$ec"; test $$ec -eq 20
+	@echo "=== CLI: 10_block2_unsupported_guard.app (promoted to Block 2 capturing closure positive) ==="
+	./$(CLI_BIN) verify fixtures/10_block2_unsupported_guard.app
+	./$(CLI_BIN) run fixtures/10_block2_unsupported_guard.app
+	@echo "=== CLI: 11_nbl_math.nbl + 11_nbl_caller.app ==="
+	./$(CLI_BIN) verify fixtures/11_nbl_math.nbl
+	./$(CLI_BIN) verify --lib fixtures/11_nbl_math.nbl fixtures/11_nbl_caller.app
+	./$(CLI_BIN) run --lib fixtures/11_nbl_math.nbl fixtures/11_nbl_caller.app
+	@echo "=== CLI: 12_gc_stress.app (64 KiB GC cap) ==="
+	./$(CLI_BIN) verify fixtures/12_gc_stress.app
+	./$(CLI_BIN) run --max-arena 65536 fixtures/12_gc_stress.app
+	@echo "=== CLI: 13_block3_native_guard.app (expected exit 20 E_UNSUPPORTED_MVP) ==="
+	./$(CLI_BIN) verify --abi-only fixtures/13_block3_native_guard.app
+	@./$(CLI_BIN) run fixtures/13_block3_native_guard.app; ec=$$?; echo "exit_code=$$ec"; test $$ec -eq 20
 
 clean:
 	rm -rf build

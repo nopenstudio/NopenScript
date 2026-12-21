@@ -297,19 +297,57 @@ static uint8_t *build_synth_app(const synth_str_t *strs, uint32_t str_count, uin
     return buf;
 }
 
-static bool run_synth_expect_ok(const uint8_t *buf, size_t len,
-                                napp_vm_output_t *out, mvp_diag_t *diag) {
+static bool run_synth_expect_ok_opts(const uint8_t *buf, size_t len,
+                                     const napp_vm_opts_t *vmopts,
+                                     napp_vm_output_t *out, mvp_diag_t *diag) {
     napp_package_t pkg;
     napp_verified_t ver;
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
     memset(&pkg, 0, sizeof(pkg));
     memset(&ver, 0, sizeof(ver));
     memset(out, 0, sizeof(*out));
     memset(diag, 0, sizeof(*diag));
     bool ok = napp_load_bytes(buf, len, &pkg, diag) &&
               napp_verify_package(&pkg, &vopts, &ver, diag) &&
-              napp_vm_run(&pkg, &ver, &vmopts, out, diag);
+              napp_vm_run(&pkg, &ver, vmopts, out, diag);
+    napp_verified_free(&ver);
+    napp_package_free(&pkg);
+    return ok;
+}
+
+static bool run_synth_expect_ok(const uint8_t *buf, size_t len,
+                                napp_vm_output_t *out, mvp_diag_t *diag) {
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    return run_synth_expect_ok_opts(buf, len, &vmopts, out, diag);
+}
+
+static bool run_synth_expect_vm_err_opts(const uint8_t *buf, size_t len,
+                                         const napp_vm_opts_t *vmopts,
+                                         np_status expected_abi, bool check_pc, uint32_t expected_pc,
+                                         napp_vm_output_t *opt_out_copy, mvp_diag_t *diag) {
+    napp_package_t pkg;
+    napp_verified_t ver;
+    napp_vm_output_t out;
+    napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+    memset(&pkg, 0, sizeof(pkg));
+    memset(&ver, 0, sizeof(ver));
+    memset(&out, 0, sizeof(out));
+    memset(diag, 0, sizeof(*diag));
+    bool loaded = napp_load_bytes(buf, len, &pkg, diag);
+    bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, diag);
+    bool aborted = verified && !napp_vm_run(&pkg, &ver, vmopts, &out, diag);
+    bool ok = aborted &&
+              diag->abi_status == expected_abi &&
+              (!check_pc || diag->pc == expected_pc) &&
+              !out.completed &&
+              out.root_outgoing_count == 0u &&
+              out.root_incoming_count == 0u &&
+              out.callee_count == 0u;
+    if (opt_out_copy) {
+        *opt_out_copy = out;
+        memset(&out, 0, sizeof(out));
+    }
+    napp_vm_output_free(&out);
     napp_verified_free(&ver);
     napp_package_free(&pkg);
     return ok;
@@ -318,29 +356,8 @@ static bool run_synth_expect_ok(const uint8_t *buf, size_t len,
 static bool run_synth_expect_vm_err(const uint8_t *buf, size_t len,
                                     np_status expected_abi, bool check_pc, uint32_t expected_pc,
                                     mvp_diag_t *diag) {
-    napp_package_t pkg;
-    napp_verified_t ver;
-    napp_vm_output_t out;
-    napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
-    memset(&pkg, 0, sizeof(pkg));
-    memset(&ver, 0, sizeof(ver));
-    memset(&out, 0, sizeof(out));
-    memset(diag, 0, sizeof(*diag));
-    bool loaded = napp_load_bytes(buf, len, &pkg, diag);
-    bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, diag);
-    bool aborted = verified && !napp_vm_run(&pkg, &ver, &vmopts, &out, diag);
-    bool ok = aborted &&
-              diag->abi_status == expected_abi &&
-              (!check_pc || diag->pc == expected_pc) &&
-              !out.completed &&
-              out.root_outgoing_count == 0u &&
-              out.root_incoming_count == 0u &&
-              out.callee_count == 0u;
-    napp_vm_output_free(&out);
-    napp_verified_free(&ver);
-    napp_package_free(&pkg);
-    return ok;
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    return run_synth_expect_vm_err_opts(buf, len, &vmopts, expected_abi, check_pc, expected_pc, NULL, diag);
 }
 
 /*
@@ -436,12 +453,12 @@ static uint8_t *splice_03_negative_input(const uint8_t *base, size_t base_len,
     return out;
 }
 
-/* ---------------- Positive & Guard Tests (10 Real CP27 Fixtures) ---------------- */
+/* ---------------- Positive & Guard Tests (13 Real CP27 Fixtures) ---------------- */
 
 static void run_positive_tests(void) {
-    printf("\n=== POSITIVE & GUARD TESTS (10 REAL UNMODIFIED CP27 FIXTURES) ===\n");
+    printf("\n=== POSITIVE & GUARD TESTS (13 REAL UNMODIFIED CP27 FIXTURES) ===\n");
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
 
     /* POS-01: 01_arith_tut.app -> root outgoing [8] */
     {
@@ -647,19 +664,106 @@ static void run_positive_tests(void) {
         napp_vm_output_free(&out); napp_verified_free(&ver); napp_package_free(&pkg);
     }
 
-    /* POS-10: 10_block2_unsupported_guard.app -> ABI Pass 1 PASS, Pass 2 pre-exec E_UNSUPPORTED_MVP */
+    /* POS-10: 10_block2_unsupported_guard.app (promoted to Block 2 capturing closure positive) -> [5] */
+    {
+        napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
+        memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
+        bool ok = napp_load_file("fixtures/10_block2_unsupported_guard.app", &pkg, &diag) &&
+                  napp_verify_package(&pkg, &vopts, &ver, &diag) &&
+                  napp_vm_run(&pkg, &ver, &vmopts, &out, &diag);
+        bool match = ok && out.completed &&
+                     out.root_outgoing_count == 0u &&
+                     out.root_incoming_count == 1u &&
+                     out.root_incoming[0].value.tag == NP_TAG_INT &&
+                     out.root_incoming[0].value.bits == 5ULL &&
+                     out.callee_count == 1u &&
+                     out.callees[0].outgoing_count == 1u &&
+                     out.callees[0].outgoing[0].value.bits == 5ULL;
+        char detail[256];
+        snprintf(detail, sizeof(detail), "root_in=[%" PRId64 "] callee_out=[%" PRId64 "] steps=%" PRIu64,
+                 out.root_incoming_count ? (int64_t)out.root_incoming[0].value.bits : -1,
+                 (out.callee_count && out.callees[0].outgoing_count) ? (int64_t)out.callees[0].outgoing[0].value.bits : -1,
+                 out.steps_executed);
+        record_result("POS-10", "10_block2_unsupported_guard.app (promoted capturing closure -> [5])", match, detail);
+        napp_vm_output_free(&out); napp_verified_free(&ver); napp_package_free(&pkg);
+    }
+
+    /* POS-11: 11_nbl_math.nbl + 11_nbl_caller.app -> .nbl linking + CALL_IMPORT -> [17] */
+    {
+        napp_package_t lib_pkg, app_pkg; napp_verified_t lib_ver, app_ver;
+        napp_linked_t linked; napp_vm_output_t out; mvp_diag_t diag;
+        memset(&lib_pkg, 0, sizeof(lib_pkg)); memset(&app_pkg, 0, sizeof(app_pkg));
+        memset(&lib_ver, 0, sizeof(lib_ver)); memset(&app_ver, 0, sizeof(app_ver));
+        memset(&linked, 0, sizeof(linked)); memset(&out, 0, sizeof(out));
+        bool ok = napp_load_file("fixtures/11_nbl_math.nbl", &lib_pkg, &diag) &&
+                  lib_pkg.is_library &&
+                  napp_verify_package(&lib_pkg, &vopts, &lib_ver, &diag) &&
+                  napp_load_file("fixtures/11_nbl_caller.app", &app_pkg, &diag) &&
+                  !app_pkg.is_library &&
+                  napp_verify_package(&app_pkg, &vopts, &app_ver, &diag);
+        const napp_package_t *libs[1] = { &lib_pkg };
+        const napp_verified_t *vers[2] = { &app_ver, &lib_ver };
+        ok = ok && napp_link_modules(&app_pkg, libs, 1u, &linked, &diag) &&
+             napp_vm_run_linked(&linked, vers, &vmopts, &out, &diag);
+        bool match = ok && out.completed &&
+                     out.root_outgoing_count == 1u &&
+                     out.root_outgoing[0].value.tag == NP_TAG_INT &&
+                     out.root_outgoing[0].value.bits == 17ULL &&
+                     out.root_incoming_count == 1u &&
+                     out.root_incoming[0].value.bits == 17ULL &&
+                     out.callee_count == 1u &&
+                     out.callees[0].mod_idx == 1u &&
+                     out.callees[0].func_idx == 0u &&
+                     out.callees[0].outgoing_count == 1u &&
+                     out.callees[0].outgoing[0].value.bits == 17ULL;
+        char detail[256];
+        snprintf(detail, sizeof(detail), "root_out=[%" PRId64 "] mod=%u func=%u steps=%" PRIu64,
+                 out.root_outgoing_count ? (int64_t)out.root_outgoing[0].value.bits : -1,
+                 out.callee_count ? out.callees[0].mod_idx : 99u,
+                 out.callee_count ? out.callees[0].func_idx : 99u,
+                 out.steps_executed);
+        record_result("POS-11", "11_nbl_math.nbl + 11_nbl_caller.app (.nbl link + CALL_IMPORT -> [17])", match, detail);
+        napp_vm_output_free(&out); napp_linked_free(&linked);
+        napp_verified_free(&app_ver); napp_verified_free(&lib_ver);
+        napp_package_free(&app_pkg); napp_package_free(&lib_pkg);
+    }
+
+    /* POS-12: 12_gc_stress.app under tight 64 KiB cap -> GC collects repeatedly, [250], 0 leaks */
+    {
+        napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
+        memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
+        napp_vm_opts_t tight_gc = { NAPP_DEFAULT_MAX_STEPS, 65536u, 256u, NULL, 0u };
+        bool ok = napp_load_file("fixtures/12_gc_stress.app", &pkg, &diag) &&
+                  napp_verify_package(&pkg, &vopts, &ver, &diag) &&
+                  napp_vm_run(&pkg, &ver, &tight_gc, &out, &diag);
+        bool match = ok && out.completed &&
+                     out.root_outgoing_count == 1u &&
+                     out.root_outgoing[0].value.tag == NP_TAG_INT &&
+                     out.root_outgoing[0].value.bits == 250ULL &&
+                     out.gc_collections > 0ULL &&
+                     out.gc_bytes_reclaimed > 0ULL &&
+                     out.peak_heap_bytes <= 65536u;
+        char detail[256];
+        snprintf(detail, sizeof(detail), "out=[%" PRId64 "] gc_runs=%" PRIu64 " reclaimed=%" PRIu64 " peak=%zu/65536",
+                 out.root_outgoing_count ? (int64_t)out.root_outgoing[0].value.bits : -1,
+                 out.gc_collections, out.gc_bytes_reclaimed, out.peak_heap_bytes);
+        record_result("POS-12", "12_gc_stress.app (250-iter TEXT/LIST churn under 64 KiB GC cap -> [250])", match, detail);
+        napp_vm_output_free(&out); napp_verified_free(&ver); napp_package_free(&pkg);
+    }
+
+    /* POS-13: 13_block3_native_guard.app -> ABI Pass 1 PASS, Pass 2 pre-exec E_UNSUPPORTED_MVP (Block 3 guard) */
     {
         napp_package_t pkg; napp_verified_t ver_abi, ver_mvp; mvp_diag_t d_abi, d_mvp;
         memset(&ver_abi, 0, sizeof(ver_abi)); memset(&ver_mvp, 0, sizeof(ver_mvp));
-        bool loaded = napp_load_file("fixtures/10_block2_unsupported_guard.app", &pkg, &d_abi);
+        bool loaded = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &d_abi);
         napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
         bool abi_ok = loaded && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_abi);
         bool mvp_rej = loaded && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mvp);
         bool match = abi_ok && mvp_rej && d_mvp.proto_diag == MVP_PROTO_UNSUPPORTED_MVP && !ver_mvp.mvp_admitted;
-        char detail[256];
-        snprintf(detail, sizeof(detail), "abi_pass1=%s pass2=%s pc=%u",
-                 abi_ok ? "OK" : "FAIL", mvp_proto_diag_name(d_mvp.proto_diag), d_mvp.pc);
-        record_result("POS-10", "10_block2_unsupported_guard.app (Block 2 captured closure refusal)", match, detail);
+        char detail[512];
+        snprintf(detail, sizeof(detail), "abi_pass1=%s pass2=%s msg=%s",
+                 abi_ok ? "OK" : "FAIL", mvp_proto_diag_name(d_mvp.proto_diag), d_mvp.message);
+        record_result("POS-13", "13_block3_native_guard.app (Block 3 native NPM2 import refusal)", match, detail);
         napp_verified_free(&ver_abi); napp_verified_free(&ver_mvp); napp_package_free(&pkg);
     }
 }
@@ -796,10 +900,10 @@ static void run_negative_tests(void) {
         free(m1); free(m2); free(m3);
     }
 
-    /* NEG-6 */
+    /* NEG-6 (Block 2: unknown opcode, rebound CALL_REF runtime E_NOT_CALLABLE, HOST_REF Block 3 guard, prov_cell_join escape) */
     {
         napp_package_t pkg; napp_verified_t ver_abi, ver_mvp;
-        mvp_diag_t d_unk, d_mut, d_cap, d_taint, d_join;
+        mvp_diag_t d_unk, d_mut, d_hr, d_join;
         napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
 
         uint8_t *m1 = (uint8_t *)malloc(len01);
@@ -807,6 +911,7 @@ static void run_negative_tests(void) {
         bool r_unk = !napp_load_bytes(m1, len01, &pkg, &d_unk) && d_unk.abi_status == NP_E_FORMAT;
         free(m1);
 
+        /* Rebound slot 0 to INT -> Pass 2 must NOT falsely prove CALL_REF (pc 16), VM rejects E_NOT_CALLABLE */
         napp_insn_t bind_insns[3] = {
             { NP_OP_LOCAL, 0, 0, 0u, 0u, 0u },
             { NP_OP_CONST, 0, 0, 0u, 0u, 0u },
@@ -815,39 +920,55 @@ static void run_negative_tests(void) {
         size_t mlen = 0;
         uint8_t *m_mut = splice_03_negative_input(raw03, len03, 0u, 7u, bind_insns, 3u, &mlen);
         bool l_mut = m_mut && napp_load_bytes(m_mut, mlen, &pkg, &d_mut);
-        bool abi_mut = l_mut && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_mut);
-        if (abi_mut) napp_verified_free(&ver_abi);
-        bool r_mut = abi_mut && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mut) &&
-                     d_mut.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        bool ver_mut_ok = l_mut && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mut);
+        bool r_mut = ver_mut_ok && ver_mvp.proven_call_targets[16] == NAPP_NONE;
+        if (ver_mut_ok) {
+            napp_vm_output_t out_m; napp_vm_opts_t vm_m = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+            r_mut = r_mut && !napp_vm_run(&pkg, &ver_mvp, &vm_m, &out_m, &d_mut) &&
+                    d_mut.abi_status == NP_E_NOT_CALLABLE && out_m.root_outgoing_count == 0u;
+            napp_vm_output_free(&out_m);
+            napp_verified_free(&ver_mvp);
+        }
         if (l_mut) napp_package_free(&pkg);
         free(m_mut);
 
-        napp_insn_t cap_insns[3] = {
-            { NP_OP_LOCAL,   0, 0, 0u, 1u, 0u },
-            { NP_OP_IS_INIT, 0, 0, 0u, 0u, 0u },
-            { NP_OP_DROP,    0, 0, 0u, 0u, 0u }
+        /* Block 3 HOST_REF (0x0B) guard: Pass 1 ABI OK, Pass 2 pre-exec E_UNSUPPORTED_MVP */
+        static const uint8_t s_hr0[] = "fs", s_hr1[] = "m";
+        synth_str_t hr_strs[2] = { { s_hr0, 2u }, { s_hr1, 1u } };
+        napp_insn_t hr_code[3] = {
+            { NP_OP_HOST_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_DROP,     0, 0, 0u, 0u, 0u },
+            { NP_OP_END,      0, 0, 0u, 0u, 0u }
         };
-        size_t clen = 0;
-        uint8_t *m_cap = splice_03_negative_input(raw03, len03, 1u, 16u, cap_insns, 3u, &clen);
-        bool l_cap = m_cap && napp_load_bytes(m_cap, clen, &pkg, &d_cap);
-        bool abi_cap = l_cap && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_cap);
-        if (abi_cap) napp_verified_free(&ver_abi);
-        bool r_cap = abi_cap && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_cap) &&
-                     d_cap.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
-        if (l_cap) napp_package_free(&pkg);
-        free(m_cap);
+        synth_func_t hr_fn = { 1u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, hr_code, 3u };
+        size_t hr_base_len = 0;
+        uint8_t *m_hr_base = build_synth_app(hr_strs, 2u, 1u, NULL, 0u, &hr_fn, 1u, &hr_base_len);
+        /* Append 1 canonical POLICY_REQUEST (16 B) so HOST_REF 0 passes ABI Pass 1 */
+        size_t hr_len = hr_base_len ? (((hr_base_len + 7u) & ~(size_t)7u) + 16u) : 0u;
+        uint8_t *m_hr = hr_len ? (uint8_t *)calloc(1u, hr_len) : NULL;
+        if (m_hr) {
+            uint64_t poff_hr = (uint64_t)((hr_base_len + 7u) & ~(size_t)7u);
+            memcpy(m_hr, m_hr_base, hr_base_len);
+            put_u64_le(m_hr + 16u, (uint64_t)hr_len);
+            uint32_t d13 = 48u + (NAPP_SEC_POLICY_REQUEST - 1u) * 32u;
+            put_u32_le(m_hr + d13 + 4u, 1u);
+            put_u64_le(m_hr + d13 + 8u, poff_hr);
+            put_u64_le(m_hr + d13 + 16u, 16ULL);
+            put_u32_le(m_hr + poff_hr + 0u, 0u);              /* host_root = "fs" */
+            put_u32_le(m_hr + poff_hr + 4u, 1u);              /* path = "m" */
+            put_u32_le(m_hr + poff_hr + 8u, NP_ROLE_READ);    /* requested_mask */
+            put_u32_le(m_hr + poff_hr + 12u, 0u);             /* nominal_type_idx = TYPE[0] */
+        }
+        free(m_hr_base);
+        bool l_hr = m_hr && napp_load_bytes(m_hr, hr_len, &pkg, &d_hr);
+        bool abi_hr = l_hr && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_hr);
+        if (abi_hr) napp_verified_free(&ver_abi);
+        bool r_hr = abi_hr && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_hr) &&
+                    d_hr.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        if (l_hr) napp_package_free(&pkg);
+        free(m_hr);
 
-        uint8_t *m_taint = (uint8_t *)malloc(len03);
-        memcpy(m_taint, raw03, len03);
-        m_taint[sec_offset(raw03, NAPP_SEC_CODE) + 9u * 16u] = NP_OP_REPEAT_MARK;
-        bool l_taint = napp_load_bytes(m_taint, len03, &pkg, &d_taint);
-        bool abi_taint = l_taint && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_taint);
-        if (abi_taint) napp_verified_free(&ver_abi);
-        bool r_taint = abi_taint && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_taint) &&
-                       d_taint.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
-        if (l_taint) napp_package_free(&pkg);
-        free(m_taint);
-
+        /* prov_cell_join branch-join escape: slot 0 escaped across join -> proven_call_targets[21] == NAPP_NONE */
         memset(&d_join, 0, sizeof(d_join));
         napp_insn_t join_insns[8] = {
             { NP_OP_LOCAL,    0, 0, 1u, 0u, 0u },
@@ -863,20 +984,18 @@ static void run_negative_tests(void) {
         uint8_t *m_join = splice_03_negative_input(raw03, len03, 0u, 7u, join_insns, 8u, &jlen);
         if (m_join) put_u32_le(m_join + sec_offset(m_join, NAPP_SEC_FUNC) + 16u, 2u);
         bool l_join = m_join && napp_load_bytes(m_join, jlen, &pkg, &d_join);
-        bool abi_join = l_join && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_join);
-        if (abi_join) napp_verified_free(&ver_abi);
-        bool r_join = abi_join && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_join) &&
-                      d_join.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        bool ver_join_ok = l_join && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_join);
+        bool r_join = ver_join_ok && ver_mvp.proven_call_targets[21] == NAPP_NONE;
+        if (ver_join_ok) napp_verified_free(&ver_mvp);
         if (l_join) napp_package_free(&pkg);
         free(m_join);
 
         char detail[260];
-        snprintf(detail, sizeof(detail), "unk=%s mut=%s cap=%s taint=%s join=%s",
-                 np_status_name(d_unk.abi_status), mvp_proto_diag_name(d_mut.proto_diag),
-                 mvp_proto_diag_name(d_cap.proto_diag), mvp_proto_diag_name(d_taint.proto_diag),
-                 mvp_proto_diag_name(d_join.proto_diag));
-        record_result("NEG-6", "Unknown opcode + mutable/captured/tainted/join-escaped CALL_REF refusal",
-                      r_unk && r_mut && r_cap && r_taint && r_join, detail);
+        snprintf(detail, sizeof(detail), "unk=%s mut=%s host_ref=%s join_unproven=%s",
+                 np_status_name(d_unk.abi_status), np_status_name(d_mut.abi_status),
+                 mvp_proto_diag_name(d_hr.proto_diag), r_join ? "NONE(sound)" : "FAIL");
+        record_result("NEG-6", "Unknown opcode + rebound CALL_REF + HOST_REF Block 3 guard + join escape",
+                      r_unk && r_mut && r_hr && r_join, detail);
     }
 
     /* NEG-7 */
@@ -888,7 +1007,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
+        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_STOP && diag.proto_diag == MVP_PROTO_TIMEOUT &&
                      !out.completed && out.root_outgoing_count == 0u && out.steps_executed == 2000ULL;
@@ -909,7 +1028,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u };
+        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u, NULL, 0u };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_RESOURCE && diag.proto_diag == MVP_PROTO_OOM &&
                      !out.completed && out.root_outgoing_count == 0u;
@@ -962,7 +1081,7 @@ static void run_sec006_tests(void) {
     }
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
     napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
 
     /* SEC-1 */
     {
@@ -1857,14 +1976,1039 @@ static void run_block1_negative_tests(void) {
     }
 }
 
+/* ---------------- Extended Synthetic ABI 1.1 .app/.nbl Builder (Block 2) ---------------- */
+
+typedef struct {
+    uint32_t kind;
+    uint32_t name_str;
+    uint32_t owner_str;
+} synth_type_t;
+
+typedef struct {
+    uint32_t type_idx;
+    uint32_t required_roles;
+    uint32_t mode;
+} synth_param_t;
+
+typedef struct {
+    uint32_t first_param;
+    uint32_t explicit_count;
+    uint32_t receiver_param;
+    uint32_t destination_param;
+    uint32_t result_type;
+    uint32_t convention;
+} synth_sig_t;
+
+typedef struct {
+    uint32_t           name_str;
+    uint32_t           sig_idx;
+    uint32_t           local_count;
+    uint32_t           max_stack;
+    uint32_t           flags;
+    uint32_t           lexical_parent_func;
+    uint32_t           capture_site_pc;
+    const napp_insn_t *code;
+    uint32_t           code_count;
+} synth_func_ex_t;
+
+typedef struct {
+    uint32_t provider_kind;
+    uint32_t provider_name_str;
+    uint32_t symbol_str;
+    uint32_t sig_idx;
+} synth_import_t;
+
+typedef struct {
+    uint32_t symbol_str;
+    uint32_t func_idx;
+} synth_export_t;
+
+typedef struct {
+    uint32_t name_str;
+    uint32_t type_idx;
+    uint32_t initial_const;
+} synth_global_t;
+
+typedef struct {
+    uint32_t host_root_str;
+    uint32_t path_str;
+    uint32_t requested_mask;
+    uint32_t nominal_type_idx;
+} synth_policy_t;
+
+typedef struct {
+    bool                  is_library;
+    uint32_t              entry_func;
+    uint32_t              mod_str_idx;
+    const synth_str_t    *strs;        uint32_t str_count;
+    const synth_type_t   *types;       uint32_t type_count;
+    const synth_const_t  *consts;      uint32_t const_count;
+    const synth_param_t  *params;      uint32_t param_count;
+    const synth_sig_t    *sigs;        uint32_t sig_count;
+    const synth_func_ex_t *funcs;      uint32_t func_count;
+    const synth_import_t *imports;     uint32_t import_count;
+    const synth_export_t *exports;     uint32_t export_count;
+    const synth_global_t *globals;     uint32_t global_count;
+    const synth_policy_t *policies;    uint32_t policy_count;
+} synth_pkg_spec_t;
+
+static uint8_t *build_synth_pkg_ex(const synth_pkg_spec_t *sp, size_t *out_len) {
+    uint64_t str_len = 0ULL;
+    for (uint32_t i = 0; i < sp->str_count; i++) str_len += 4ULL + sp->strs[i].len;
+
+    uint64_t const_len = 0ULL;
+    for (uint32_t i = 0; i < sp->const_count; i++) {
+        uint32_t blen = 0u;
+        uint8_t tag = sp->consts[i].tag;
+        if (tag == NP_TAG_NULL) blen = 0u;
+        else if (tag == NP_TAG_INT || tag == NP_TAG_DEC) blen = 8u;
+        else if (tag == NP_TAG_BYTE) blen = 1u;
+        else if (tag == NP_TAG_CHAR || tag == NP_TAG_TEXT) blen = 4u;
+        else if (tag == NP_TAG_LIST) blen = 4u + 4u * sp->consts[i].list_len;
+        const_len += 8ULL + blen;
+    }
+
+    uint32_t total_code = 0u;
+    for (uint32_t i = 0; i < sp->func_count; i++) total_code += sp->funcs[i].code_count;
+
+    uint64_t off[14], len[14];
+    uint32_t cnt[14], strd[14];
+    memset(off, 0, sizeof(off)); memset(len, 0, sizeof(len));
+    memset(cnt, 0, sizeof(cnt)); memset(strd, 0, sizeof(strd));
+
+    cnt[1]  = sp->str_count;    len[1]  = str_len;                               strd[1]  = 0u;
+    cnt[2]  = sp->type_count;   len[2]  = (uint64_t)sp->type_count * 16ULL;      strd[2]  = 16u;
+    cnt[3]  = sp->const_count;  len[3]  = const_len;                             strd[3]  = 0u;
+    cnt[4]  = sp->param_count;  len[4]  = (uint64_t)sp->param_count * 16ULL;     strd[4]  = 16u;
+    cnt[5]  = sp->sig_count;    len[5]  = (uint64_t)sp->sig_count * 24ULL;       strd[5]  = 24u;
+    cnt[6]  = sp->func_count;   len[6]  = (uint64_t)sp->func_count * 40ULL;      strd[6]  = 40u;
+    cnt[7]  = total_code;       len[7]  = (uint64_t)total_code * 16ULL;          strd[7]  = 16u;
+    cnt[8]  = 1u;               len[8]  = 8ULL;                                  strd[8]  = 8u;
+    cnt[9]  = total_code;       len[9]  = (uint64_t)total_code * 32ULL;          strd[9]  = 32u;
+    cnt[10] = sp->import_count; len[10] = (uint64_t)sp->import_count * 24ULL;    strd[10] = 24u;
+    cnt[11] = sp->export_count; len[11] = (uint64_t)sp->export_count * 8ULL;     strd[11] = 8u;
+    cnt[12] = sp->global_count; len[12] = (uint64_t)sp->global_count * 12ULL;    strd[12] = 12u;
+    cnt[13] = sp->policy_count; len[13] = (uint64_t)sp->policy_count * 16ULL;    strd[13] = 16u;
+
+    uint64_t cursor = NAPP_FIRST_SECTION_OFFSET;
+    for (uint32_t s = 1; s <= 13; s++) {
+        off[s] = cursor;
+        cursor += len[s];
+        if (s < 13) cursor = (cursor + 7ULL) & ~7ULL;
+    }
+    uint64_t eof = cursor;
+    uint8_t *buf = (uint8_t *)calloc(1u, (size_t)eof);
+    if (!buf) return NULL;
+
+    if (sp->is_library) { buf[0] = 'N'; buf[1] = 'N'; buf[2] = 'B'; buf[3] = 'L'; }
+    else                { buf[0] = 'N'; buf[1] = 'A'; buf[2] = 'P'; buf[3] = 'P'; }
+    put_u16_le(buf + 4, 1u);
+    put_u16_le(buf + 6, 1u);
+    put_u32_le(buf + 8, 48u);
+    put_u32_le(buf + 12, 13u);
+    put_u64_le(buf + 16, eof);
+    put_u32_le(buf + 24, sp->is_library ? NAPP_NONE : sp->entry_func);
+    put_u32_le(buf + 28, sp->mod_str_idx);
+    put_u64_le(buf + 32, 48ULL);
+
+    for (uint32_t s = 1; s <= 13; s++) {
+        uint8_t *d = buf + 48u + (s - 1u) * 32u;
+        put_u16_le(d + 0, (uint16_t)s);
+        put_u16_le(d + 2, 0u);
+        put_u32_le(d + 4, cnt[s]);
+        put_u64_le(d + 8, off[s]);
+        put_u64_le(d + 16, len[s]);
+        put_u32_le(d + 24, strd[s]);
+        put_u32_le(d + 28, 0u);
+    }
+
+    uint8_t *p = buf + off[1];
+    for (uint32_t i = 0; i < sp->str_count; i++) {
+        put_u32_le(p, sp->strs[i].len); p += 4;
+        if (sp->strs[i].len > 0u) { memcpy(p, sp->strs[i].bytes, sp->strs[i].len); p += sp->strs[i].len; }
+    }
+
+    p = buf + off[2];
+    for (uint32_t i = 0; i < sp->type_count; i++) {
+        put_u32_le(p + 0, sp->types[i].kind);
+        put_u32_le(p + 4, sp->types[i].name_str);
+        put_u32_le(p + 8, sp->types[i].owner_str);
+        put_u32_le(p + 12, 0u);
+        p += 16;
+    }
+
+    p = buf + off[3];
+    for (uint32_t i = 0; i < sp->const_count; i++) {
+        uint8_t tag = sp->consts[i].tag;
+        p[0] = tag; p[1] = 0u; put_u16_le(p + 2, 0u);
+        if (tag == NP_TAG_NULL) { put_u32_le(p + 4, 0u); p += 8; }
+        else if (tag == NP_TAG_INT || tag == NP_TAG_DEC) {
+            put_u32_le(p + 4, 8u); put_u64_le(p + 8, sp->consts[i].bits); p += 16;
+        } else if (tag == NP_TAG_BYTE) {
+            put_u32_le(p + 4, 1u); p[8] = (uint8_t)(sp->consts[i].bits & 0xFFu); p += 9;
+        } else if (tag == NP_TAG_CHAR || tag == NP_TAG_TEXT) {
+            put_u32_le(p + 4, 4u); put_u32_le(p + 8, (uint32_t)sp->consts[i].bits); p += 12;
+        } else if (tag == NP_TAG_LIST) {
+            uint32_t bl = 4u + 4u * sp->consts[i].list_len;
+            put_u32_le(p + 4, bl); put_u32_le(p + 8, sp->consts[i].list_len);
+            for (uint32_t k = 0; k < sp->consts[i].list_len; k++) put_u32_le(p + 12 + k * 4u, sp->consts[i].list_ids[k]);
+            p += 8 + bl;
+        }
+    }
+
+    p = buf + off[4];
+    for (uint32_t i = 0; i < sp->param_count; i++) {
+        put_u32_le(p + 0, sp->params[i].type_idx);
+        put_u32_le(p + 4, sp->params[i].required_roles);
+        put_u32_le(p + 8, sp->params[i].mode);
+        put_u32_le(p + 12, 0u);
+        p += 16;
+    }
+
+    p = buf + off[5];
+    for (uint32_t i = 0; i < sp->sig_count; i++) {
+        put_u32_le(p + 0, sp->sigs[i].first_param);
+        put_u32_le(p + 4, sp->sigs[i].explicit_count);
+        put_u32_le(p + 8, sp->sigs[i].destination_param);
+        put_u32_le(p + 12, sp->sigs[i].receiver_param);
+        put_u32_le(p + 16, sp->sigs[i].result_type);
+        put_u32_le(p + 20, sp->sigs[i].convention);
+        p += 24;
+    }
+
+    uint32_t cs = 0u;
+    p = buf + off[6];
+    uint8_t *cp = buf + off[7];
+    for (uint32_t i = 0; i < sp->func_count; i++) {
+        const synth_func_ex_t *f = &sp->funcs[i];
+        put_u32_le(p + 0, f->name_str);
+        put_u32_le(p + 4, f->sig_idx);
+        put_u32_le(p + 8, cs);
+        put_u32_le(p + 12, f->code_count);
+        put_u32_le(p + 16, f->local_count);
+        put_u32_le(p + 20, f->max_stack);
+        put_u32_le(p + 24, f->flags);
+        put_u32_le(p + 28, f->lexical_parent_func);
+        put_u32_le(p + 32, f->capture_site_pc);
+        put_u32_le(p + 36, 0u);
+        p += 40;
+        for (uint32_t k = 0; k < f->code_count; k++) {
+            cp[0] = f->code[k].op; cp[1] = f->code[k].flags; put_u16_le(cp + 2, 0u);
+            put_u32_le(cp + 4, f->code[k].x);
+            put_u32_le(cp + 8, f->code[k].y);
+            put_u32_le(cp + 12, f->code[k].z);
+            cp += 16;
+        }
+        cs += f->code_count;
+    }
+
+    p = buf + off[8];
+    put_u32_le(p + 0, sp->mod_str_idx);
+    put_u32_le(p + 4, 1u);
+
+    p = buf + off[9];
+    for (uint32_t pc = 0; pc < total_code; pc++) {
+        put_u32_le(p + 0, pc); put_u32_le(p + 4, 0u);
+        put_u32_le(p + 8, 0u); put_u32_le(p + 12, 1u);
+        put_u32_le(p + 16, 1u); put_u32_le(p + 20, 1u);
+        put_u32_le(p + 24, 1u); put_u32_le(p + 28, 2u);
+        p += 32;
+    }
+
+    p = buf + off[10];
+    for (uint32_t i = 0; i < sp->import_count; i++) {
+        put_u32_le(p + 0, sp->imports[i].provider_kind);
+        put_u32_le(p + 4, sp->imports[i].provider_name_str);
+        put_u32_le(p + 8, sp->imports[i].symbol_str);
+        put_u32_le(p + 12, sp->imports[i].sig_idx);
+        put_u32_le(p + 16, 0u);
+        put_u32_le(p + 20, 0u);
+        p += 24;
+    }
+
+    p = buf + off[11];
+    for (uint32_t i = 0; i < sp->export_count; i++) {
+        put_u32_le(p + 0, sp->exports[i].symbol_str);
+        put_u32_le(p + 4, sp->exports[i].func_idx);
+        p += 8;
+    }
+
+    p = buf + off[12];
+    for (uint32_t i = 0; i < sp->global_count; i++) {
+        put_u32_le(p + 0, sp->globals[i].name_str);
+        put_u32_le(p + 4, sp->globals[i].type_idx);
+        put_u32_le(p + 8, sp->globals[i].initial_const);
+        p += 12;
+    }
+
+    p = buf + off[13];
+    for (uint32_t i = 0; i < sp->policy_count; i++) {
+        put_u32_le(p + 0, sp->policies[i].host_root_str);
+        put_u32_le(p + 4, sp->policies[i].path_str);
+        put_u32_le(p + 8, sp->policies[i].requested_mask);
+        put_u32_le(p + 12, sp->policies[i].nominal_type_idx);
+        p += 16;
+    }
+
+    *out_len = (size_t)eof;
+    return buf;
+}
+
+/* ---------------- Block 2 Targeted Synthetic Unit Tests ---------------- */
+
+static void run_block2_unit_tests(void) {
+    printf("\n=== BLOCK 2 TARGETED SYNTHETIC UNIT TESTS (CP27-UNEMITTED & ABI 1.1) ===\n");
+
+    /* BLK2-CLOS-STC: Capturing closure mutation + CALL_STATIC + GLOBAL section/opcode */
+    {
+        static const uint8_t s0[] = "f", s1[] = "g0", s2[] = "g1", s3[] = "m", s4[] = "s";
+        synth_str_t strs[5] = { { s0, 1u }, { s1, 2u }, { s2, 2u }, { s3, 1u }, { s4, 1u } };
+        synth_type_t types[3] = {
+            { NP_TAG_INT,    NAPP_NONE, NAPP_NONE },
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE },
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }
+        };
+        synth_const_t consts[5] = {
+            { NP_TAG_INT, 10ULL,  NULL, 0u }, /* 0 */
+            { NP_TAG_INT, 5ULL,   NULL, 0u }, /* 1 */
+            { NP_TAG_INT, 100ULL, NULL, 0u }, /* 2 */
+            { NP_TAG_INT, 7ULL,   NULL, 0u }, /* 3 */
+            { NP_TAG_INT, 1ULL,   NULL, 0u }  /* 4 */
+        };
+        synth_param_t params[1] = { { 0u, NP_ROLE_READ, NP_MODE_VALUE } };
+        synth_sig_t sigs[2] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY },
+            { 0u, 1u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }
+        };
+        synth_global_t globals[2] = {
+            { 1u, 0u, 2u        }, /* g0 = 100 */
+            { 2u, 0u, NAPP_NONE }  /* g1 uninit */
+        };
+        napp_insn_t c_root[32] = {
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u }, /* 1: 10 */
+            { NP_OP_BIND,        0, 0, 0u, 0u, 0u }, /* 2: slot0 = 10 */
+            { NP_OP_LOCAL,       0, 0, 1u, 0u, 0u }, /* 3 */
+            { NP_OP_NEW,         0, 0, 1u, 1u, 0u }, /* 4: closure FUNC[1] capPc=4 */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u }, /* 5 */
+            { NP_OP_LOCAL,       0, 0, 2u, 0u, 0u }, /* 6 */
+            { NP_OP_NEW,         0, 0, 1u, 2u, 0u }, /* 7: capture-free FUNC[2] */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u }, /* 8 */
+            { NP_OP_LOCAL,       0, 0, 1u, 0u, 0u }, /* 9 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 10 */
+            { NP_OP_CALL_REF,    0, 0, 0u, 0u, 0u }, /* 11 -> [15] */
+            { NP_OP_CONST,       0, 0, 4u, 0u, 0u }, /* 12: 1 */
+            { NP_OP_SELECT,      0, 0, 1u, 0u, 0u }, /* 13: 15 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 14: emit 15 */
+            { NP_OP_LOCAL,       0, 0, 2u, 0u, 0u }, /* 15 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 16: live callable Ref for FUNC[2] */
+            { NP_OP_CONST,       0, 0, 3u, 0u, 0u }, /* 17: 7 */
+            { NP_OP_MAKE_ARG,    0, 0, NP_ROLE_READ, 0u, 0u }, /* 18 */
+            { NP_OP_CALL_STATIC, 0, 0, 2u, 1u, 0u }, /* 19: CALL_STATIC FUNC[2] SIG[1] -> [107] */
+            { NP_OP_CONST,       0, 0, 4u, 0u, 0u }, /* 20: 1 */
+            { NP_OP_SELECT,      0, 0, 1u, 0u, 0u }, /* 21: 107 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 22: emit 107 */
+            { NP_OP_GLOBAL,      0, 0, 1u, 0u, 0u }, /* 23 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 24 */
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* 25: g1 == 107 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 26 */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 27 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 28 */
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* 29: mutated outer slot0 == 15 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 30 */
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }  /* 31 */
+        };
+        napp_insn_t c_clos[12] = {
+            { NP_OP_LOCAL,    0, 0, 0u, 1u, 0u },
+            { NP_OP_LOCAL,    0, 0, 0u, 1u, 0u },
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_CONST,    0, 0, 1u, 0u, 0u },
+            { NP_OP_ADD,      0, 0, 0u, 0u, 0u },
+            { NP_OP_BIND,     0, 0, 0u, 0u, 0u },
+            { NP_OP_LOCAL,    0, 0, 0u, 1u, 0u },
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_EMIT,     0, 0, 0u, 0u, 0u },
+            { NP_OP_END,      0, 0, 0u, 0u, 0u }
+        };
+        napp_insn_t c_stc[12] = {
+            { NP_OP_GLOBAL,   0, 0, 1u, 0u, 0u },
+            { NP_OP_GLOBAL,   0, 0, 0u, 0u, 0u },
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_PARAM,    0, 0, 1u, NP_ROLE_READ, 0u },
+            { NP_OP_ADD,      0, 0, 0u, 0u, 0u },
+            { NP_OP_BIND,     0, 0, 0u, 0u, 0u },
+            { NP_OP_GLOBAL,   0, 0, 1u, 0u, 0u },
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_EMIT,     0, 0, 0u, 0u, 0u },
+            { NP_OP_END,      0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t funcs[3] = {
+            { 3u, 0u, 3u, 2u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, c_root, 32u },
+            { 0u, 0u, 0u, 3u, NP_FUNC_CALLABLE, 0u,        4u,        c_clos, 12u },
+            { 4u, 1u, 0u, 3u, NP_FUNC_CALLABLE, NAPP_NONE, NAPP_NONE, c_stc,  12u }
+        };
+        synth_pkg_spec_t sp = {
+            false, 0u, 3u, strs, 5u, types, 3u, consts, 5u, params, 1u, sigs, 2u,
+            funcs, 3u, NULL, 0u, NULL, 0u, globals, 2u, NULL, 0u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        napp_vm_output_t out; mvp_diag_t diag;
+        bool ok = buf && run_synth_expect_ok(buf, len, &out, &diag);
+        bool match = ok && out.root_outgoing_count == 4u &&
+                     out.root_outgoing[0].value.bits == 15ULL &&
+                     out.root_outgoing[1].value.bits == 107ULL &&
+                     out.root_outgoing[2].value.bits == 107ULL &&
+                     out.root_outgoing[3].value.bits == 15ULL;
+        char detail[512];
+        snprintf(detail, sizeof(detail), "ok=%s out=[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "] err=%s",
+                 ok ? "true" : "false",
+                 out.root_outgoing_count > 0 ? (int64_t)out.root_outgoing[0].value.bits : -1,
+                 out.root_outgoing_count > 1 ? (int64_t)out.root_outgoing[1].value.bits : -1,
+                 out.root_outgoing_count > 2 ? (int64_t)out.root_outgoing[2].value.bits : -1,
+                 out.root_outgoing_count > 3 ? (int64_t)out.root_outgoing[3].value.bits : -1,
+                 diag.message);
+        record_result("BLK2-CLOS-STC", "Capturing closure mutation + CALL_STATIC + GLOBAL init/read/bind", match, detail);
+        napp_vm_output_free(&out); free(buf);
+    }
+
+    /* BLK2-INNER-PARAM: PREP_INNER + CALL_INNER + SELF + DESTINATION + PARAM_REF + PARAM_ROW + MAKE_ROW_ARG */
+    {
+        static const uint8_t s0[] = "Box", s1[] = "c", s2[] = "m";
+        synth_str_t strs[3] = { { s0, 3u }, { s1, 1u }, { s2, 1u } };
+        synth_type_t types[5] = {
+            { NP_TAG_INT,    NAPP_NONE, NAPP_NONE }, /* 0 */
+            { NP_TAG_KOMUT,  NAPP_NONE, NAPP_NONE }, /* 1 */
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE }, /* 2 */
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }, /* 3 */
+            { 9u,            0u,        2u        }  /* 4: Nominal("m", "Box") */
+        };
+        uint32_t l_o[2] = { 0u, 1u }; /* [10, 20] */
+        uint32_t l_d[1] = { 2u };     /* [1] */
+        synth_const_t consts[9] = {
+            { NP_TAG_INT,  10ULL, NULL, 0u }, /* 0 */
+            { NP_TAG_INT,  20ULL, NULL, 0u }, /* 1 */
+            { NP_TAG_INT,  1ULL,  NULL, 0u }, /* 2 */
+            { NP_TAG_INT,  2ULL,  NULL, 0u }, /* 3 */
+            { NP_TAG_INT,  5ULL,  NULL, 0u }, /* 4 */
+            { NP_TAG_INT,  55ULL, NULL, 0u }, /* 5 */
+            { NP_TAG_INT,  99ULL, NULL, 0u }, /* 6 */
+            { NP_TAG_LIST, 0ULL,  l_o,  2u }, /* 7: [10, 20] */
+            { NP_TAG_LIST, 0ULL,  l_d,  1u }  /* 8: [1] */
+        };
+        synth_param_t params[4] = {
+            { 4u, NP_ROLE_ACCESS | NP_ROLE_READ,                         NP_MODE_REF }, /* 0: recv SELF (Box) */
+            { 4u, NP_ROLE_ACCESS | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE, NP_MODE_REF }, /* 1: dest DESTINATION (Box) */
+            { 4u, NP_ROLE_ACCESS | NP_ROLE_READ,                         NP_MODE_REF }, /* 2: explicit 1 PARAM_REF (Box) */
+            { 0u, NP_ROLE_ROW | NP_ROLE_CONFIGURE,                       NP_MODE_ROW }  /* 3: explicit 2 PARAM_ROW (INT) */
+        };
+        synth_sig_t sigs[2] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 3u, NP_CONV_ORDINARY },
+            { 2u, 2u, 0u,        1u,        3u, NP_CONV_INNER    }
+        };
+        napp_insn_t c_root[44] = {
+            /* slot 0: owner Box o = [10, 20] with inner child "c" = FUNC[1] */
+            { NP_OP_LOCAL,        0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_NEW,          0, 0, 4u, NAPP_NONE, 0u }, /* 1: owner Box Ref */
+            { NP_OP_DUP,          0, 0, 0u, 0u, 0u }, /* 2 */
+            { NP_OP_CONST,        0, 0, 7u, 0u, 0u }, /* 3: [10, 20] */
+            { NP_OP_SET_PAYLOAD,  0, 0, 0u, 0u, 0u }, /* 4 */
+            { NP_OP_NEW_CHILD,    0, 0, 1u, 1u, 1u }, /* 5: child "c" = KOMUT FUNC[1], capPc=5 */
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u }, /* 6 */
+            /* slot 1: dest Box d = [1] */
+            { NP_OP_LOCAL,        0, 0, 1u, 0u, 0u }, /* 7 */
+            { NP_OP_NEW,          0, 0, 4u, NAPP_NONE, 0u }, /* 8: dest Box Ref */
+            { NP_OP_CONST,        0, 0, 8u, 0u, 0u }, /* 9: [1] */
+            { NP_OP_SET_PAYLOAD,  0, 0, 0u, 0u, 0u }, /* 10 */
+            /* slot 2: arg Box a = 5 */
+            { NP_OP_LOCAL,        0, 0, 2u, 0u, 0u }, /* 11 */
+            { NP_OP_NEW,          0, 0, 4u, NAPP_NONE, 0u }, /* 12: arg Box Ref */
+            { NP_OP_CONST,        0, 0, 4u, 0u, 0u }, /* 13: 5 */
+            { NP_OP_SET_PAYLOAD,  0, 0, 0u, 0u, 0u }, /* 14 */
+            /* PREP_INNER o."c" SIG[1] */
+            { NP_OP_LOCAL,        0, 0, 0u, 0u, 0u }, /* 15 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 16 */
+            { NP_OP_PREP_INNER,   0, 0, 1u, 1u, 0u }, /* 17: stack=[prepared_o] */
+            /* dest arg: d */
+            { NP_OP_LOCAL,        0, 0, 1u, 0u, 0u }, /* 18 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 19 */
+            { NP_OP_MAKE_ARG,     0, 0, NP_ROLE_ACCESS | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE, 0u, 0u }, /* 20 */
+            /* explicit arg 1 (REF): a */
+            { NP_OP_LOCAL,        0, 0, 2u, 0u, 0u }, /* 21 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 22 */
+            { NP_OP_MAKE_ARG,     0, 0, NP_ROLE_ACCESS | NP_ROLE_READ, 0u, 0u }, /* 23 */
+            /* explicit arg 2 (ROW): o[2] */
+            { NP_OP_LOCAL,        0, 0, 0u, 0u, 0u }, /* 24 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 25 */
+            { NP_OP_CONST,        0, 0, 3u, 0u, 0u }, /* 26: index 2 */
+            { NP_OP_ROW_TARGET,   0, 0, 1u, 0u, 0u }, /* 27 */
+            { NP_OP_MAKE_ROW_ARG, 0, 0, NP_ROLE_ROW | NP_ROLE_CONFIGURE, 0u, 0u }, /* 28 */
+            { NP_OP_CALL_INNER,   0, 0, 1u, 1u, 0u }, /* 29 -> [15] */
+            { NP_OP_CONST,        0, 0, 2u, 0u, 0u }, /* 30: 1 */
+            { NP_OP_SELECT,       0, 0, 1u, 0u, 0u }, /* 31: 15 */
+            { NP_OP_EMIT,         0, 0, 0u, 0u, 0u }, /* 32: emit 15 */
+            /* emit updated o ([10, 55]) and updated d ([1, 99]) */
+            { NP_OP_LOCAL,        0, 0, 0u, 0u, 0u }, /* 33 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 34 */
+            { NP_OP_READ,         0, 0, NP_ROLE_READ, 0u, 0u }, /* 35 */
+            { NP_OP_EMIT,         0, 0, 0u, 0u, 0u }, /* 36 */
+            { NP_OP_LOCAL,        0, 0, 1u, 0u, 0u }, /* 37 */
+            { NP_OP_SLOT_REF,     0, 0, 0u, 0u, 0u }, /* 38 */
+            { NP_OP_READ,         0, 0, NP_ROLE_READ, 0u, 0u }, /* 39 */
+            { NP_OP_EMIT,         0, 0, 0u, 0u, 0u }, /* 40 */
+            { NP_OP_END,          0, 0, 0u, 0u, 0u }  /* 41 */
+        };
+
+        napp_insn_t c_inner[15] = {
+            /* DESTINATION.APPEND(99) */
+            { NP_OP_DESTINATION, 0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_CONST,       0, 0, 6u, 0u, 0u }, /* 1: 99 */
+            { NP_OP_APPEND,      0, 0, 0u, 0u, 0u }, /* 2 */
+            /* PARAM_ROW(3).REPLACE(55) (ABI §8.3: ordinal 1=destination, 2=explicit1, 3=explicit2) */
+            { NP_OP_PARAM_ROW,   0, 0, 3u, 0u, 0u }, /* 3 */
+            { NP_OP_CONST,       0, 0, 5u, 0u, 0u }, /* 4: 55 */
+            { NP_OP_REPLACE,     0, 0, 0u, 0u, 0u }, /* 5 */
+            /* EMIT (READ(SELF)[1] + READ(PARAM_REF(2))) -> 10 + 5 = 15 */
+            { NP_OP_SELF,        0, 0, 0u, 0u, 0u }, /* 6 */
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* 7: [10, 55] */
+            { NP_OP_CONST,       0, 0, 2u, 0u, 0u }, /* 8: 1 */
+            { NP_OP_SELECT,      0, 0, 1u, 0u, 0u }, /* 9: 10 */
+            { NP_OP_PARAM_REF,   0, 0, 2u, 0u, 0u }, /* 10 */
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* 11: 5 */
+            { NP_OP_ADD,         0, 0, 0u, 0u, 0u }, /* 12: 15 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 13 */
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }  /* 14 */
+        };
+        synth_func_ex_t funcs[2] = {
+            { 2u, 0u, 3u, 5u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, c_root,  42u },
+            { 1u, 1u, 0u, 2u, NP_FUNC_CALLABLE, 0u,        5u,        c_inner, 15u }
+        };
+        synth_pkg_spec_t sp = {
+            false, 0u, 2u, strs, 3u, types, 5u, consts, 9u, params, 4u, sigs, 2u,
+            funcs, 2u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        napp_vm_output_t out; mvp_diag_t diag;
+        bool ok = buf && run_synth_expect_ok(buf, len, &out, &diag);
+        bool match = ok && out.root_outgoing_count == 3u &&
+                     out.root_outgoing[0].value.bits == 15ULL &&
+                     out.root_outgoing[1].value.tag == NP_TAG_LIST && out.root_outgoing[1].list_len == 2u &&
+                     out.root_outgoing[1].list_items[0].raw.bits == 10ULL &&
+                     out.root_outgoing[1].list_items[1].raw.bits == 55ULL &&
+                     out.root_outgoing[2].value.tag == NP_TAG_LIST && out.root_outgoing[2].list_len == 2u &&
+                     out.root_outgoing[2].list_items[0].raw.bits == 1ULL &&
+                     out.root_outgoing[2].list_items[1].raw.bits == 99ULL;
+        char detail[512];
+        snprintf(detail, sizeof(detail), "ok=%s ret=%" PRId64 " o[2]=%" PRId64 " d[2]=%" PRId64 " err=%s",
+                 ok ? "true" : "false",
+                 out.root_outgoing_count > 0 ? (int64_t)out.root_outgoing[0].value.bits : -1,
+                 (out.root_outgoing_count > 1 && out.root_outgoing[1].list_len >= 2u) ? (int64_t)out.root_outgoing[1].list_items[1].raw.bits : -1,
+                 (out.root_outgoing_count > 2 && out.root_outgoing[2].list_len >= 2u) ? (int64_t)out.root_outgoing[2].list_items[1].raw.bits : -1,
+                 diag.message);
+        record_result("BLK2-INNER", "PREP_INNER/CALL_INNER + SELF/DESTINATION + PARAM_REF/PARAM_ROW/MAKE_ROW_ARG", match, detail);
+        napp_vm_output_free(&out); free(buf);
+    }
+
+    /* BLK2-POLICY-OK: Explicit host policy grant allows POLICY_REQUEST package to run */
+    {
+        static const uint8_t s0[] = "data/in", s1[] = "fs", s2[] = "m";
+        synth_str_t strs[3] = { { s0, 7u }, { s1, 2u }, { s2, 1u } };
+        synth_type_t types[2] = {
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE },
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }
+        };
+        synth_const_t consts[1] = { { NP_TAG_INT, 42ULL, NULL, 0u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY } };
+        napp_insn_t code[3] = {
+            { NP_OP_CONST, 0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,  0, 0, 0u, 0u, 0u },
+            { NP_OP_END,   0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 2u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 3u };
+        synth_policy_t pols[1] = { { 1u, 0u, NP_ROLE_ACCESS | NP_ROLE_READ, 0u } };
+        synth_pkg_spec_t sp = {
+            false, 0u, 2u, strs, 3u, types, 2u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, NULL, 0u, NULL, 0u, NULL, 0u, pols, 1u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        napp_host_policy_grant_t grants[1] = { { "fs", "data/in", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER } };
+        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u };
+        napp_vm_output_t out; mvp_diag_t diag;
+        bool ok = buf && run_synth_expect_ok_opts(buf, len, &vm_ok, &out, &diag);
+        bool match = ok && out.root_outgoing_count == 1u && out.root_outgoing[0].value.bits == 42ULL;
+        char detail[512];
+        snprintf(detail, sizeof(detail), "ok=%s out=[%" PRId64 "] err=%s",
+                 ok ? "true" : "false",
+                 out.root_outgoing_count ? (int64_t)out.root_outgoing[0].value.bits : -1, diag.message);
+        record_result("BLK2-POLICY-OK", "POLICY_REQUEST succeeds when explicitly granted by host config", match, detail);
+        napp_vm_output_free(&out); free(buf);
+    }
+}
+
+/* ---------------- 5 Mandatory Block 2 Negative Security Tests ---------------- */
+
+static void run_block2_negative_tests(void) {
+    printf("\n=== 5 MANDATORY BLOCK 2 NEGATIVE SECURITY TESTS (EXACT ABI CODE + 0 SIDE EFFECTS) ===\n");
+    static const uint8_t sm[] = "m";
+
+    /* B2NEG-GC-OOM: (a) Tight 16 KiB GC stress PASS + (b) Unreclaimable live list growth -> GC retry then E_RESOURCE/E_OOM (0 output) */
+    {
+        napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+        napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out_s, out_oom; mvp_diag_t d_s, d_oom;
+        memset(&ver, 0, sizeof(ver)); memset(&out_s, 0, sizeof(out_s)); memset(&out_oom, 0, sizeof(out_oom));
+        napp_vm_opts_t cap16k = { NAPP_DEFAULT_MAX_STEPS, 16384u, 256u, NULL, 0u };
+        bool r_stress = napp_load_file("fixtures/12_gc_stress.app", &pkg, &d_s) &&
+                        napp_verify_package(&pkg, &vopts, &ver, &d_s) &&
+                        napp_vm_run(&pkg, &ver, &cap16k, &out_s, &d_s) &&
+                        out_s.root_outgoing_count == 1u && out_s.root_outgoing[0].value.bits == 250ULL &&
+                        out_s.gc_collections > 0ULL && out_s.peak_heap_bytes <= 16384u;
+        napp_verified_free(&ver); napp_package_free(&pkg);
+
+        /* Live list doubles every iteration via ADD(L, L) after EMIT 777 -> triggers GC then true E_OOM with 0 output */
+        synth_str_t strs[1] = { { sm, 1u } };
+        uint32_t ids1[1] = { 0u };
+        synth_const_t consts[2] = {
+            { NP_TAG_INT,  777ULL, NULL, 0u },
+            { NP_TAG_LIST, 0ULL,   ids1, 1u }
+        };
+        napp_insn_t c_oom[16] = {
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_IS_INIT,     0, 0, 0u, 0u, 0u }, /* 1 */
+            { NP_OP_BR_FALSE,    0, 0, 4u, 0u, 0u }, /* 2 */
+            { NP_OP_JUMP,        0, 0, 9u, 0u, 0u }, /* 3 */
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u }, /* 4: 777 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 5: must be rolled back on OOM */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 6 */
+            { NP_OP_CONST,       0, 0, 1u, 0u, 0u }, /* 7: [777] */
+            { NP_OP_BIND,        0, 0, 0u, 0u, 0u }, /* 8 */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 9 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 10 */
+            { NP_OP_DUP,         0, 0, 0u, 0u, 0u }, /* 11 */
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* 12 */
+            { NP_OP_APPEND,      0, 0, 0u, 0u, 0u }, /* 13: appends whole list into slot0 (live growth) */
+            { NP_OP_REPEAT_MARK, 0, 0, 0u, 0u, 0u }, /* 14 */
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }  /* 15 */
+        };
+        synth_func_t fn_oom = { 0u, 1u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, c_oom, 16u };
+        size_t len = 0; uint8_t *buf = build_synth_app(strs, 1u, 0u, consts, 2u, &fn_oom, 1u, &len);
+        napp_vm_opts_t cap32k = { 200000ULL, 32768u, 64u, NULL, 0u };
+        bool r_oom = buf && run_synth_expect_vm_err_opts(buf, len, &cap32k, NP_E_RESOURCE, false, 0u, &out_oom, &d_oom) &&
+                     d_oom.proto_diag == MVP_PROTO_OOM && out_oom.gc_collections > 0ULL && out_oom.root_outgoing_count == 0u;
+        char detail[240];
+        snprintf(detail, sizeof(detail), "stress16k=%s(gc=%" PRIu64 ") true_oom=%s/%s(gc=%" PRIu64 ",out=%u)",
+                 r_stress ? "PASS" : "FAIL", out_s.gc_collections,
+                 np_status_name(d_oom.abi_status), mvp_proto_diag_name(d_oom.proto_diag),
+                 out_oom.gc_collections, out_oom.root_outgoing_count);
+        record_result("B2NEG-GC-OOM", "Tight 16 KiB GC stress PASS + unreclaimable OOM after GC retry (0 output)",
+                      r_stress && r_oom, detail);
+        napp_vm_output_free(&out_s); napp_vm_output_free(&out_oom); free(buf);
+    }
+
+    /* B2NEG-CAP-ESC: Borrowed PARAM_REF / PARAM_ROW escape via BIND, EMIT, NEW_CHILD closure, or LIST */
+    {
+        static const uint8_t s0[] = "Box", s1[] = "c", s2[] = "f", s3[] = "m";
+        synth_str_t strs[4] = { { s0, 3u }, { s1, 1u }, { s2, 1u }, { s3, 1u } };
+        synth_type_t types[5] = {
+            { NP_TAG_INT,    NAPP_NONE, NAPP_NONE }, /* 0 */
+            { NP_TAG_KOMUT,  NAPP_NONE, NAPP_NONE }, /* 1 */
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE }, /* 2 */
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }, /* 3 */
+            { 9u,            0u,        3u        }  /* 4: Nominal("m", "Box") */
+        };
+        uint32_t ids1[1] = { 0u };
+        synth_const_t consts[3] = {
+            { NP_TAG_INT,  777ULL, NULL, 0u },
+            { NP_TAG_INT,  1ULL,   NULL, 0u },
+            { NP_TAG_LIST, 0ULL,   ids1, 1u }
+        };
+        synth_param_t params[2] = {
+            { 4u, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER, NP_MODE_REF }, /* 0: borrowed Box REF */
+            { 0u, NP_ROLE_ROW | NP_ROLE_READ,                    NP_MODE_ROW }  /* 1: borrowed INT ROW */
+        };
+        synth_sig_t sigs[3] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 3u, NP_CONV_ORDINARY }, /* 0: root */
+            { 0u, 1u, NAPP_NONE, NAPP_NONE, 3u, NP_CONV_ORDINARY }, /* 1: (REF Box) */
+            { 1u, 1u, NAPP_NONE, NAPP_NONE, 3u, NP_CONV_ORDINARY }  /* 2: (ROW INT) */
+        };
+        /* Shared root: EMIT 777; slot0=NEW Box [777]; slot1=NEW KOMUT FUNC[1]; CALL_REF slot1(MAKE_ARG slot0); DROP; END */
+        napp_insn_t root_ref[17] = {
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* 1: must not leak */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 2 */
+            { NP_OP_NEW,         0, 0, 4u, NAPP_NONE, 0u }, /* 3: Box Ref */
+            { NP_OP_CONST,       0, 0, 2u, 0u, 0u }, /* 4: [777] */
+            { NP_OP_SET_PAYLOAD, 0, 0, 0u, 0u, 0u }, /* 5 */
+            { NP_OP_LOCAL,       0, 0, 1u, 0u, 0u }, /* 6 */
+            { NP_OP_NEW,         0, 0, 1u, 1u, 0u }, /* 7: KOMUT FUNC[1], capPc=7 */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u }, /* 8 */
+            { NP_OP_LOCAL,       0, 0, 1u, 0u, 0u }, /* 9 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 10 */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u }, /* 11 */
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u }, /* 12 */
+            { NP_OP_MAKE_ARG,    0, 0, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER, 0u, 0u }, /* 13 */
+            { NP_OP_CALL_REF,    0, 0, 1u, 0u, 0u }, /* 14 */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u }, /* 15 */
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }  /* 16 */
+        };
+
+        size_t len = 0; mvp_diag_t d_bind, d_emit, d_nch, d_row;
+
+        /* (a) Capturing closure binds borrowed PARAM_REF into persistent outer slot -> NP_E_PERMISSION */
+        napp_insn_t f_bind[4] = {
+            { NP_OP_LOCAL,     0, 0, 0u, 1u, 0u }, /* outer slot 0 */
+            { NP_OP_PARAM_REF, 0, 0, 1u, 0u, 0u }, /* borrowed REF */
+            { NP_OP_BIND,      0, 0, 0u, 0u, 0u }, /* escape -> NP_E_PERMISSION */
+            { NP_OP_END,       0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fns_a[2] = {
+            { 3u, 0u, 2u, 2u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, root_ref, 17u },
+            { 2u, 1u, 0u, 2u, NP_FUNC_CALLABLE, 0u,        7u,        f_bind,   4u  }
+        };
+        synth_pkg_spec_t sp = { false, 0u, 3u, strs, 4u, types, 5u, consts, 3u, params, 2u, sigs, 3u,
+                                fns_a, 2u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u };
+        uint8_t *b = build_synth_pkg_ex(&sp, &len);
+        bool r_bind = b && run_synth_expect_vm_err(b, len, NP_E_PERMISSION, false, 0u, &d_bind); free(b);
+
+        /* (b) Capturing closure emits borrowed PARAM_REF -> NP_E_PERMISSION */
+        napp_insn_t f_emit[3] = {
+            { NP_OP_PARAM_REF, 0, 0, 1u, 0u, 0u },
+            { NP_OP_EMIT,      0, 0, 0u, 0u, 0u },
+            { NP_OP_END,       0, 0, 0u, 0u, 0u }
+        };
+        fns_a[1].code = f_emit; fns_a[1].code_count = 3u; fns_a[1].max_stack = 1u;
+        b = build_synth_pkg_ex(&sp, &len);
+        bool r_emit = b && run_synth_expect_vm_err(b, len, NP_E_PERMISSION, false, 0u, &d_emit); free(b);
+
+        /* (c) NEW_CHILD closure attached to borrowed PARAM_REF owner -> NP_E_PERMISSION (cannot capture borrowed owner) */
+        napp_insn_t f_nch[4] = {
+            { NP_OP_PARAM_REF, 0, 0, 1u, 0u, 0u },
+            { NP_OP_NEW_CHILD, 0, 0, 1u, 1u, 2u }, /* child "c" KOMUT FUNC[2], capPc = 17 + 1 = 18 */
+            { NP_OP_DROP,      0, 0, 0u, 0u, 0u },
+            { NP_OP_END,       0, 0, 0u, 0u, 0u }
+        };
+        napp_insn_t f_child_noop[1] = { { NP_OP_END, 0, 0, 0u, 0u, 0u } };
+        synth_func_ex_t fns_c[3] = {
+            { 3u, 0u, 2u, 2u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, root_ref,     17u },
+            { 2u, 1u, 0u, 1u, NP_FUNC_CALLABLE, 0u,        7u,        f_nch,        4u  },
+            { 1u, 0u, 0u, 0u, NP_FUNC_CALLABLE, 1u,        18u,       f_child_noop, 1u  }
+        };
+        sp.funcs = fns_c; sp.func_count = 3u;
+        b = build_synth_pkg_ex(&sp, &len);
+        bool r_nch = b && run_synth_expect_vm_err(b, len, NP_E_PERMISSION, false, 0u, &d_nch); free(b);
+
+        /* (d) Borrowed PARAM_ROW escape into BIND inside closure -> pre-exec NP_E_VERIFY */
+        napp_insn_t f_row[4] = {
+            { NP_OP_LOCAL,     0, 0, 0u, 1u, 0u },
+            { NP_OP_PARAM_ROW, 0, 0, 1u, 0u, 0u },
+            { NP_OP_BIND,      0, 0, 0u, 0u, 0u },
+            { NP_OP_END,       0, 0, 0u, 0u, 0u }
+        };
+        napp_insn_t root_row[4] = {
+            { NP_OP_LOCAL, 0, 0, 1u, 0u, 0u },
+            { NP_OP_NEW,   0, 0, 1u, 1u, 0u }, /* capPc=1 */
+            { NP_OP_DROP,  0, 0, 0u, 0u, 0u },
+            { NP_OP_END,   0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fns_d[2] = {
+            { 3u, 0u, 2u, 1u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, root_row, 4u },
+            { 2u, 2u, 0u, 2u, NP_FUNC_CALLABLE, 0u,        1u,        f_row,    4u }
+        };
+        sp.funcs = fns_d; sp.func_count = 2u;
+        b = build_synth_pkg_ex(&sp, &len);
+        napp_package_t pkg; napp_verified_t ver; napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+        bool r_row = b && napp_load_bytes(b, len, &pkg, &d_row) &&
+                     !napp_verify_package(&pkg, &vopts, &ver, &d_row) && d_row.abi_status == NP_E_VERIFY;
+        napp_package_free(&pkg); free(b);
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "bind=%s emit=%s new_child=%s row_bind=%s (0 out)",
+                 np_status_name(d_bind.abi_status), np_status_name(d_emit.abi_status),
+                 np_status_name(d_nch.abi_status), np_status_name(d_row.abi_status));
+        record_result("B2NEG-CAP-ESC", "Borrowed REF/ROW closure escape (BIND/EMIT/NEW_CHILD/ROW -> denied, 0 out)",
+                      r_bind && r_emit && r_nch && r_row, detail);
+    }
+
+    /* B2NEG-INNER: Unauthorized CALL_INNER (missing INNER role, non-callable child, wrong owner) */
+    {
+        static const uint8_t s0[] = "Box", s1[] = "b", s2[] = "c", s3[] = "m";
+        synth_str_t strs[4] = { { s0, 3u }, { s1, 1u }, { s2, 1u }, { s3, 1u } };
+        synth_type_t types[4] = {
+            { NP_TAG_KOMUT,  NAPP_NONE, NAPP_NONE }, /* 0 */
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE }, /* 1 */
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }, /* 2 */
+            { 9u,            0u,        3u        }  /* 3: Nominal("m", "Box") */
+        };
+        synth_const_t consts[2] = {
+            { NP_TAG_INT, 777ULL, NULL, 0u },
+            { NP_TAG_INT, 1ULL,   NULL, 0u }
+        };
+        synth_param_t params[1] = { { 3u, NP_ROLE_ACCESS, NP_MODE_REF } };
+        synth_sig_t sigs[2] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY },
+            { 0u, 0u, 0u,        NAPP_NONE, 2u, NP_CONV_INNER    }
+        };
+        napp_insn_t blk_emit_s0[4] = {
+            { NP_OP_LOCAL,    0, 0, 0u, 1u, 0u },
+            { NP_OP_SLOT_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,     0, 0, 0u, 0u, 0u },
+            { NP_OP_END,      0, 0, 0u, 0u, 0u }
+        };
+        napp_insn_t inner_noop[1] = { { NP_OP_END, 0, 0, 0u, 0u, 0u } };
+        size_t len = 0; mvp_diag_t d_role, d_noncall, d_owner;
+
+        /* (a) Attenuated owner Ref (ACCESS|READ only, missing INNER) -> PREP_INNER -> NP_E_PERMISSION */
+        napp_insn_t r_role_code[13] = {
+            { NP_OP_CONST,      0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_EMIT,       0, 0, 0u, 0u, 0u }, /* 1 */
+            { NP_OP_LOCAL,      0, 0, 0u, 0u, 0u }, /* 2 */
+            { NP_OP_NEW,        0, 0, 3u, NAPP_NONE, 0u }, /* 3: Box */
+            { NP_OP_NEW_CHILD,  0, 0, 2u, 0u, 2u }, /* 4: child "c" = KOMUT FUNC[2], capPc=4 */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u }, /* 5 */
+            { NP_OP_EXEC_BLOCK, 0, 0, 1u, 0u, 0u }, /* 6: capPc=6 -> returns attenuated Ref(slot0) */
+            { NP_OP_CONST,      0, 0, 1u, 0u, 0u }, /* 7 */
+            { NP_OP_SELECT,     0, 0, 1u, 0u, 0u }, /* 8: attenuated Ref (no INNER) */
+            { NP_OP_PREP_INNER, 0, 0, 2u, 1u, 0u }, /* 9 -> NP_E_PERMISSION */
+            { NP_OP_CALL_INNER, 0, 0, 2u, 1u, 0u }, /* 10 */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u }, /* 11 */
+            { NP_OP_END,        0, 0, 0u, 0u, 0u }  /* 12 */
+        };
+        synth_func_ex_t fns_a[3] = {
+            { 3u, 0u, 1u, 2u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, r_role_code, 13u },
+            { 1u, 0u, 0u, 1u, NP_FUNC_BLOCK,    0u,        6u,        blk_emit_s0, 4u  },
+            { 2u, 1u, 0u, 0u, NP_FUNC_CALLABLE, 0u,        4u,        inner_noop,  1u  }
+        };
+        synth_pkg_spec_t sp = { false, 0u, 3u, strs, 4u, types, 4u, consts, 2u, params, 1u, sigs, 2u,
+                                fns_a, 3u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u };
+        uint8_t *b = build_synth_pkg_ex(&sp, &len);
+        bool r_role = b && run_synth_expect_vm_err(b, len, NP_E_PERMISSION, false, 0u, &d_role); free(b);
+
+        /* (b) Plain non-callable child "c" -> PREP_INNER -> NP_E_NOT_CALLABLE */
+        napp_insn_t r_nc_code[12] = {
+            { NP_OP_CONST,      0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,       0, 0, 0u, 0u, 0u },
+            { NP_OP_LOCAL,      0, 0, 0u, 0u, 0u },
+            { NP_OP_NEW,        0, 0, 3u, NAPP_NONE, 0u }, /* Box */
+            { NP_OP_NEW_CHILD,  0, 0, 2u, 1u, NAPP_NONE }, /* plain LIST non-callable child */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u },
+            { NP_OP_LOCAL,      0, 0, 0u, 0u, 0u },
+            { NP_OP_SLOT_REF,   0, 0, 0u, 0u, 0u },
+            { NP_OP_PREP_INNER, 0, 0, 2u, 1u, 0u }, /* -> NP_E_NOT_CALLABLE */
+            { NP_OP_CALL_INNER, 0, 0, 2u, 1u, 0u },
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u },
+            { NP_OP_END,        0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fns_b[1] = { { 3u, 0u, 1u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, r_nc_code, 12u } };
+        sp.funcs = fns_b; sp.func_count = 1u;
+        b = build_synth_pkg_ex(&sp, &len);
+        bool r_nc = b && run_synth_expect_vm_err(b, len, NP_E_NOT_CALLABLE, false, 0u, &d_noncall); free(b);
+
+        /* (c) Owner mismatch: closure owned by o1, bound into o2."c", then CALL_INNER on o2 -> NP_E_PERMISSION */
+        napp_insn_t r_own24[24] = {
+            { NP_OP_CONST,      0, 0, 0u, 0u, 0u }, /* 0 */
+            { NP_OP_EMIT,       0, 0, 0u, 0u, 0u }, /* 1 */
+            { NP_OP_LOCAL,      0, 0, 0u, 0u, 0u }, /* 2: o1 */
+            { NP_OP_NEW,        0, 0, 3u, NAPP_NONE, 0u }, /* 3: Box */
+            { NP_OP_NEW_CHILD,  0, 0, 2u, 0u, 1u }, /* 4: o1."c" = KOMUT FUNC[1] (owned by o1), capPc=4 */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u }, /* 5 */
+            { NP_OP_LOCAL,      0, 0, 1u, 0u, 0u }, /* 6: o2 */
+            { NP_OP_NEW,        0, 0, 3u, NAPP_NONE, 0u }, /* 7: Box */
+            { NP_OP_NEW_CHILD,  0, 0, 2u, 1u, NAPP_NONE }, /* 8: o2."c" placeholder */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u }, /* 9 */
+            /* Rebind o2."c" = o1."c" (closure owned by o1, NOT o2!) */
+            { NP_OP_LOCAL,      0, 0, 1u, 0u, 0u }, /* 10 */
+            { NP_OP_SLOT_REF,   0, 0, 0u, 0u, 0u }, /* 11 */
+            { NP_OP_CHILD,      0, 0, 2u, 0u, 0u }, /* 12: Lvalue o2."c" */
+            { NP_OP_LOCAL,      0, 0, 0u, 0u, 0u }, /* 13 */
+            { NP_OP_SLOT_REF,   0, 0, 0u, 0u, 0u }, /* 14 */
+            { NP_OP_CHILD,      0, 0, 2u, 0u, 0u }, /* 15 */
+            { NP_OP_SLOT_REF,   0, 0, 0u, 0u, 0u }, /* 16: Ref o1."c" */
+            { NP_OP_BIND,       0, 0, 0u, 0u, 0u }, /* 17: o2."c" = Ref o1."c" */
+            { NP_OP_LOCAL,      0, 0, 1u, 0u, 0u }, /* 18 */
+            { NP_OP_SLOT_REF,   0, 0, 0u, 0u, 0u }, /* 19 */
+            { NP_OP_PREP_INNER, 0, 0, 2u, 1u, 0u }, /* 20 */
+            { NP_OP_CALL_INNER, 0, 0, 2u, 1u, 0u }, /* 21 -> owner mismatch NP_E_PERMISSION */
+            { NP_OP_DROP,       0, 0, 0u, 0u, 0u }, /* 22 */
+            { NP_OP_END,        0, 0, 0u, 0u, 0u }  /* 23 */
+        };
+        synth_func_ex_t fns_c[2] = {
+            { 3u, 0u, 2u, 2u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, r_own24,    24u },
+            { 2u, 1u, 0u, 0u, NP_FUNC_CALLABLE, 0u,        4u,        inner_noop, 1u  }
+        };
+        sp.funcs = fns_c; sp.func_count = 2u;
+        b = build_synth_pkg_ex(&sp, &len);
+        bool r_own = b && run_synth_expect_vm_err(b, len, NP_E_PERMISSION, false, 0u, &d_owner); free(b);
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "no_inner_role=%s non_callable=%s owner_mismatch=%s (0 out)",
+                 np_status_name(d_role.abi_status), np_status_name(d_noncall.abi_status),
+                 np_status_name(d_owner.abi_status));
+        record_result("B2NEG-INNER", "Unauthorized/non-callable/wrong-owner CALL_INNER rejected (0 side effects)",
+                      r_role && r_nc && r_own, detail);
+    }
+
+    /* B2NEG-NBL-LINK: Missing provider, missing symbol, SIG mismatch, nominal type mismatch, cyclic .nbl -> E_LINK */
+    {
+        napp_package_t app_real, p_app, p_lib, p_a, p_b;
+        napp_linked_t linked;
+        mvp_diag_t d_prov, d_sym, d_sig, d_nom, d_cyc;
+        memset(&linked, 0, sizeof(linked));
+
+        /* (a) Missing provider: 11_nbl_caller.app with 0 libs -> NP_E_LINK */
+        bool r_prov = napp_load_file("fixtures/11_nbl_caller.app", &app_real, &d_prov) &&
+                      !napp_link_modules(&app_real, NULL, 0u, &linked, &d_prov) &&
+                      d_prov.abi_status == NP_E_LINK;
+        napp_package_free(&app_real);
+
+        /* Shared strings for (b)-(e): sorted "Box"(0), "f"(1), "g"(2), "libA"(3), "libB"(4), "m"(5) */
+        static const uint8_t u0[]="Box", u1[]="f", u2[]="g", u3[]="libA", u4[]="libB", u5[]="m";
+        synth_str_t strs[6] = { {u0,3}, {u1,1}, {u2,1}, {u3,4}, {u4,4}, {u5,1} };
+        synth_type_t types_all[5] = {
+            { NP_TAG_INT,    NAPP_NONE, NAPP_NONE }, /* 0: INT */
+            { NP_TAG_DEC,    NAPP_NONE, NAPP_NONE }, /* 1: DEC */
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }, /* 2: RESULT */
+            { 9u,            0u,        3u        }, /* 3: Nominal("libA", "Box") */
+            { 9u,            0u,        4u        }  /* 4: Nominal("libB", "Box") */
+        };
+        synth_param_t params_all[4] = {
+            { 0u, NP_ROLE_READ, NP_MODE_VALUE }, /* 0: INT */
+            { 1u, NP_ROLE_READ, NP_MODE_VALUE }, /* 1: DEC */
+            { 3u, NP_ROLE_ACCESS, NP_MODE_REF }, /* 2: Nominal("libA","Box") */
+            { 4u, NP_ROLE_ACCESS, NP_MODE_REF }  /* 3: Nominal("libB","Box") */
+        };
+        synth_sig_t sigs_all[5] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }, /* 0: () */
+            { 0u, 1u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }, /* 1: (INT) */
+            { 1u, 1u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }, /* 2: (DEC) */
+            { 2u, 1u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }, /* 3: (Nominal libA.Box) */
+            { 3u, 1u, NAPP_NONE, NAPP_NONE, 2u, NP_CONV_ORDINARY }  /* 4: (Nominal libB.Box) */
+        };
+        napp_insn_t c_end[1] = { { NP_OP_END, 0, 0, 0u, 0u, 0u } };
+        synth_func_ex_t f_root = { 5u, 0u, 0u, 0u, NP_FUNC_ROOT,     NAPP_NONE, NAPP_NONE, c_end, 1u };
+        synth_func_ex_t f_exp  = { 1u, 1u, 0u, 0u, NP_FUNC_CALLABLE, NAPP_NONE, NAPP_NONE, c_end, 1u };
+
+        /* (b) Missing symbol: libA exports "g", app imports libA."f" */
+        synth_export_t exp_g[1] = { { 2u, 0u } };
+        synth_import_t imp_f[1] = { { 1u, 3u, 1u, 1u } };
+        synth_pkg_spec_t sp_lib = { true, NAPP_NONE, 3u, strs, 6u, types_all, 5u, NULL, 0u, params_all, 4u, sigs_all, 5u,
+                                    &f_exp, 1u, NULL, 0u, exp_g, 1u, NULL, 0u, NULL, 0u };
+        synth_pkg_spec_t sp_app = { false, 0u, 5u, strs, 6u, types_all, 5u, NULL, 0u, params_all, 4u, sigs_all, 5u,
+                                    &f_root, 1u, imp_f, 1u, NULL, 0u, NULL, 0u, NULL, 0u };
+        size_t ll = 0, la = 0;
+        uint8_t *bl = build_synth_pkg_ex(&sp_lib, &ll), *ba = build_synth_pkg_ex(&sp_app, &la);
+        const napp_package_t *lptrs[2];
+        bool r_sym = bl && ba && napp_load_bytes(bl, ll, &p_lib, &d_sym) && napp_load_bytes(ba, la, &p_app, &d_sym);
+        if (r_sym) { lptrs[0] = &p_lib; r_sym = !napp_link_modules(&p_app, lptrs, 1u, &linked, &d_sym) && d_sym.abi_status == NP_E_LINK; }
+        napp_package_free(&p_lib); napp_package_free(&p_app); free(bl); free(ba);
+
+        /* (c) Structural SIG mismatch: libA exports "f"(INT), app imports libA."f"(DEC) */
+        synth_export_t exp_f[1] = { { 1u, 0u } };
+        synth_import_t imp_f_dec[1] = { { 1u, 3u, 1u, 2u } };
+        sp_lib.exports = exp_f; sp_app.imports = imp_f_dec;
+        bl = build_synth_pkg_ex(&sp_lib, &ll); ba = build_synth_pkg_ex(&sp_app, &la);
+        bool r_sig = bl && ba && napp_load_bytes(bl, ll, &p_lib, &d_sig) && napp_load_bytes(ba, la, &p_app, &d_sig);
+        if (r_sig) { lptrs[0] = &p_lib; r_sig = !napp_link_modules(&p_app, lptrs, 1u, &linked, &d_sig) && d_sig.abi_status == NP_E_LINK; }
+        napp_package_free(&p_lib); napp_package_free(&p_app); free(bl); free(ba);
+
+        /* (d) Nominal type mismatch: libA exports "f"(Nominal libA.Box), app imports libA."f"(Nominal libB.Box) */
+        f_exp.sig_idx = 3u;
+        synth_import_t imp_f_nomB[1] = { { 1u, 3u, 1u, 4u } };
+        sp_app.imports = imp_f_nomB;
+        bl = build_synth_pkg_ex(&sp_lib, &ll); ba = build_synth_pkg_ex(&sp_app, &la);
+        bool r_nom = bl && ba && napp_load_bytes(bl, ll, &p_lib, &d_nom) && napp_load_bytes(ba, la, &p_app, &d_nom);
+        if (r_nom) { lptrs[0] = &p_lib; r_nom = !napp_link_modules(&p_app, lptrs, 1u, &linked, &d_nom) && d_nom.abi_status == NP_E_LINK; }
+        napp_package_free(&p_lib); napp_package_free(&p_app); free(bl); free(ba);
+
+        /* (e) Cyclic .nbl imports: libA imports libB."f", libB imports libA."f" -> NP_E_LINK */
+        f_exp.sig_idx = 1u;
+        synth_import_t imp_b[1] = { { 1u, 4u, 1u, 1u } };
+        synth_import_t imp_a[1] = { { 1u, 3u, 1u, 1u } };
+        synth_pkg_spec_t sp_a = { true, NAPP_NONE, 3u, strs, 6u, types_all, 5u, NULL, 0u, params_all, 4u, sigs_all, 5u,
+                                  &f_exp, 1u, imp_b, 1u, exp_f, 1u, NULL, 0u, NULL, 0u };
+        synth_pkg_spec_t sp_b = { true, NAPP_NONE, 4u, strs, 6u, types_all, 5u, NULL, 0u, params_all, 4u, sigs_all, 5u,
+                                  &f_exp, 1u, imp_a, 1u, exp_f, 1u, NULL, 0u, NULL, 0u };
+        sp_app.imports = imp_a;
+        size_t l_a = 0, l_b = 0;
+        uint8_t *ba_lib = build_synth_pkg_ex(&sp_a, &l_a), *bb_lib = build_synth_pkg_ex(&sp_b, &l_b);
+        ba = build_synth_pkg_ex(&sp_app, &la);
+        bool r_cyc = ba_lib && bb_lib && ba &&
+                     napp_load_bytes(ba_lib, l_a, &p_a, &d_cyc) &&
+                     napp_load_bytes(bb_lib, l_b, &p_b, &d_cyc) &&
+                     napp_load_bytes(ba, la, &p_app, &d_cyc);
+        if (r_cyc) {
+            lptrs[0] = &p_a; lptrs[1] = &p_b;
+            r_cyc = !napp_link_modules(&p_app, lptrs, 2u, &linked, &d_cyc) && d_cyc.abi_status == NP_E_LINK;
+        }
+        napp_package_free(&p_a); napp_package_free(&p_b); napp_package_free(&p_app);
+        free(ba_lib); free(bb_lib); free(ba);
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "prov=%s sym=%s sig=%s nom=%s cycle=%s",
+                 np_status_name(d_prov.abi_status), np_status_name(d_sym.abi_status),
+                 np_status_name(d_sig.abi_status), np_status_name(d_nom.abi_status),
+                 np_status_name(d_cyc.abi_status));
+        record_result("B2NEG-NBL-LINK", ".nbl missing provider/symbol, SIG/nominal mismatch, and import cycle -> E_LINK",
+                      r_prov && r_sym && r_sig && r_nom && r_cyc, detail);
+    }
+
+    /* B2NEG-POLICY: Unauthorized POLICY_REQUEST under default-DENY & insufficient host mask (0 steps, 0 output) */
+    {
+        static const uint8_t s0[] = "data/secret", s1[] = "fs", s2[] = "m";
+        synth_str_t strs[3] = { { s0, 11u }, { s1, 2u }, { s2, 1u } };
+        synth_type_t types[2] = {
+            { NP_TAG_LIST,   NAPP_NONE, NAPP_NONE },
+            { NP_TAG_RESULT, NAPP_NONE, NAPP_NONE }
+        };
+        synth_const_t consts[1] = { { NP_TAG_INT, 777ULL, NULL, 0u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY } };
+        napp_insn_t code[3] = {
+            { NP_OP_CONST, 0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,  0, 0, 0u, 0u, 0u },
+            { NP_OP_END,   0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 2u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 3u };
+        synth_policy_t pols[1] = { { 1u, 0u, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_CONFIGURE, 0u } };
+        synth_pkg_spec_t sp = {
+            false, 0u, 2u, strs, 3u, types, 2u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, NULL, 0u, NULL, 0u, NULL, 0u, pols, 1u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        napp_vm_output_t out_def, out_ins; mvp_diag_t d_def, d_ins;
+        memset(&out_def, 0, sizeof(out_def)); memset(&out_ins, 0, sizeof(out_ins));
+
+        /* (a) Default-DENY (policy_grants = NULL) -> NP_E_PERMISSION, 0 steps, 0 output */
+        napp_vm_opts_t vm_def = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+        bool r_def = buf && run_synth_expect_vm_err_opts(buf, len, &vm_def, NP_E_PERMISSION, false, 0u, &out_def, &d_def) &&
+                     out_def.steps_executed == 0ULL && out_def.root_outgoing_count == 0u;
+
+        /* (b) Insufficient host mask (ACCESS|READ vs requested ACCESS|READ|CONFIGURE) -> NP_E_PERMISSION, 0 steps, 0 output */
+        napp_host_policy_grant_t partial[1] = { { "fs", "data/secret", NP_ROLE_ACCESS | NP_ROLE_READ } };
+        napp_vm_opts_t vm_ins = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, partial, 1u };
+        bool r_ins = buf && run_synth_expect_vm_err_opts(buf, len, &vm_ins, NP_E_PERMISSION, false, 0u, &out_ins, &d_ins) &&
+                     out_ins.steps_executed == 0ULL && out_ins.root_outgoing_count == 0u;
+
+        char detail[220];
+        snprintf(detail, sizeof(detail), "default_deny=%s(steps=%" PRIu64 ") partial_mask=%s(steps=%" PRIu64 ",out=0)",
+                 np_status_name(d_def.abi_status), out_def.steps_executed,
+                 np_status_name(d_ins.abi_status), out_ins.steps_executed);
+        record_result("B2NEG-POLICY", "Unauthorized POLICY_REQUEST (default-DENY & partial mask -> E_PERMISSION, 0 steps)",
+                      r_def && r_ins, detail);
+        napp_vm_output_free(&out_def); napp_vm_output_free(&out_ins); free(buf);
+    }
+}
+
 int main(void) {
-    printf("NS-RUNTIME-MVP-001 BLOK 1 C11 STANDALONE TEST SUITE\n");
+    printf("NS-RUNTIME-MVP-001 BLOK 2 C11 STANDALONE TEST SUITE\n");
     printf("===================================================\n");
     run_positive_tests();
     run_negative_tests();
     run_sec006_tests();
     run_block1_unit_tests();
     run_block1_negative_tests();
+    run_block2_unit_tests();
+    run_block2_negative_tests();
     printf("\nSUMMARY: PASS=%d FAIL=%d BLOCKED=0 NOT_RUN=0 TOTAL=%d\n",
            g_pass, g_fail, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

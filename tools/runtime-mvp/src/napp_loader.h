@@ -127,6 +127,7 @@ typedef struct {
 typedef struct {
     uint8_t          *raw_copy;
     size_t            raw_size;
+    bool              is_library; /* false = NAPP (.app), true = NNBL (.nbl) */
     napp_header_t     header;
     napp_section_dir_t dirs[NAPP_SECTION_COUNT];
 
@@ -170,7 +171,19 @@ typedef struct {
     uint32_t           policy_count;
 } napp_package_t;
 
-/* Load and strictly validate canonical NAPP v1.1 wire bytes. */
+typedef struct {
+    uint32_t target_module; /* module index in napp_linked_t.modules[] */
+    uint32_t target_func;   /* exported FUNC index in target_module */
+    bool     is_native;     /* provider_kind == 2 (Block 3 native guard) */
+} napp_resolved_import_t;
+
+typedef struct {
+    const napp_package_t   **modules;        /* modules[0] = entry .app, 1..N-1 = .nbl libs */
+    uint32_t                 module_count;
+    napp_resolved_import_t **imports_by_mod; /* imports_by_mod[mi][imp_idx] */
+} napp_linked_t;
+
+/* Load and strictly validate canonical NAPP or NNBL v1.1 wire bytes. */
 bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg, mvp_diag_t *diag);
 
 /* Load from filesystem path. */
@@ -179,7 +192,23 @@ bool napp_load_file(const char *path, napp_package_t *out_pkg, mvp_diag_t *diag)
 /* Free all heap memory owned by a loaded package. */
 void napp_package_free(napp_package_t *pkg);
 
-/* Structural signature equality per ABI 1.1 §4 and §8.1. */
+/* Bytewise string equality across packages. */
+bool napp_str_equal(const napp_str_t *a, const napp_str_t *b);
+
+/* Cross-module structural type & signature equality per ABI 1.1 §4 and §8.1. */
+bool napp_types_equal_cross(const napp_package_t *pa, uint32_t ta_idx,
+                            const napp_package_t *pb, uint32_t tb_idx);
+bool napp_sigs_equal_cross(const napp_package_t *pa, uint32_t sig_a,
+                           const napp_package_t *pb, uint32_t sig_b);
 bool napp_sigs_structurally_equal(const napp_package_t *pkg, uint32_t sig_a, uint32_t sig_b);
+
+/* Deterministic cross-module .nbl linker (validates providers, symbols, SIGs, nominal types, cycles). */
+bool napp_link_modules(const napp_package_t *entry_app,
+                       const napp_package_t *const *libs,
+                       uint32_t lib_count,
+                       napp_linked_t *out_linked,
+                       mvp_diag_t *diag);
+
+void napp_linked_free(napp_linked_t *linked);
 
 #endif /* NAPP_LOADER_H */

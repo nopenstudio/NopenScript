@@ -1052,13 +1052,16 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
         case NP_OP_DROP:
         case NP_OP_DUP:
         case NP_OP_LOCAL:
+        case NP_OP_GLOBAL:
         case NP_OP_SLOT_REF:
         case NP_OP_NEW:
         case NP_OP_BIND:
         case NP_OP_CHILD:
         case NP_OP_NEW_CHILD:
         case NP_OP_READ:
+        case NP_OP_SELF:
         case NP_OP_PARAM:
+        case NP_OP_DESTINATION:
         case NP_OP_LIST:
         case NP_OP_GROUP:
         case NP_OP_SELECT:
@@ -1082,14 +1085,22 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
         case NP_OP_NEG:
         case NP_OP_EQ:
         case NP_OP_NOT:
+        case NP_OP_MAKE_ROW_ARG:
+        case NP_OP_PARAM_REF:
+        case NP_OP_PARAM_ROW:
         case NP_OP_READ_ROW:
+        case NP_OP_PREP_INNER:
         case NP_OP_JUMP:
         case NP_OP_BR_FALSE:
         case NP_OP_REPEAT_MARK:
         case NP_OP_EMIT:
         case NP_OP_END:
+        case NP_OP_CALL_STATIC:
+        case NP_OP_CALL_IMPORT:
         case NP_OP_CALL_REF:
+        case NP_OP_CALL_INNER:
             return true;
+        case NP_OP_HOST_REF: /* Block 3 native host ref guard */
         default:
             return false;
     }
@@ -1101,74 +1112,36 @@ static bool is_mvp_const_tag(uint8_t tag) {
            tag == NP_TAG_LIST;
 }
 
-static bool is_mvp_param_type_kind(uint32_t kind) {
-    return kind == NP_TAG_INT || kind == NP_TAG_DEC || kind == NP_TAG_BYTE ||
-           kind == NP_TAG_CHAR || kind == NP_TAG_TEXT || kind == NP_TAG_LIST ||
-           kind == NP_TAG_RESULT;
-}
-
 static bool verify_pass2_mvp(const napp_package_t *pkg,
                              uint64_t max_steps,
                              napp_verified_t *out_ver,
                              mvp_diag_t *diag) {
-    if (pkg->import_count != 0u || pkg->export_count != 0u ||
-        pkg->global_count != 0u || pkg->policy_count != 0u) {
-        set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, 0, 0,
-                       "Nonempty IMPORT/EXPORT/GLOBAL/POLICY_REQUEST rejected in isolated MVP");
-        return false;
+    /* Block 3 guard: reject native (NPM2, provider_kind == 2) imports before execution */
+    for (uint32_t i = 0; i < pkg->import_count; i++) {
+        if (pkg->imports[i].provider_kind == 2u) {
+            set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, 0, 0,
+                           "Native NPM2 import rejected in Block 2 (Block 3 guard)");
+            return false;
+        }
     }
 
-    /* Track if any synchronous block accesses outer locals of an ancestor function */
-    bool *func_has_outer_block_access = (bool *)calloc(pkg->func_count, sizeof(bool));
+    /* Track if any synchronous block or child closure accesses outer locals of an ancestor function */
+    bool *func_has_outer_block_access = (bool *)calloc(pkg->func_count > 0u ? pkg->func_count : 1u, sizeof(bool));
     if (!func_has_outer_block_access) {
         set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0, 0, "OOM allocating block access table");
         return false;
     }
 
-    /* 1. Check all functions, signatures, and opcodes against Block 1 allowlist */
+    /* 1. Check all functions and opcodes against Block 2 allowlist */
     for (uint32_t fi = 0; fi < pkg->func_count; fi++) {
         const napp_func_t *f = &pkg->funcs[fi];
-        if (f->flags == NP_FUNC_BLOCK) {
-            /* Block functions are admitted only inside root/block chain (not inside CALL_REF callees) */
-            uint32_t anc = f->lexical_parent_func;
-            while (anc != NAPP_NONE && pkg->funcs[anc].flags == NP_FUNC_BLOCK) {
-                anc = pkg->funcs[anc].lexical_parent_func;
-            }
-            if (anc == NAPP_NONE || pkg->funcs[anc].flags != NP_FUNC_ROOT) {
-                free(func_has_outer_block_access);
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                               "EXEC_BLOCK inside callable closure outside Block 1 subset");
-                return false;
-            }
-        }
-        const napp_sig_t *fsig = &pkg->sigs[f->sig_idx];
-        if (fsig->convention != NP_CONV_ORDINARY ||
-            fsig->receiver_param != NAPP_NONE ||
-            fsig->destination_param != NAPP_NONE) {
-            free(func_has_outer_block_access);
-            set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                           "Only ordinary receiverless/destinationless SIG admitted in Block 1");
-            return false;
-        }
-        for (uint32_t k = 0; k < fsig->explicit_count; k++) {
-            const napp_param_t *p = &pkg->params[fsig->first_param + k];
-            if (p->mode != NP_MODE_VALUE ||
-                (p->required_roles & ~NP_ROLE_READ) != 0u ||
-                !is_mvp_param_type_kind(pkg->types[p->type_idx].kind)) {
-                free(func_has_outer_block_access);
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                               "Only Read-only VALUE parameters admitted in Block 1");
-                return false;
-            }
-        }
-
         for (uint32_t lpc = 0; lpc < f->code_count; lpc++) {
             uint32_t gpc = f->code_start + lpc;
             const napp_insn_t *ins = &pkg->code[gpc];
             if (!is_mvp_admitted_opcode(ins->op)) {
                 free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Opcode outside Block 1 allowlist");
+                               "Opcode outside Block 2 allowlist (Block 3 native guard)");
                 return false;
             }
             if (ins->op == NP_OP_CONST) {
@@ -1176,64 +1149,16 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 if (!is_mvp_const_tag(tag)) {
                     free(func_has_outer_block_access);
                     set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "Non-admitted CONST tag outside Block 1 subset");
+                                   "Non-admitted CONST tag outside Block 2 subset");
                     return false;
                 }
             }
-            if (f->flags == NP_FUNC_CALLABLE) {
-                /* Callable closures MUST remain strictly capture-free (Block 2 for captured closures) */
-                if ((ins->op == NP_OP_LOCAL && ins->y != 0u) ||
-                    ins->op == NP_OP_ENV_ENTER || ins->op == NP_OP_EXEC_BLOCK) {
-                    free(func_has_outer_block_access);
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "Captured closure or nested scope inside callable rejected in Block 1");
-                    return false;
-                }
-            } else if (f->flags == NP_FUNC_BLOCK && ins->op == NP_OP_LOCAL && ins->y > 0u) {
-                /* Mark ancestors so no outer callable slot can be covertly mutated by a block */
+            if (ins->op == NP_OP_LOCAL && ins->y > 0u && f->lexical_parent_func != NAPP_NONE) {
+                /* Mark ancestors so outer callable slots accessed by nested closures/blocks are not falsely proven static */
                 uint32_t anc = f->lexical_parent_func;
                 while (anc != NAPP_NONE) {
                     func_has_outer_block_access[anc] = true;
                     anc = pkg->funcs[anc].lexical_parent_func;
-                }
-            }
-            if (ins->op == NP_OP_PARAM && ins->y != NP_ROLE_READ) {
-                free(func_has_outer_block_access);
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Configure PARAM read rejected in Block 1");
-                return false;
-            }
-            if (ins->op == NP_OP_MAKE_ARG && ins->x != NP_ROLE_READ) {
-                free(func_has_outer_block_access);
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "MAKE_ARG with non-Read role mask rejected in Block 1");
-                return false;
-            }
-            if (ins->op == NP_OP_NEW) {
-                uint32_t tkind = pkg->types[ins->x].kind;
-                if (ins->y == NAPP_NONE) {
-                    if (tkind != NP_TAG_LIST) {
-                        free(func_has_outer_block_access);
-                        set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                       "NEW without closure only admitted for built-in LIST object");
-                        return false;
-                    }
-                } else {
-                    if (tkind != NP_TAG_KOMUT || f->flags != NP_FUNC_ROOT) {
-                        free(func_has_outer_block_access);
-                        set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                       "Closure NEW only admitted for root-local KOMUT callable");
-                        return false;
-                    }
-                }
-            }
-            if (ins->op == NP_OP_NEW_CHILD) {
-                uint32_t tkind = pkg->types[ins->y].kind;
-                if (ins->z != NAPP_NONE || tkind != NP_TAG_LIST) {
-                    free(func_has_outer_block_access);
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "NEW_CHILD callable closure or nominal type rejected in Block 1");
-                    return false;
                 }
             }
         }
@@ -1241,7 +1166,9 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
 
     /*
      * 2. Full-function CFG provenance & immutability analysis for CALL_REF.
-     *    Proves all 5 conditions of NS-RUNTIME-MVP-001 Section C before execution.
+     *    Records statically proven capture-free immutable CALL_REF sites in
+     *    out_ver->proven_call_targets[gpc] (preserving prov_cell_join escape closure);
+     *    dynamic or capturing CALL_REF sites are left NAPP_NONE for full ABI §8.4 VM dispatch.
      */
     for (uint32_t fi = 0; fi < pkg->func_count; fi++) {
         const napp_func_t *f = &pkg->funcs[fi];
@@ -1285,7 +1212,6 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         for (uint32_t s = 0; s < nloc; s++) {
             slot_func_id[s] = NAPP_NONE;
             if (func_has_outer_block_access[fi]) {
-                /* Conservative closure: if a child block accesses outer locals, no slot is proven immutable for CALL_REF */
                 slot_has_bind[s] = true;
                 slot_escaped[s] = true;
             }
@@ -1356,6 +1282,9 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                         work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     }
                     break;
+                case NP_OP_GLOBAL:
+                    work_stk[h++] = (prov_cell_t){ PROV_INNER_PLACE, NAPP_NONE, 0u, false };
+                    break;
                 case NP_OP_IS_INIT:
                     h--;
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
@@ -1381,7 +1310,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                                 slot_func_id[s] = ins->y;
                                 slot_new_cnt[s] = 1u;
                             } else if (slot_func_id[s] != ins->y) {
-                                slot_new_cnt[s] = 2u; /* multiple distinct targets */
+                                slot_new_cnt[s] = 2u;
                             }
                         }
                         work_stk[h++] = (prov_cell_t){ PROV_NEW_REF, s, 0u, false };
@@ -1443,16 +1372,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
                     break;
                 }
-                case NP_OP_SELECT: {
-                    for (uint32_t k = 0; k < ins->x; k++) {
-                        prov_cell_t ax = work_stk[--h];
-                        MARK_ESC(ax);
-                    }
-                    prov_cell_t base = work_stk[--h];
-                    MARK_ESC(base);
-                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
-                    break;
-                }
+                case NP_OP_SELECT:
                 case NP_OP_ROW_TARGET: {
                     for (uint32_t k = 0; k < ins->x; k++) {
                         prov_cell_t ax = work_stk[--h];
@@ -1464,19 +1384,19 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     break;
                 }
                 case NP_OP_READ_ROW: {
-                    h--; /* Lrow */
+                    h--;
                     work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     break;
                 }
                 case NP_OP_REPLACE: {
                     prov_cell_t rhs = work_stk[--h];
-                    h--; /* Lrow */
+                    h--;
                     MARK_ESC(rhs);
                     mutates_state = true;
                     break;
                 }
                 case NP_OP_CLEAR_ROW:
-                    h--; /* Lrow */
+                    h--;
                     mutates_state = true;
                     break;
                 case NP_OP_DESTROY: {
@@ -1505,8 +1425,13 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 case NP_OP_PARAM:
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
                     break;
+                case NP_OP_SELF:
+                case NP_OP_DESTINATION:
+                case NP_OP_PARAM_REF:
+                case NP_OP_PARAM_ROW:
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
                 case NP_OP_MARK_SPAN:
-                    /* Preserves provenance (including PROV_SLOT_REF and PROV_SCALAR) */
                     break;
                 case NP_OP_MAKE_ARG: {
                     prov_cell_t v = work_stk[--h];
@@ -1516,6 +1441,17 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     } else {
                         work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     }
+                    break;
+                }
+                case NP_OP_MAKE_ROW_ARG: {
+                    h--;
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_PREP_INNER: {
+                    prov_cell_t owner = work_stk[--h];
+                    MARK_ESC(owner);
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     break;
                 }
                 case NP_OP_ADD:
@@ -1556,10 +1492,20 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     branch_target = ins->x - f->code_start;
                     break;
                 }
-                case NP_OP_CALL_REF: {
-                    const napp_sig_t *csig = &pkg->sigs[ins->x];
+                case NP_OP_CALL_STATIC:
+                case NP_OP_CALL_IMPORT:
+                case NP_OP_CALL_REF:
+                case NP_OP_CALL_INNER: {
+                    uint32_t sig_idx = (ins->op == NP_OP_CALL_REF) ? ins->x : ins->y;
+                    const napp_sig_t *csig = &pkg->sigs[sig_idx];
                     h -= csig->explicit_count;
-                    h--; /* callable ref */
+                    if (ins->op == NP_OP_CALL_INNER) {
+                        if (csig->destination_param != NAPP_NONE) h--;
+                        h--; /* prepared owner */
+                    } else {
+                        if (csig->receiver_param != NAPP_NONE) h--;
+                        if (ins->op != NP_OP_CALL_IMPORT) h--; /* callable ref */
+                    }
                     mutates_state = true;
                     work_stk[h++] = (prov_cell_t){ PROV_CALL_RESULT, NAPP_NONE, 0u, false };
                     break;
@@ -1572,7 +1518,6 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
             }
 #undef MARK_ESC
 
-            /* Side effects invalidate clean selection on any live PROV_SLOT_REF on stack */
             if (mutates_state) {
                 for (uint32_t k = 0; k < h; k++) {
                     if (work_stk[k].kind == PROV_SLOT_REF) {
@@ -1617,81 +1562,30 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
             }
         }
 
-        /* Now audit every CALL_REF in FUNC[fi] against converged provenance + slot immutability */
-        if (ok) {
+        /* Record statically proven immutable CALL_REF sites (never falsely proving escaped/mutable slots) */
+        if (ok && !pkg->is_library && fi == pkg->header.entry_func) {
             for (uint32_t lpc = 0; lpc < f->code_count; lpc++) {
                 uint32_t gpc = f->code_start + lpc;
                 const napp_insn_t *ins = &pkg->code[gpc];
                 if (ins->op != NP_OP_CALL_REF) continue;
-
                 const napp_sig_t *csig = &pkg->sigs[ins->x];
                 if (csig->convention != NP_CONV_ORDINARY ||
                     csig->receiver_param != NAPP_NONE ||
-                    csig->destination_param != NAPP_NONE) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "CALL_REF requires ordinary receiverless/destinationless SIG");
-                    ok = false;
-                    break;
-                }
+                    csig->destination_param != NAPP_NONE) continue;
 
                 uint32_t h = pstates[lpc].height;
                 uint32_t base_args = h - csig->explicit_count;
                 uint32_t callable_idx = base_args - 1u;
-
-                /* Check every explicit argument is pure Read-only VALUE */
-                for (uint32_t a = 0; a < csig->explicit_count; a++) {
-                    const napp_param_t *p = &pkg->params[csig->first_param + a];
-                    prov_cell_t ac = pstates[lpc].cells[base_args + a];
-                    if (p->mode != NP_MODE_VALUE ||
-                        !is_mvp_param_type_kind(pkg->types[p->type_idx].kind) ||
-                        (p->required_roles & ~NP_ROLE_READ) != 0u ||
-                        ac.kind != PROV_ARG_SCALAR ||
-                        ac.req_mask != NP_ROLE_READ ||
-                        (ac.req_mask & p->required_roles) != p->required_roles) {
-                        set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                       "CALL_REF argument failed pure Read-only VALUE provenance proof");
-                        ok = false;
-                        break;
-                    }
-                }
-                if (!ok) break;
-
                 prov_cell_t ccell = pstates[lpc].cells[callable_idx];
-                if (ccell.kind != PROV_SLOT_REF || !ccell.clean || ccell.slot >= nloc) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "CALL_REF target is dynamic, side-effect-tainted, or unproven");
-                    ok = false;
-                    break;
-                }
+                if (ccell.kind != PROV_SLOT_REF || !ccell.clean || ccell.slot >= nloc) continue;
                 uint32_t slot = ccell.slot;
                 if (slot_new_cnt[slot] != 1u || slot_noncall_new[slot] ||
-                    slot_has_bind[slot] || slot_escaped[slot] || slot_read_data[slot]) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "CALL_REF local slot is mutable, aliased, escaped, or non-unique");
-                    ok = false;
-                    break;
-                }
+                    slot_has_bind[slot] || slot_escaped[slot] || slot_read_data[slot]) continue;
                 uint32_t target_func = slot_func_id[slot];
                 if (target_func >= pkg->func_count ||
                     pkg->funcs[target_func].flags != NP_FUNC_CALLABLE ||
-                    target_func == fi) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "CALL_REF proven target is invalid or self-recursive");
-                    ok = false;
-                    break;
-                }
-                if (!napp_sigs_structurally_equal(pkg, ins->x, pkg->funcs[target_func].sig_idx)) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "CALL_REF SIG does not structurally match proven target FUNC SIG");
-                    ok = false;
-                    break;
-                }
-                if (fi != pkg->header.entry_func) {
-                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "Nested CALL_REF inside callee rejected in narrow MVP");
-                    ok = false;
-                    break;
-                }
+                    target_func == fi) continue;
+                if (!napp_sigs_structurally_equal(pkg, ins->x, pkg->funcs[target_func].sig_idx)) continue;
 
                 out_ver->proven_call_targets[gpc] = target_func;
                 out_ver->proven_call_slots[gpc] = slot;

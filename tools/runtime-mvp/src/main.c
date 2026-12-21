@@ -102,9 +102,28 @@ static void print_tut_list(const napp_tut_record_t *recs, uint32_t count, FILE *
 static void usage(FILE *out) {
     fprintf(out,
             "Usage:\n"
-            "  napp_mvp disasm <file.app>\n"
-            "  napp_mvp verify [--abi-only] [--max-verify-steps N] <file.app>\n"
-            "  napp_mvp run [--max-steps N] [--max-arena BYTES] <file.app>\n");
+            "  napp_mvp disasm <file.app|file.nbl>\n"
+            "  napp_mvp verify [--abi-only] [--max-verify-steps N] [--lib <lib.nbl>]... <file.app|file.nbl>\n"
+            "  napp_mvp run [--max-steps N] [--max-arena BYTES] [--lib <lib.nbl>]... [--allow-policy root:path:mask]... <file.app>\n");
+}
+
+#define CLI_MAX_LIBS   64u
+#define CLI_MAX_GRANTS 64u
+
+static bool parse_policy_grant(char *arg, napp_host_policy_grant_t *out) {
+    char *c1 = strchr(arg, ':');
+    if (!c1) return false;
+    char *c2 = strchr(c1 + 1, ':');
+    if (!c2) return false;
+    *c1 = '\0';
+    *c2 = '\0';
+    char *endp = NULL;
+    unsigned long mask = strtoul(c2 + 1, &endp, 0);
+    if (!endp || *endp != '\0') return false;
+    out->host_root = arg;
+    out->path = c1 + 1;
+    out->granted_mask = (uint32_t)mask;
+    return true;
 }
 
 int main(int argc, char **argv) {
@@ -118,6 +137,10 @@ int main(int argc, char **argv) {
     size_t max_arena = NAPP_DEFAULT_MAX_ARENA_BYTES;
     uint64_t max_vsteps = NAPP_DEFAULT_VERIFY_BUDGET;
     const char *path = NULL;
+    const char *lib_paths[CLI_MAX_LIBS];
+    uint32_t lib_count = 0u;
+    napp_host_policy_grant_t grants[CLI_MAX_GRANTS];
+    uint32_t grant_count = 0u;
 
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--abi-only") == 0) {
@@ -128,6 +151,22 @@ int main(int argc, char **argv) {
             max_arena = (size_t)strtoull(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--max-verify-steps") == 0 && i + 1 < argc) {
             max_vsteps = strtoull(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--lib") == 0 && i + 1 < argc) {
+            if (lib_count >= CLI_MAX_LIBS) {
+                fprintf(stderr, "Too many --lib arguments (max %u)\n", CLI_MAX_LIBS);
+                return 2;
+            }
+            lib_paths[lib_count++] = argv[++i];
+        } else if (strcmp(argv[i], "--allow-policy") == 0 && i + 1 < argc) {
+            if (grant_count >= CLI_MAX_GRANTS) {
+                fprintf(stderr, "Too many --allow-policy arguments (max %u)\n", CLI_MAX_GRANTS);
+                return 2;
+            }
+            if (!parse_policy_grant(argv[++i], &grants[grant_count])) {
+                fprintf(stderr, "Invalid --allow-policy format (expected root:path:mask)\n");
+                return 2;
+            }
+            grant_count++;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "Unknown option: %s\n", argv[i]);
             usage(stderr);
@@ -162,9 +201,54 @@ int main(int argc, char **argv) {
         return (diag.proto_diag == MVP_PROTO_UNSUPPORTED_MVP) ? 20 : 11;
     }
 
+    napp_package_t lib_pkgs[CLI_MAX_LIBS];
+    napp_verified_t lib_vers[CLI_MAX_LIBS];
+    const napp_package_t *lib_pkg_ptrs[CLI_MAX_LIBS];
+    const napp_verified_t *ver_by_mod[CLI_MAX_LIBS + 1u];
+    uint32_t loaded_libs = 0u;
+    uint32_t verified_libs = 0u;
+    ver_by_mod[0] = &ver;
+
+    for (uint32_t i = 0; i < lib_count; i++) {
+        if (!napp_load_file(lib_paths[i], &lib_pkgs[i], &diag)) {
+            print_diag(&diag, stderr);
+            for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+            for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
+            napp_verified_free(&ver);
+            napp_package_free(&pkg);
+            return 10;
+        }
+        loaded_libs++;
+        if (!napp_verify_package(&lib_pkgs[i], &vopts, &lib_vers[i], &diag)) {
+            print_diag(&diag, stderr);
+            int rc = (diag.proto_diag == MVP_PROTO_UNSUPPORTED_MVP) ? 20 : 11;
+            for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+            for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
+            napp_verified_free(&ver);
+            napp_package_free(&pkg);
+            return rc;
+        }
+        verified_libs++;
+        lib_pkg_ptrs[i] = &lib_pkgs[i];
+        ver_by_mod[i + 1u] = &lib_vers[i];
+    }
+
     if (strcmp(cmd, "verify") == 0) {
-        printf("VERIFY_OK: funcs=%u code=%u verify_steps=%" PRIu64 " mvp_admitted=%s\n",
-               pkg.func_count, pkg.code_count, ver.verify_steps_used,
+        if (!pkg.is_library && lib_count > 0u) {
+            napp_linked_t linked;
+            if (!napp_link_modules(&pkg, lib_pkg_ptrs, lib_count, &linked, &diag)) {
+                print_diag(&diag, stderr);
+                for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+                for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
+                napp_verified_free(&ver);
+                napp_package_free(&pkg);
+                return 13;
+            }
+            napp_linked_free(&linked);
+        }
+        printf("VERIFY_OK: kind=%s funcs=%u code=%u libs=%u verify_steps=%" PRIu64 " mvp_admitted=%s\n",
+               pkg.is_library ? "NNBL" : "NAPP",
+               pkg.func_count, pkg.code_count, lib_count, ver.verify_steps_used,
                ver.mvp_admitted ? "true" : "false");
         for (uint32_t pc = 0; pc < pkg.code_count; pc++) {
             if (ver.proven_call_targets[pc] != NAPP_NONE) {
@@ -172,36 +256,69 @@ int main(int argc, char **argv) {
                        pc, ver.proven_call_targets[pc], ver.proven_call_slots[pc]);
             }
         }
+        for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+        for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
         napp_verified_free(&ver);
         napp_package_free(&pkg);
         return 0;
     }
 
     if (strcmp(cmd, "run") == 0) {
-        napp_vm_opts_t vm_opts = { max_steps, max_arena, 256u };
-        napp_vm_output_t out;
-        if (!napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag)) {
-            print_diag(&diag, stderr);
-            napp_vm_output_free(&out);
+        if (pkg.is_library) {
+            fprintf(stderr, "Cannot execute an NNBL library directly; pass it via --lib to a NAPP entry package.\n");
+            for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+            for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
             napp_verified_free(&ver);
             napp_package_free(&pkg);
-            return (diag.proto_diag == MVP_PROTO_TIMEOUT) ? 30 :
-                   (diag.proto_diag == MVP_PROTO_OOM) ? 31 : 12;
+            return 13;
         }
-        printf("RUN_OK: steps=%" PRIu64 " arena_bytes=%zu peak_frames=%u\n",
-               out.steps_executed, out.arena_bytes_used, out.peak_frames);
+        napp_linked_t linked;
+        if (!napp_link_modules(&pkg, lib_pkg_ptrs, lib_count, &linked, &diag)) {
+            print_diag(&diag, stderr);
+            for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+            for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
+            napp_verified_free(&ver);
+            napp_package_free(&pkg);
+            return 13;
+        }
+        napp_vm_opts_t vm_opts = { max_steps, max_arena, 256u,
+                                   grant_count > 0u ? grants : NULL, grant_count };
+        napp_vm_output_t out;
+        if (!napp_vm_run_linked(&linked, ver_by_mod, &vm_opts, &out, &diag)) {
+            print_diag(&diag, stderr);
+            int rc = (diag.proto_diag == MVP_PROTO_TIMEOUT) ? 30 :
+                     (diag.proto_diag == MVP_PROTO_OOM) ? 31 : 12;
+            napp_vm_output_free(&out);
+            napp_linked_free(&linked);
+            for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+            for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
+            napp_verified_free(&ver);
+            napp_package_free(&pkg);
+            return rc;
+        }
+        printf("RUN_OK: steps=%" PRIu64 " arena_bytes=%zu peak_heap=%zu gc_runs=%" PRIu64 " gc_reclaimed=%" PRIu64 " peak_frames=%u\n",
+               out.steps_executed, out.arena_bytes_used, out.peak_heap_bytes,
+               out.gc_collections, out.gc_bytes_reclaimed, out.peak_frames);
         printf("ROOT_OUTGOING: ");
         print_tut_list(out.root_outgoing, out.root_outgoing_count, stdout);
         printf("\nROOT_INCOMING: ");
         print_tut_list(out.root_incoming, out.root_incoming_count, stdout);
         printf("\n");
         for (uint32_t i = 0; i < out.callee_count; i++) {
-            printf("CALLEE_OUTGOING[func=%u inv=%" PRIu64 "]: ",
-                   out.callees[i].func_idx, out.callees[i].invocation);
+            if (out.callees[i].mod_idx != 0u) {
+                printf("CALLEE_OUTGOING[mod=%u func=%u inv=%" PRIu64 "]: ",
+                       out.callees[i].mod_idx, out.callees[i].func_idx, out.callees[i].invocation);
+            } else {
+                printf("CALLEE_OUTGOING[func=%u inv=%" PRIu64 "]: ",
+                       out.callees[i].func_idx, out.callees[i].invocation);
+            }
             print_tut_list(out.callees[i].outgoing, out.callees[i].outgoing_count, stdout);
             printf("\n");
         }
         napp_vm_output_free(&out);
+        napp_linked_free(&linked);
+        for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+        for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
         napp_verified_free(&ver);
         napp_package_free(&pkg);
         return 0;
@@ -209,6 +326,8 @@ int main(int argc, char **argv) {
 
     fprintf(stderr, "Unknown command: %s\n", cmd);
     usage(stderr);
+    for (uint32_t j = 0; j < verified_libs; j++) napp_verified_free(&lib_vers[j]);
+    for (uint32_t j = 0; j < loaded_libs; j++) napp_package_free(&lib_pkgs[j]);
     napp_verified_free(&ver);
     napp_package_free(&pkg);
     return 2;
