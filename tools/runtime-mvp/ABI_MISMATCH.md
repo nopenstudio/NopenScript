@@ -29,16 +29,18 @@ Across all four unmodified CP27 `.app` fixtures reproduced byte-for-byte with `d
 | `11_nbl_math.nbl` | 888 | `070d1f06706e70f63719022a922adc36cc9ee4f7fd24704b491c1a9359b499d1` | PASS | PASS (`NNBL` library export `mathlib.f`) |
 | `11_nbl_caller.app` | 1744 | `6064f31a952c34293ae5b3bf8ac798e819bba9a7e56d5c1379e3d942b0abf58c` | PASS | PASS (`CALL_IMPORT` linked to `11_nbl_math.nbl`) |
 | `12_gc_stress.app` | 6848 | `cd476424c6f8d0026547644d037c2b43fa7c245fc4f24fde371a4aaba1d019cd` | PASS | PASS (250-iter `TEXT`/`LIST` GC churn under 64 KiB cap) |
-| `13_block3_native_guard.app` | 1176 | `b06781a35fb6080fd0fc2d03f861134558a41f127b327360272ee3a591c5ff2f` | PASS | PASS (Block 3 native `NPM2` import rejected in Pass 2 as `E_UNSUPPORTED_MVP`) |
+| `13_block3_native_guard.app` | 1176 | `b06781a35fb6080fd0fc2d03f861134558a41f127b327360272ee3a591c5ff2f` | PASS | PASS (promoted to Block 3 positive via `libnopen_std_native.so`) |
+| `14_e2e_session.app` | 5160 | `be03cf6466e604b8310b5ce02c679e094c8b48adc7a486e19f1d842306492384` | PASS | PASS (Block 3 E2E `.nbl` + `NPM2` native `.so` session demo) |
+| `std_native.npm2` | 305 | `d432e31fcd26b5711adc39a869e78074a4824b74ec1636649c22efb33086188e` | PASS | PASS (`NPM2` manifest consumed by CP27 & C11 native loader) |
 
-Every checked wire invariant matched NS-004 ABI 1.1 R2 §4, §5, §8.1, and §8.3:
+Every checked wire invariant matched NS-004 ABI 1.1 R2 §4, §5, §6, §8.1, and §8.3:
 - 48-byte little-endian `NAPP`/`NNBL` header (`version = 1.1`, `headerSize = 48`, `sectionCount = 13`, exact `fileSize`, `sectionDirectoryOffset = 48`, zero `flags`/`reserved`).
 - 13 canonical 32-byte section directory records (IDs `1..13`, strides `[0, 16, 0, 16, 24, 40, 16, 8, 32, 24, 8, 12, 16]`, zero `flags`/`reserved`, exact 8-byte alignment from offset 464, zero-filled canonical padding bytes, section 13 end == EOF).
-- `STR` strictly sorted/unique unsigned bytewise valid UTF-8; `TYPE` strictly sorted by `(kind, owner, name)`; `CONST` canonical headers and scalar payloads; `PARAM`/`SIG` compliant with §8.1/§8.3; `FUNC` contiguous non-overlapping coverage of `CODE` with accurate `maxStack`; `MAP` 1:1 ascending per PC within `SOURCE` byte bounds; `IMPORT`/`EXPORT` canonical sorting and structural signature compliance.
+- `STR` strictly sorted/unique unsigned bytewise valid UTF-8; `TYPE` strictly sorted by `(kind, owner, name)`; `CONST` canonical headers and scalar payloads; `PARAM`/`SIG` compliant with §8.1/§8.3; `FUNC` contiguous non-overlapping coverage of `CODE` with accurate `maxStack`; `MAP` 1:1 ascending per PC within `SOURCE` byte bounds; `IMPORT`/`EXPORT` canonical sorting and structural signature compliance; `NPM2` manifest layout and C11 ABI struct layouts (`np_call_v1`=48 B, `np_api_v1`=152 B, `np_export_v1`=16 B, `np_module_v1`=40 B, align 8).
 
 ## Observed CP27 Lowering & Coverage Notes (Not Wire-Format Violations)
 
-These observations reflect open CP27 lowering coverage documented in Issue #39, Issue #41, Block 1, and Block 2:
+These observations reflect open CP27 lowering coverage documented in Issue #39, Issue #41, and Blocks 1–3:
 
 1. **`CALL_REF (0x42)` emitted instead of `CALL_STATIC (0x40)`**
    - **Location:** Section 7 (`CODE`, offset `0x02D0` / 720), `CODE[13]` at file offset `0x03A0..0x03AF` (decimal 928..943).
@@ -67,8 +69,8 @@ These observations reflect open CP27 lowering coverage documented in Issue #39, 
 
 4. **Block 2 opcodes/sections without CP27 `AppLowering.cs`/`AppEmitter.cs` source emitters:** `GLOBAL (0x05)` & `SEC 12 GLOBAL`, `SEC 13 POLICY_REQUEST`, `CALL_STATIC (0x40)`, `DESTINATION (0x0F)`, `PARAM_ROW (0x29)`, and pure-NopenScript `PREP_INNER (0x2B)`/`CALL_INNER (0x43)`/`SELF (0x0D)` without an external nominal manifest are not emitted by CP27 (`AppEmitter.cs:30` rejects nonempty `GLOBAL`/`POLICY_REQUEST`); all are implemented in C11 Loader/Verifier/VM and verified via targeted synthetic unit & negative tests in `test/test_mvp.c`.
 
+5. **Block 3 opcodes without CP27 `AppEmitter.cs` source emitters:** `HOST_REF (0x0B)` requires a nonempty `SEC 13 POLICY_REQUEST` (not yet emitted by CP27 `AppEmitter.cs`); `HOST_REF (0x0B)`, `O(1)` revocation epochs, transactional `np_api_v1` callbacks, and `MAKE_ROW_ARG` native `demo.row` dispatch are implemented in C11 Loader/Verifier/VM and verified via `BLK3-HOST-REF` and `B3NEG-*` in `test/test_mvp.c`.
+
 ## Scope Boundary (No Universal ABI-Conformance Claim)
 
-This comparison covers **only** the sections, record types, and opcodes exercised in the thirteen CP27 `.app`/`.nbl` fixtures and Block 1–2 synthetic tests above. The following ABI 1.1 R2 surfaces remain outside Block 2 (Block 3 scope) and are NOT claimed conformant:
-- Native `NPM2` manifest loading and C Native ABI (`nopen_native_v1`) native `IMPORT` (`providerKind == 2`) dispatch
-- `HOST_REF (0x0B)` live host-object materialization (strictly rejected pre-execution with `E_UNSUPPORTED_MVP` in Block 2).
+This isolated candidate covers all 13 `NAPP`/`NNBL` wire sections, all 53 ABI 1.1 opcodes (49 core + 4 prose extensions), Mark/Sweep GC, `.nbl` linking, and C11 `NPM2` native loading/execution as verified across the 14 CP27 fixtures and 51/51 standalone tests. Production `Runtime/` promotion still requires independent ABI audit, SEC006 sign-off, and governance lift of `Runtime HOLD`.

@@ -1,10 +1,16 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "napp_vm.h"
 
 #include <limits.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Thread-local non-reentrancy guard (ABI 1.1 §6: native callback cannot re-enter VM). */
+static _Thread_local bool g_vm_in_native_call = false;
 
 /* ---------------- Generation-Checked Mark/Sweep GC Handle Table ---------------- */
 
@@ -91,6 +97,9 @@ typedef struct {
     uint64_t root_anchor;
     uint32_t symbol;
     uint32_t approved_mask;
+    uint32_t cap_mod_idx;
+    uint32_t cap_policy_idx; /* NAPP_NONE for non-host paths; index into policy_caps[cap_mod_idx] */
+    uint64_t cap_epoch;      /* expected revocation epoch captured at handle acquisition */
     bool     is_creator_owner;
 } rt_path_t;
 
@@ -204,6 +213,58 @@ typedef struct {
 } vm_shadow_h_t;
 
 typedef struct {
+    uint32_t        effective_mask;
+    uint64_t        expected_epoch;
+    const uint64_t *live_epoch_ptr;
+    uint64_t        host_ref_h; /* cached HOBJ_REF for HOST_REF, traced as GC root */
+} rt_policy_cap_t;
+
+typedef struct {
+    const napp_native_provider_t *prov;
+    uint32_t                      sym_idx;
+} rt_native_import_t;
+
+typedef struct {
+    np_value_t val;
+    uint32_t   eff_mask;
+    bool       is_row;
+} rt_native_tok_t;
+
+typedef enum {
+    JOP_SET_PAYLOAD = 1,
+    JOP_DESTROY     = 2,
+    JOP_EMIT        = 3
+} rt_native_jop_t;
+
+typedef struct {
+    rt_native_jop_t op;
+    uint64_t        entity_h; /* for JOP_SET_PAYLOAD / JOP_DESTROY */
+    np_value_t      val;      /* for JOP_SET_PAYLOAD / JOP_EMIT */
+} rt_native_jentry_t;
+
+typedef struct vm_state_s vm_state_t;
+
+struct np_context {
+    vm_state_t         *vm;
+    pthread_t           owner_thread;
+    bool                active;
+    uint64_t            inv_salt;
+    uint64_t            borrow_frame_id;
+    uint32_t            caller_mod;
+    uint32_t            caller_fi;
+    uint32_t            call_pc;
+    np_status           latched_status;
+    mvp_proto_diag_t    latched_proto;
+    char                fail_msg[4096];
+    rt_native_tok_t    *tokens;
+    uint32_t            tok_count;
+    uint32_t            tok_cap;
+    rt_native_jentry_t *journal;
+    uint32_t            j_count;
+    uint32_t            j_cap;
+};
+
+struct vm_state_s {
     const napp_linked_t          *linked;
     const napp_verified_t *const *ver_by_mod;
 
@@ -222,6 +283,12 @@ typedef struct {
 
     /* Module-level global environments (HOBJ_ENV handles, length = linked->module_count) */
     uint64_t                     *module_global_envs;
+
+    /* Block 3: Host policy capability table & resolved native imports per module */
+    rt_policy_cap_t             **policy_caps;
+    rt_native_import_t          **native_imports;
+    struct np_context            *active_native_ctx;
+    uint64_t                      next_native_salt;
 
     /* Shadow roots for multi-step allocations across GC safepoints */
     vm_shadow_h_t                 shadow_h[VM_SHADOW_CAP];
@@ -251,7 +318,18 @@ typedef struct {
     rt_callee_log_t              *callee_logs;
     uint32_t                      callee_log_count;
     uint32_t                      callee_log_cap;
-} vm_state_t;
+};
+
+/* O(1) capability revocation check on any path (returns 0 if host capability epoch was revoked). */
+static inline uint32_t vm_path_live_mask(const vm_state_t *vm, const rt_path_t *p) {
+    if (!p) return 0u;
+    if (p->cap_policy_idx != NAPP_NONE && vm->policy_caps &&
+        p->cap_mod_idx < vm->linked->module_count && vm->policy_caps[p->cap_mod_idx]) {
+        const rt_policy_cap_t *cap = &vm->policy_caps[p->cap_mod_idx][p->cap_policy_idx];
+        if (cap->live_epoch_ptr && *cap->live_epoch_ptr != p->cap_epoch) return 0u;
+    }
+    return p->approved_mask;
+}
 
 static void vm_set_err(mvp_diag_t *diag, np_status abi, mvp_proto_diag_t proto,
                        uint32_t fi, uint32_t pc, const char *msg) {
@@ -414,6 +492,31 @@ static void vm_gc_collect(vm_state_t *vm) {
         for (uint32_t mi = 0; mi < vm->linked->module_count; mi++) {
             if (vm->module_global_envs[mi] != 0ULL) {
                 gc_mark_handle(vm, &wl, vm->module_global_envs[mi], HOBJ_ENV);
+            }
+        }
+    }
+    if (vm->policy_caps && vm->linked) {
+        for (uint32_t mi = 0; mi < vm->linked->module_count; mi++) {
+            if (!vm->policy_caps[mi]) continue;
+            uint32_t pcnt = vm->linked->modules[mi]->policy_count;
+            for (uint32_t pi = 0; pi < pcnt; pi++) {
+                if (vm->policy_caps[mi][pi].host_ref_h != 0ULL) {
+                    gc_mark_handle(vm, &wl, vm->policy_caps[mi][pi].host_ref_h, HOBJ_REF);
+                }
+            }
+        }
+    }
+    if (vm->active_native_ctx) {
+        const struct np_context *nc = vm->active_native_ctx;
+        for (uint32_t ti = 0; ti < nc->tok_count; ti++) {
+            gc_mark_value(vm, &wl, nc->tokens[ti].val);
+        }
+        for (uint32_t ji = 0; ji < nc->j_count; ji++) {
+            if (nc->journal[ji].entity_h != 0ULL) {
+                gc_mark_handle(vm, &wl, nc->journal[ji].entity_h, HOBJ_ENTITY);
+            }
+            if (nc->journal[ji].op == JOP_SET_PAYLOAD || nc->journal[ji].op == JOP_EMIT) {
+                gc_mark_value(vm, &wl, nc->journal[ji].val);
             }
         }
     }
@@ -580,6 +683,20 @@ static void vm_gc_destroy_all(vm_state_t *vm) {
         free(vm->callee_logs);
         vm->callee_logs = NULL;
     }
+    if (vm->policy_caps && vm->linked) {
+        for (uint32_t mi = 0; mi < vm->linked->module_count; mi++) {
+            free(vm->policy_caps[mi]);
+        }
+        free(vm->policy_caps);
+        vm->policy_caps = NULL;
+    }
+    if (vm->native_imports && vm->linked) {
+        for (uint32_t mi = 0; mi < vm->linked->module_count; mi++) {
+            free(vm->native_imports[mi]);
+        }
+        free(vm->native_imports);
+        vm->native_imports = NULL;
+    }
     free(vm->module_global_envs); vm->module_global_envs = NULL;
     free(vm->op_stack);           vm->op_stack = NULL;
     free(vm->origin_stack);       vm->origin_stack = NULL;
@@ -677,6 +794,9 @@ static bool vm_alloc_handle(vm_state_t *vm, hobj_kind_t kind, size_t body_size,
         vm->htable[slot].next_free = vm->free_head;
         vm->free_head = slot;
         return false;
+    }
+    if (kind == HOBJ_PATH && body_size >= sizeof(rt_path_t)) {
+        ((rt_path_t *)body)->cap_policy_idx = NAPP_NONE;
     }
     vm->htable[slot].body = body;
     vm->htable[slot].byte_size = body_size;
@@ -1384,7 +1504,7 @@ static bool vm_project_emit_rec(vm_state_t *vm, np_value_t v, vm_hmap_t *map, ui
             if (!vm_check_env_no_borrows(vm, cl->lexical_env, err, proto_err)) return false;
         }
 
-        uint32_t eff = path->approved_mask & r->ceiling & ent->ceiling;
+        uint32_t eff = vm_path_live_mask(vm, path) & r->ceiling & ent->ceiling;
         uint32_t att = eff & (NP_ROLE_ACCESS | NP_ROLE_READ);
 
         uint32_t sh = vm->shadow_h_cnt;
@@ -1406,6 +1526,9 @@ static bool vm_project_emit_rec(vm_state_t *vm, np_value_t v, vm_hmap_t *map, ui
         npath->root_anchor = path->root_anchor;
         npath->symbol = path->symbol;
         npath->approved_mask = att;
+        npath->cap_mod_idx = path->cap_mod_idx;
+        npath->cap_policy_idx = path->cap_policy_idx;
+        npath->cap_epoch = path->cap_epoch;
         npath->is_creator_owner = false;
         nref->entity = r->entity;
         nref->route = new_path_h;
@@ -1698,7 +1821,7 @@ static bool vm_resolve_row_lvalue(const vm_state_t *vm, np_value_t lval, uint32_
     const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(vm, lv->route, HOBJ_PATH);
     if (!ent || !path) { *err = NP_E_NULL; return false; }
 
-    uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+    uint32_t eff = vm_path_live_mask(vm, path) & ref->ceiling & ent->ceiling;
     uint32_t need = NP_ROLE_ACCESS | NP_ROLE_ROW | required_roles;
     if ((eff & need) != need) { *err = NP_E_PERMISSION; return false; }
 
@@ -1843,7 +1966,7 @@ static bool vm_bind_call_arg(vm_state_t *vm, const napp_package_t *callee_mod,
             return false;
         }
 
-        uint32_t live_eff = spath->approved_mask & sref->ceiling & sent->ceiling;
+        uint32_t live_eff = vm_path_live_mask(vm, spath) & sref->ceiling & sent->ceiling;
         uint32_t eff_b = req_mask & live_eff;
         if ((live_eff & NP_ROLE_ACCESS) == 0u || (eff_b & p->required_roles) != p->required_roles) {
             *err = NP_E_PERMISSION;
@@ -1979,7 +2102,7 @@ static bool vm_bind_call_arg(vm_state_t *vm, const napp_package_t *callee_mod,
     return false;
 }
 
-/* ---------------- Host Policy Gate (POLICY_REQUEST, Default DENY) ---------------- */
+/* ---------------- Host Policy Capabilities & Native NPM2 Resolver (Default DENY) ---------------- */
 
 static bool vm_str_matches_cstr(const napp_str_t *s, const char *cstr) {
     if (!cstr) return false;
@@ -1988,34 +2111,1031 @@ static bool vm_str_matches_cstr(const napp_str_t *s, const char *cstr) {
     return clen == 0u || memcmp(s->bytes, cstr, clen) == 0;
 }
 
-static bool vm_check_host_policies(const napp_linked_t *linked, const napp_vm_opts_t *opts, mvp_diag_t *diag) {
+static bool vm_init_host_policies_and_natives(vm_state_t *vm, const napp_vm_opts_t *opts, mvp_diag_t *diag) {
+    const napp_linked_t *linked = vm->linked;
     const napp_host_policy_grant_t *grants = opts ? opts->policy_grants : NULL;
     uint32_t grant_count = opts ? opts->policy_grant_count : 0u;
+    const napp_native_registry_t *nreg = opts ? opts->native_registry : NULL;
+
+    vm->policy_caps = (rt_policy_cap_t **)calloc(linked->module_count, sizeof(rt_policy_cap_t *));
+    vm->native_imports = (rt_native_import_t **)calloc(linked->module_count, sizeof(rt_native_import_t *));
+    if (!vm->policy_caps || !vm->native_imports) {
+        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0u, 0u, "Host OOM allocating capability/native tables");
+        return false;
+    }
 
     for (uint32_t mi = 0; mi < linked->module_count; mi++) {
         const napp_package_t *m = linked->modules[mi];
-        for (uint32_t pi = 0; pi < m->policy_count; pi++) {
-            const napp_policy_req_t *pr = &m->policies[pi];
-            const napp_str_t *root_s = &m->strings[pr->host_root_str];
-            const napp_str_t *path_s = &m->strings[pr->path_str];
-            bool allowed = false;
-            for (uint32_t gi = 0; gi < grant_count; gi++) {
-                if (vm_str_matches_cstr(root_s, grants[gi].host_root) &&
-                    vm_str_matches_cstr(path_s, grants[gi].path)) {
-                    if ((grants[gi].granted_mask & pr->requested_mask) == pr->requested_mask) {
-                        allowed = true;
-                    }
-                    break;
-                }
-            }
-            if (!allowed) {
-                vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, 0, 0,
-                           "POLICY_REQUEST denied by default-DENY host policy gate");
+
+        /* 1. Validate & capture capability epoch for every POLICY_REQUEST (default DENY) */
+        if (m->policy_count > 0u) {
+            vm->policy_caps[mi] = (rt_policy_cap_t *)calloc(m->policy_count, sizeof(rt_policy_cap_t));
+            if (!vm->policy_caps[mi]) {
+                vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0u, 0u, "Host OOM allocating policy_caps");
                 return false;
+            }
+            for (uint32_t pi = 0; pi < m->policy_count; pi++) {
+                const napp_policy_req_t *pr = &m->policies[pi];
+                const napp_str_t *root_s = &m->strings[pr->host_root_str];
+                const napp_str_t *path_s = &m->strings[pr->path_str];
+                bool allowed = false;
+                uint32_t eff_mask = 0u;
+                const uint64_t *ep_ptr = NULL;
+                for (uint32_t gi = 0; gi < grant_count; gi++) {
+                    bool path_match = grants[gi].path &&
+                                      (strcmp(grants[gi].path, "*") == 0 || vm_str_matches_cstr(path_s, grants[gi].path));
+                    if (vm_str_matches_cstr(root_s, grants[gi].host_root) && path_match) {
+                        if ((grants[gi].granted_mask & pr->requested_mask) == pr->requested_mask) {
+                            allowed = true;
+                            eff_mask = grants[gi].granted_mask & pr->requested_mask;
+                            ep_ptr = grants[gi].live_epoch_ptr;
+                            break;
+                        }
+                    }
+                }
+                if (!allowed) {
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, 0u, 0u,
+                               "POLICY_REQUEST denied by default-DENY host policy gate");
+                    return false;
+                }
+                vm->policy_caps[mi][pi].effective_mask = eff_mask;
+                vm->policy_caps[mi][pi].live_epoch_ptr = ep_ptr;
+                vm->policy_caps[mi][pi].expected_epoch = ep_ptr ? *ep_ptr : 0ULL;
+                vm->policy_caps[mi][pi].host_ref_h = 0ULL;
+            }
+        }
+
+        /* 2. Validate & bind every native NPM2 IMPORT (provider_kind == 2, default DENY) */
+        if (m->import_count > 0u) {
+            vm->native_imports[mi] = (rt_native_import_t *)calloc(m->import_count, sizeof(rt_native_import_t));
+            if (!vm->native_imports[mi]) {
+                vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0u, 0u, "Host OOM allocating native_imports");
+                return false;
+            }
+            for (uint32_t ii = 0; ii < m->import_count; ii++) {
+                const napp_import_t *im = &m->imports[ii];
+                if (im->provider_kind != 2u) continue;
+                const napp_str_t *pstr = &m->strings[im->provider_name_str];
+                const napp_str_t *sstr = &m->strings[im->symbol_str];
+                const napp_native_provider_t *prov = nreg ? napp_native_registry_find(nreg, pstr->bytes, pstr->length) : NULL;
+                if (!prov) {
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, 0u, 0u,
+                               "Native NPM2 provider not in host allowlist (default DENY)");
+                    return false;
+                }
+                if (prov->live_epoch_ptr && *prov->live_epoch_ptr != prov->expected_epoch) {
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, 0u, 0u,
+                               "Native provider capability epoch revoked");
+                    return false;
+                }
+                uint32_t sym_idx = 0u;
+                if (!napp_native_provider_find_symbol(prov, sstr->bytes, sstr->length, &sym_idx)) {
+                    vm_set_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0u, 0u,
+                               "Native NPM2 symbol not exported by allowlisted provider");
+                    return false;
+                }
+                if (!napp_sig_matches_npm2(m, im->sig_idx, &prov->manifest.symbols[sym_idx])) {
+                    vm_set_err(diag, NP_E_LINK, MVP_PROTO_NONE, 0u, 0u,
+                               "Native NPM2 structural signature/nominal type mismatch");
+                    return false;
+                }
+                vm->native_imports[mi][ii].prov = prov;
+                vm->native_imports[mi][ii].sym_idx = sym_idx;
             }
         }
     }
     return true;
+}
+
+/* ---------------- ABI 1.1 §6 Transactional Native API (np_api_v1) ---------------- */
+
+static bool native_valid_utf8_allow_empty(const uint8_t *s, uint64_t len) {
+    uint64_t i = 0ULL;
+    while (i < len) {
+        uint8_t c = s[i];
+        if (c <= 0x7Fu) {
+            i++;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            if (i + 1ULL >= len || (s[i + 1ULL] & 0xC0u) != 0x80u) return false;
+            uint32_t cp = ((uint32_t)(c & 0x1Fu) << 6) | (uint32_t)(s[i + 1ULL] & 0x3Fu);
+            if (cp < 0x80u) return false;
+            i += 2ULL;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            if (i + 2ULL >= len || (s[i + 1ULL] & 0xC0u) != 0x80u || (s[i + 2ULL] & 0xC0u) != 0x80u) return false;
+            uint32_t cp = ((uint32_t)(c & 0x0Fu) << 12) | ((uint32_t)(s[i + 1ULL] & 0x3Fu) << 6) | (uint32_t)(s[i + 2ULL] & 0x3Fu);
+            if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu)) return false;
+            i += 3ULL;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            if (i + 3ULL >= len || (s[i + 1ULL] & 0xC0u) != 0x80u || (s[i + 2ULL] & 0xC0u) != 0x80u || (s[i + 3ULL] & 0xC0u) != 0x80u) return false;
+            uint32_t cp = ((uint32_t)(c & 0x07u) << 18) | ((uint32_t)(s[i + 1ULL] & 0x3Fu) << 12) |
+                          ((uint32_t)(s[i + 2ULL] & 0x3Fu) << 6) | (uint32_t)(s[i + 3ULL] & 0x3Fu);
+            if (cp < 0x10000u || cp > 0x10FFFFu) return false;
+            i += 4ULL;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+static np_status native_latch_err(struct np_context *ctx, np_status st, mvp_proto_diag_t proto, const char *msg) {
+    if (st == NP_OK) st = NP_E_NATIVE;
+    if (ctx && ctx->latched_status == NP_OK) {
+        ctx->latched_status = st;
+        ctx->latched_proto = proto;
+        if (msg) snprintf(ctx->fail_msg, sizeof(ctx->fail_msg), "%s", msg);
+    }
+    return ctx ? ctx->latched_status : st;
+}
+
+static np_status native_guard(struct np_context *ctx) {
+    if (!ctx || !ctx->active || !ctx->vm) return NP_E_PERMISSION;
+    if (!pthread_equal(pthread_self(), ctx->owner_thread)) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE,
+                                "Cross-thread native API callback use denied");
+    }
+    if (ctx->latched_status != NP_OK) return ctx->latched_status;
+    return NP_OK;
+}
+
+static bool native_push_token(struct np_context *ctx, np_value_t val, uint32_t eff_mask, bool is_row, np_token *out_tok) {
+    if (ctx->tok_count >= ctx->tok_cap) {
+        uint32_t ncap = (ctx->tok_cap == 0u) ? 16u : ctx->tok_cap * 2u;
+        if (ncap < ctx->tok_cap || ncap > 65536u) return false;
+        rt_native_tok_t *nt = (rt_native_tok_t *)calloc(ncap, sizeof(rt_native_tok_t));
+        if (!nt) return false;
+        if (ctx->tokens && ctx->tok_count > 0u) {
+            memcpy(nt, ctx->tokens, (size_t)ctx->tok_count * sizeof(rt_native_tok_t));
+        }
+        free(ctx->tokens);
+        ctx->tokens = nt;
+        ctx->tok_cap = ncap;
+    }
+    uint32_t idx = ctx->tok_count++;
+    ctx->tokens[idx].val = val;
+    ctx->tokens[idx].eff_mask = eff_mask;
+    ctx->tokens[idx].is_row = is_row;
+    *out_tok = (ctx->inv_salt << 32) | (uint64_t)(idx + 1u);
+    return true;
+}
+
+static const rt_native_tok_t *native_lookup_token(struct np_context *ctx, np_token tok) {
+    if (tok == 0ULL) return NULL;
+    if ((tok >> 32) != ctx->inv_salt) return NULL;
+    uint32_t id1 = (uint32_t)(tok & 0xFFFFFFFFULL);
+    if (id1 == 0u || id1 > ctx->tok_count) return NULL;
+    return &ctx->tokens[id1 - 1u];
+}
+
+static bool native_journal_push(struct np_context *ctx, rt_native_jop_t op, uint64_t ent_h, np_value_t val) {
+    if (ctx->j_count >= ctx->j_cap) {
+        uint32_t ncap = (ctx->j_cap == 0u) ? 16u : ctx->j_cap * 2u;
+        if (ncap < ctx->j_cap || ncap > 65536u) return false;
+        rt_native_jentry_t *nj = (rt_native_jentry_t *)calloc(ncap, sizeof(rt_native_jentry_t));
+        if (!nj) return false;
+        if (ctx->journal && ctx->j_count > 0u) {
+            memcpy(nj, ctx->journal, (size_t)ctx->j_count * sizeof(rt_native_jentry_t));
+        }
+        free(ctx->journal);
+        ctx->journal = nj;
+        ctx->j_cap = ncap;
+    }
+    ctx->journal[ctx->j_count].op = op;
+    ctx->journal[ctx->j_count].entity_h = ent_h;
+    ctx->journal[ctx->j_count].val = val;
+    ctx->j_count++;
+    return true;
+}
+
+/* Read-your-writes overlay for staged native mutations */
+static bool native_overlay_read_entity(const struct np_context *ctx, uint64_t ent_h, np_value_t *out_payload) {
+    for (uint32_t i = ctx->j_count; i > 0u; i--) {
+        const rt_native_jentry_t *je = &ctx->journal[i - 1u];
+        if (je->entity_h == ent_h) {
+            if (je->op == JOP_DESTROY) return false;
+            if (je->op == JOP_SET_PAYLOAD) {
+                *out_payload = je->val;
+                return true;
+            }
+        }
+    }
+    const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(ctx->vm, ent_h, HOBJ_ENTITY);
+    if (!ent) return false;
+    *out_payload = ent->payload;
+    return true;
+}
+
+static np_status native_resolve_ref_cap(struct np_context *ctx, np_token ref_tok, uint32_t need_roles,
+                                        uint64_t *out_ent_h, uint32_t *out_eff) {
+    const rt_native_tok_t *t = native_lookup_token(ctx, ref_tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid or stale native token");
+    if (t->is_row || t->val.tag != NP_TAG_REF) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Native API expected Ref token");
+    }
+    const rt_ref_t *ref = (const rt_ref_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_REF);
+    if (!ref) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale Ref handle in native API");
+    if (!vm_is_frame_active(ctx->vm, ref->borrow_frame_id)) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Expired Ref borrow in native API");
+    }
+    const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(ctx->vm, ref->entity, HOBJ_ENTITY);
+    const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(ctx->vm, ref->route, HOBJ_PATH);
+    if (!ent || !path) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Destroyed entity in native API");
+
+    /* O(1) capability revocation check */
+    uint32_t live = vm_path_live_mask(ctx->vm, path) & ref->ceiling & ent->ceiling & t->eff_mask;
+    uint32_t req = NP_ROLE_ACCESS | need_roles;
+    if ((live & req) != req) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE,
+                                "Capability revoked or insufficient role in native API");
+    }
+    np_value_t dummy;
+    if (!native_overlay_read_entity(ctx, ref->entity, &dummy)) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Entity destroyed in native journal");
+    }
+    *out_ent_h = ref->entity;
+    if (out_eff) *out_eff = live;
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_inspect(np_context *ctx, np_token tok, uint32_t *tag, uint64_t *scalar_bits) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!tag || !scalar_bits) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in inspect");
+    const rt_native_tok_t *t = native_lookup_token(ctx, tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid native token in inspect");
+    if (t->is_row) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Cannot inspect ROW token directly");
+    *tag = (uint32_t)t->val.tag;
+    if (t->val.tag >= NP_TAG_INT && t->val.tag <= NP_TAG_CHAR) {
+        *scalar_bits = t->val.bits;
+    } else {
+        *scalar_bits = 0ULL; /* ABI §6: never expose heap handle or pointer bits */
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_text(np_context *ctx, np_token tok, const uint8_t **out_bytes, uint64_t *out_len) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_bytes || !out_len) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in text");
+    const rt_native_tok_t *t = native_lookup_token(ctx, tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid native token in text");
+    if (t->is_row || t->val.tag != NP_TAG_TEXT) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "text() requires TEXT token");
+    }
+    const rt_text_t *txt = (const rt_text_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_TEXT);
+    if (!txt) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale TEXT handle in native text()");
+    *out_bytes = txt->bytes;
+    *out_len = txt->byte_len;
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_length(np_context *ctx, np_token tok, uint32_t *out_len) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_len) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in length");
+    const rt_native_tok_t *t = native_lookup_token(ctx, tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid native token in length");
+    if (t->is_row) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "length() does not accept ROW token");
+    if (t->val.tag == NP_TAG_LIST) {
+        if (t->val.bits == 0ULL) { *out_len = 0u; return NP_OK; }
+        const rt_vector_t *v = (const rt_vector_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_VECTOR);
+        if (!v) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale LIST handle in length");
+        *out_len = v->length;
+        return NP_OK;
+    }
+    if (t->val.tag == NP_TAG_RESULT) {
+        if (t->val.flags == 1u) { *out_len = 1u; return NP_OK; }
+        if (t->val.bits == 0ULL) { *out_len = 0u; return NP_OK; }
+        const rt_vector_t *v = (const rt_vector_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_VECTOR);
+        if (!v) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale RESULT handle in length");
+        *out_len = v->length;
+        return NP_OK;
+    }
+    return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "length() requires LIST or RESULT token");
+}
+
+static np_status NP_CALL napi_at(np_context *ctx, np_token tok, uint32_t one_based, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in at");
+    if (one_based == 0u) return native_latch_err(ctx, NP_E_INDEX, MVP_PROTO_NONE, "at() index is 1-based");
+    const rt_native_tok_t *t = native_lookup_token(ctx, tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid native token in at");
+    if (t->is_row) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "at() does not accept ROW token");
+    np_value_t elem;
+    if (t->val.tag == NP_TAG_RESULT && t->val.flags == 1u) {
+        if (one_based != 1u) return native_latch_err(ctx, NP_E_INDEX, MVP_PROTO_NONE, "at() index out of bounds");
+        elem = (np_value_t){ (uint8_t)t->val.aux, 0u, 0u, 0u, t->val.bits };
+    } else if (t->val.tag == NP_TAG_LIST || t->val.tag == NP_TAG_RESULT) {
+        if (t->val.bits == 0ULL) return native_latch_err(ctx, NP_E_INDEX, MVP_PROTO_NONE, "at() on empty list");
+        const rt_vector_t *v = (const rt_vector_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_VECTOR);
+        if (!v) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale vector in at()");
+        if (one_based > v->length) return native_latch_err(ctx, NP_E_INDEX, MVP_PROTO_NONE, "at() index out of bounds");
+        elem = v->items[one_based - 1u];
+    } else {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "at() requires LIST or RESULT token");
+    }
+    if (elem.tag == NP_TAG_NULL) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "at() hit cleared NULL cell");
+    uint32_t emask = (elem.tag == NP_TAG_REF) ? (NP_ROLE_ACCESS | NP_ROLE_READ) : 0u;
+    if (!native_push_token(ctx, elem, emask, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_scalar(np_context *ctx, uint32_t tag, uint64_t bits, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in scalar");
+    if (tag < NP_TAG_INT || tag > NP_TAG_CHAR) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid scalar tag (must be 1..4)");
+    }
+    if (tag == NP_TAG_DEC) {
+        double d = 0.0;
+        memcpy(&d, &bits, sizeof(double));
+        if (!isfinite(d)) {
+            return native_latch_err(ctx, NP_E_RANGE, MVP_PROTO_NONE, "Non-finite DEC (NaN/Inf) rejected in native scalar()");
+        }
+    } else if (tag == NP_TAG_BYTE) {
+        if (bits > 0xFFULL) return native_latch_err(ctx, NP_E_RANGE, MVP_PROTO_NONE, "BYTE out of 0..255 range");
+    } else if (tag == NP_TAG_CHAR) {
+        if (bits > 0x10FFFFULL || (bits >= 0xD800ULL && bits <= 0xDFFFULL)) {
+            return native_latch_err(ctx, NP_E_RANGE, MVP_PROTO_NONE, "Invalid Unicode scalar in CHAR");
+        }
+    }
+    np_value_t v = { (uint8_t)tag, 0u, 0u, 0u, bits };
+    if (!native_push_token(ctx, v, 0u, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_make_text(np_context *ctx, const uint8_t *bytes, uint64_t len, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok || (len > 0ULL && !bytes)) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid buffer/out pointer in make_text");
+    }
+    if (len > NAPP_MAX_STRING_BYTES) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_NONE, "make_text exceeds max string size");
+    }
+    if (len > 0ULL && !native_valid_utf8_allow_empty(bytes, len)) {
+        return native_latch_err(ctx, NP_E_FORMAT, MVP_PROTO_NONE, "Invalid UTF-8 in native make_text()");
+    }
+    uint64_t th = 0ULL;
+    if (!vm_alloc_text(ctx->vm, bytes, len, &th)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Heap OOM allocating native TEXT");
+    }
+    np_value_t v = { NP_TAG_TEXT, 0u, 0u, 0u, th };
+    if (!native_push_token(ctx, v, 0u, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_make_list(np_context *ctx, const np_token *items, uint32_t count, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok || (count > 0u && !items)) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid items/out pointer in make_list");
+    }
+    if (count == 0u) {
+        np_value_t empty = { NP_TAG_LIST, 0u, 0u, 0u, 0ULL };
+        if (!native_push_token(ctx, empty, 0u, false, out_tok)) {
+            return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+        }
+        return NP_OK;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const rt_native_tok_t *it = native_lookup_token(ctx, items[i]);
+        if (!it) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid item token in make_list");
+        if (it->is_row || it->val.tag == NP_TAG_LVALUE || it->val.tag == NP_TAG_ARG) {
+            return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Internal/ROW token forbidden in make_list");
+        }
+    }
+    uint64_t vh = 0ULL;
+    rt_vector_t *vec = NULL;
+    if (!vm_alloc_handle(ctx->vm, HOBJ_VECTOR, sizeof(rt_vector_t), &vh, (void **)&vec)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Heap OOM allocating native LIST");
+    }
+    uint32_t sh = ctx->vm->shadow_h_cnt;
+    if (!vm_shadow_push_h(ctx->vm, vh, HOBJ_VECTOR)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Shadow root overflow in make_list");
+    }
+    np_value_t *arr = (np_value_t *)vm_handle_suballoc(ctx->vm, vh, (size_t)count * sizeof(np_value_t));
+    ctx->vm->shadow_h_cnt = sh;
+    if (!arr) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Heap OOM allocating native LIST items");
+    }
+    vec = (rt_vector_t *)vm_resolve_handle(ctx->vm, vh, HOBJ_VECTOR);
+    vec->length = count;
+    vec->items = arr;
+    for (uint32_t i = 0; i < count; i++) {
+        const rt_native_tok_t *it = native_lookup_token(ctx, items[i]);
+        arr[i] = it->val;
+    }
+    np_value_t lv = { NP_TAG_LIST, 0u, 0u, 0u, vh };
+    if (!native_push_token(ctx, lv, 0u, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_read(np_context *ctx, np_token ref_tok, uint32_t role, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in read");
+    if (role != NP_ROLE_READ && role != NP_ROLE_CONFIGURE) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "read() role must be Read(2) or Configure(8)");
+    }
+    uint64_t ent_h = 0ULL;
+    np_status rs = native_resolve_ref_cap(ctx, ref_tok, role, &ent_h, NULL);
+    if (rs != NP_OK) return rs;
+    np_value_t payload;
+    if (!native_overlay_read_entity(ctx, ent_h, &payload)) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Entity destroyed in native read");
+    }
+    uint32_t emask = (payload.tag == NP_TAG_REF) ? (NP_ROLE_ACCESS | NP_ROLE_READ) : 0u;
+    if (!native_push_token(ctx, payload, emask, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_append(np_context *ctx, np_token ref_tok, np_token val_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    uint64_t ent_h = 0ULL;
+    np_status rs = native_resolve_ref_cap(ctx, ref_tok, NP_ROLE_TRANSFER, &ent_h, NULL);
+    if (rs != NP_OK) return rs;
+    const rt_native_tok_t *vt = native_lookup_token(ctx, val_tok);
+    if (!vt) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid value token in append");
+    if (vt->is_row || vt->val.tag == NP_TAG_LVALUE || vt->val.tag == NP_TAG_ARG) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid token kind in append");
+    }
+    np_status berr = NP_OK;
+    mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+    if (!vm_check_borrow_escape(ctx->vm, vt->val, &berr, &bproto)) {
+        return native_latch_err(ctx, berr, bproto, "Borrow escape denied in native append()");
+    }
+    np_value_t cur;
+    if (!native_overlay_read_entity(ctx, ent_h, &cur)) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Entity destroyed in native append");
+    }
+    if (cur.tag == NP_TAG_NULL) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "native append() on NULL payload");
+    }
+    uint32_t old_len = 0u;
+    bool cur_is_list = (cur.tag == NP_TAG_LIST);
+    if (cur_is_list) {
+        if (cur.bits != 0ULL) {
+            const rt_vector_t *ov = (const rt_vector_t *)vm_resolve_handle(ctx->vm, cur.bits, HOBJ_VECTOR);
+            if (!ov) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale LIST in native append");
+            old_len = ov->length;
+        }
+    } else {
+        old_len = 1u;
+    }
+    np_value_t item_v = vt->val;
+    uint32_t sv = ctx->vm->shadow_v_cnt, sh = ctx->vm->shadow_h_cnt;
+    if (!vm_shadow_push_v(ctx->vm, cur) || !vm_shadow_push_v(ctx->vm, item_v)) {
+        ctx->vm->shadow_v_cnt = sv;
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Shadow overflow in native append");
+    }
+    uint64_t nvh = 0ULL;
+    rt_vector_t *nv = NULL;
+    if (!vm_alloc_handle(ctx->vm, HOBJ_VECTOR, sizeof(rt_vector_t), &nvh, (void **)&nv) ||
+        !vm_shadow_push_h(ctx->vm, nvh, HOBJ_VECTOR)) {
+        ctx->vm->shadow_v_cnt = sv; ctx->vm->shadow_h_cnt = sh;
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Heap OOM in native append");
+    }
+    np_value_t *narr = (np_value_t *)vm_handle_suballoc(ctx->vm, nvh, (size_t)(old_len + 1u) * sizeof(np_value_t));
+    if (!narr) {
+        ctx->vm->shadow_v_cnt = sv; ctx->vm->shadow_h_cnt = sh;
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Heap OOM allocating native append items");
+    }
+    if (cur_is_list) {
+        if (old_len > 0u) {
+            const rt_vector_t *ov = (const rt_vector_t *)vm_resolve_handle(ctx->vm, cur.bits, HOBJ_VECTOR);
+            memcpy(narr, ov->items, (size_t)old_len * sizeof(np_value_t));
+        }
+    } else {
+        narr[0] = cur;
+    }
+    narr[old_len] = item_v;
+    nv = (rt_vector_t *)vm_resolve_handle(ctx->vm, nvh, HOBJ_VECTOR);
+    nv->length = old_len + 1u;
+    nv->items = narr;
+    ctx->vm->shadow_v_cnt = sv; ctx->vm->shadow_h_cnt = sh;
+
+    np_value_t new_list = { NP_TAG_LIST, 0u, 0u, 0u, nvh };
+    if (!native_journal_push(ctx, JOP_SET_PAYLOAD, ent_h, new_list)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_replace(np_context *ctx, np_token ref_tok, np_token val_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    uint64_t ent_h = 0ULL;
+    np_status rs = native_resolve_ref_cap(ctx, ref_tok, NP_ROLE_CONFIGURE, &ent_h, NULL);
+    if (rs != NP_OK) return rs;
+    const rt_native_tok_t *vt = native_lookup_token(ctx, val_tok);
+    if (!vt) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid value token in replace");
+    if (vt->is_row || vt->val.tag == NP_TAG_LVALUE || vt->val.tag == NP_TAG_ARG) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid token kind in replace");
+    }
+    np_status berr = NP_OK;
+    mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+    if (!vm_check_borrow_escape(ctx->vm, vt->val, &berr, &bproto)) {
+        return native_latch_err(ctx, berr, bproto, "Borrow escape denied in native replace()");
+    }
+    if (!native_journal_push(ctx, JOP_SET_PAYLOAD, ent_h, vt->val)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_destroy(np_context *ctx, np_token ref_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    uint64_t ent_h = 0ULL;
+    np_status rs = native_resolve_ref_cap(ctx, ref_tok, NP_ROLE_CONFIGURE | NP_ROLE_DESTROY, &ent_h, NULL);
+    if (rs != NP_OK) return rs;
+    np_value_t dummy = { NP_TAG_NULL, 0u, 0u, 0u, 0ULL };
+    if (!native_journal_push(ctx, JOP_DESTROY, ent_h, dummy)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_clear_row(np_context *ctx, np_token ref_tok, const uint64_t *coords, uint32_t dims) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!coords || dims == 0u || dims > VM_GRAPH_MAX_DEPTH) {
+        return native_latch_err(ctx, NP_E_INDEX, MVP_PROTO_NONE, "Invalid coordinates in clear_row");
+    }
+    uint64_t ent_h = 0ULL;
+    np_status rs = native_resolve_ref_cap(ctx, ref_tok, NP_ROLE_CONFIGURE | NP_ROLE_ROW | NP_ROLE_DESTROY, &ent_h, NULL);
+    if (rs != NP_OK) return rs;
+    np_value_t cur;
+    if (!native_overlay_read_entity(ctx, ent_h, &cur)) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Entity destroyed in native clear_row");
+    }
+    rt_row_coord_t rcoords[VM_GRAPH_MAX_DEPTH];
+    for (uint32_t i = 0; i < dims; i++) {
+        rcoords[i].one_based = coords[i];
+        rcoords[i].source_pc = ctx->call_pc;
+        rcoords[i].reserved = 0u;
+    }
+    np_value_t elem;
+    uint32_t err_pc = ctx->call_pc;
+    np_status err = NP_OK;
+    mvp_proto_diag_t proto = MVP_PROTO_NONE;
+    if (!vm_traverse_coords(ctx->vm, cur, rcoords, dims, &elem, &err_pc, &err)) {
+        return native_latch_err(ctx, err, MVP_PROTO_NONE, "clear_row coordinate out of bounds");
+    }
+    np_value_t null_v = { NP_TAG_NULL, 0u, 0u, 0u, 0ULL };
+    np_value_t updated;
+    if (!vm_cow_set_coord(ctx->vm, cur, rcoords, 0u, dims, null_v, &updated, &err, &proto)) {
+        return native_latch_err(ctx, err, proto, "CoW update failed in native clear_row");
+    }
+    if (!native_journal_push(ctx, JOP_SET_PAYLOAD, ent_h, updated)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_emit(np_context *ctx, np_token val_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    const rt_native_tok_t *vt = native_lookup_token(ctx, val_tok);
+    if (!vt) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid value token in emit");
+    if (vt->is_row || vt->val.tag == NP_TAG_LVALUE || vt->val.tag == NP_TAG_ARG) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Internal/ROW token forbidden in emit");
+    }
+    np_value_t contrib;
+    np_status err = NP_OK;
+    mvp_proto_diag_t proto = MVP_PROTO_NONE;
+    if (!vm_project_for_emit(ctx->vm, vt->val, &contrib, &err, &proto)) {
+        return native_latch_err(ctx, err, proto, "Native emit() borrow/attenuation check failed");
+    }
+    if (!native_journal_push(ctx, JOP_EMIT, 0ULL, contrib)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted on emit");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_fail(np_context *ctx, np_status st, const uint8_t *msg, uint64_t len) {
+    if (!ctx || !ctx->active || !ctx->vm) return NP_E_PERMISSION;
+    if (!pthread_equal(pthread_self(), ctx->owner_thread)) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE,
+                                "Cross-thread native fail() call denied");
+    }
+    if (ctx->latched_status != NP_OK) return ctx->latched_status;
+    np_status norm = (st >= 1 && st <= 18) ? st : NP_E_NATIVE;
+    ctx->latched_status = norm;
+    ctx->latched_proto = MVP_PROTO_NONE;
+    if (msg && len > 0ULL && len <= 4096ULL && native_valid_utf8_allow_empty(msg, len)) {
+        size_t clen = (size_t)len;
+        if (clen >= sizeof(ctx->fail_msg)) clen = sizeof(ctx->fail_msg) - 1u;
+        memcpy(ctx->fail_msg, msg, clen);
+        ctx->fail_msg[clen] = '\0';
+    } else {
+        snprintf(ctx->fail_msg, sizeof(ctx->fail_msg), "Native callback failed");
+    }
+    return ctx->latched_status;
+}
+
+static np_status native_resolve_row_tok(struct np_context *ctx, np_token row_tok, uint32_t need_roles,
+                                        uint64_t *out_ent_h, const rt_lvalue_t **out_lv, np_value_t *out_cur_payload) {
+    const rt_native_tok_t *t = native_lookup_token(ctx, row_tok);
+    if (!t) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid or stale native ROW token");
+    if (!t->is_row || t->val.tag != NP_TAG_LVALUE) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Native row API expected ROW token");
+    }
+    const rt_lvalue_t *lv = (const rt_lvalue_t *)vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_LVALUE);
+    if (!lv || lv->kind != 2u || lv->depth == 0u || !lv->coords) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale Lrow handle in native row API");
+    }
+    if (!vm_is_frame_active(ctx->vm, lv->borrow_frame_id)) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Expired Lrow borrow in native row API");
+    }
+    const rt_ref_t *ref = (const rt_ref_t *)vm_resolve_handle(ctx->vm, lv->owner, HOBJ_REF);
+    if (!ref) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Stale row owner Ref");
+    const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(ctx->vm, ref->entity, HOBJ_ENTITY);
+    const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(ctx->vm, lv->route, HOBJ_PATH);
+    if (!ent || !path) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Destroyed row owner entity");
+
+    uint32_t live = vm_path_live_mask(ctx->vm, path) & ref->ceiling & ent->ceiling & t->eff_mask;
+    uint32_t req = NP_ROLE_ROW | need_roles;
+    if ((live & req) != req) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Insufficient row role or capability revoked");
+    }
+    if (!native_overlay_read_entity(ctx, ref->entity, out_cur_payload)) {
+        return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "Row owner destroyed in native journal");
+    }
+    *out_ent_h = ref->entity;
+    *out_lv = lv;
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_row_read(np_context *ctx, np_token row_tok, uint32_t role, np_token *out_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    if (!out_tok) return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "NULL out pointer in row_read");
+    if (role != NP_ROLE_READ && role != NP_ROLE_CONFIGURE) {
+        return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "row_read role must be Read(2) or Configure(8)");
+    }
+    uint64_t ent_h = 0ULL;
+    const rt_lvalue_t *lv = NULL;
+    np_value_t cur;
+    np_status rs = native_resolve_row_tok(ctx, row_tok, role, &ent_h, &lv, &cur);
+    if (rs != NP_OK) return rs;
+    np_value_t elem;
+    uint32_t err_pc = ctx->call_pc;
+    np_status err = NP_OK;
+    if (!vm_traverse_coords(ctx->vm, cur, lv->coords, lv->depth, &elem, &err_pc, &err)) {
+        return native_latch_err(ctx, err, MVP_PROTO_NONE, "row_read coordinate out of bounds");
+    }
+    if (elem.tag == NP_TAG_NULL) return native_latch_err(ctx, NP_E_NULL, MVP_PROTO_NONE, "row_read hit NULL cell");
+    uint32_t emask = (elem.tag == NP_TAG_REF) ? (NP_ROLE_ACCESS | NP_ROLE_READ) : 0u;
+    if (!native_push_token(ctx, elem, emask, false, out_tok)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native token table exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_row_replace(np_context *ctx, np_token row_tok, np_token val_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    const rt_native_tok_t *vt = native_lookup_token(ctx, val_tok);
+    if (!vt) return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE, "Invalid value token in row_replace");
+    if (vt->is_row || vt->val.tag == NP_TAG_LVALUE || vt->val.tag == NP_TAG_ARG) {
+        return native_latch_err(ctx, NP_E_TYPE, MVP_PROTO_NONE, "Invalid token kind in row_replace");
+    }
+    np_status berr = NP_OK;
+    mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+    if (!vm_check_borrow_escape(ctx->vm, vt->val, &berr, &bproto)) {
+        return native_latch_err(ctx, berr, bproto, "Borrow escape denied in native row_replace()");
+    }
+    uint64_t ent_h = 0ULL;
+    const rt_lvalue_t *lv = NULL;
+    np_value_t cur;
+    np_status rs = native_resolve_row_tok(ctx, row_tok, NP_ROLE_CONFIGURE, &ent_h, &lv, &cur);
+    if (rs != NP_OK) return rs;
+    np_value_t elem;
+    uint32_t err_pc = ctx->call_pc;
+    np_status err = NP_OK;
+    mvp_proto_diag_t proto = MVP_PROTO_NONE;
+    if (!vm_traverse_coords(ctx->vm, cur, lv->coords, lv->depth, &elem, &err_pc, &err)) {
+        return native_latch_err(ctx, err, MVP_PROTO_NONE, "row_replace coordinate out of bounds");
+    }
+    np_value_t updated;
+    if (!vm_cow_set_coord(ctx->vm, cur, lv->coords, 0u, lv->depth, vt->val, &updated, &err, &proto)) {
+        return native_latch_err(ctx, err, proto, "CoW update failed in native row_replace");
+    }
+    if (!native_journal_push(ctx, JOP_SET_PAYLOAD, ent_h, updated)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static np_status NP_CALL napi_row_clear(np_context *ctx, np_token row_tok) {
+    np_status g = native_guard(ctx);
+    if (g != NP_OK) return g;
+    uint64_t ent_h = 0ULL;
+    const rt_lvalue_t *lv = NULL;
+    np_value_t cur;
+    np_status rs = native_resolve_row_tok(ctx, row_tok, NP_ROLE_CONFIGURE | NP_ROLE_DESTROY, &ent_h, &lv, &cur);
+    if (rs != NP_OK) return rs;
+    np_value_t elem;
+    uint32_t err_pc = ctx->call_pc;
+    np_status err = NP_OK;
+    mvp_proto_diag_t proto = MVP_PROTO_NONE;
+    if (!vm_traverse_coords(ctx->vm, cur, lv->coords, lv->depth, &elem, &err_pc, &err)) {
+        return native_latch_err(ctx, err, MVP_PROTO_NONE, "row_clear coordinate out of bounds");
+    }
+    np_value_t null_v = { NP_TAG_NULL, 0u, 0u, 0u, 0ULL };
+    np_value_t updated;
+    if (!vm_cow_set_coord(ctx->vm, cur, lv->coords, 0u, lv->depth, null_v, &updated, &err, &proto)) {
+        return native_latch_err(ctx, err, proto, "CoW update failed in native row_clear");
+    }
+    if (!native_journal_push(ctx, JOP_SET_PAYLOAD, ent_h, updated)) {
+        return native_latch_err(ctx, NP_E_RESOURCE, MVP_PROTO_OOM, "Native journal exhausted");
+    }
+    return NP_OK;
+}
+
+static const np_api_v1 NOPEN_NATIVE_API_V1 = {
+    (uint32_t)sizeof(np_api_v1),
+    1u,
+    1u,
+    0u,
+    napi_inspect,
+    napi_text,
+    napi_length,
+    napi_at,
+    napi_scalar,
+    napi_make_text,
+    napi_make_list,
+    napi_read,
+    napi_append,
+    napi_replace,
+    napi_destroy,
+    napi_clear_row,
+    napi_emit,
+    napi_fail,
+    napi_row_read,
+    napi_row_replace,
+    napi_row_clear
+};
+
+static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t caller_fi, uint32_t call_pc,
+                                  uint32_t imp_idx, uint32_t sig_idx,
+                                  bool has_ext_recv, np_value_t aux_arg_v, uint32_t aux_arg_orig,
+                                  const np_value_t *exp_vals, const uint32_t *exp_origs, uint32_t nexp,
+                                  np_value_t *out_result, mvp_diag_t *diag) {
+    const rt_native_import_t *ni = (vm->native_imports && vm->native_imports[caller_mod])
+                                       ? &vm->native_imports[caller_mod][imp_idx]
+                                       : NULL;
+    if (!ni || !ni->prov || !ni->prov->module_desc) {
+        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, caller_fi, call_pc,
+                   "Native import provider not allowlisted");
+        return false;
+    }
+    /* O(1) capability revocation check at call site */
+    if (ni->prov->live_epoch_ptr && *ni->prov->live_epoch_ptr != ni->prov->expected_epoch) {
+        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, caller_fi, call_pc,
+                   "Native provider capability epoch revoked at call site");
+        return false;
+    }
+    if (vm->frame_depth >= vm->max_frames) {
+        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_NONE, caller_fi, call_pc, "Call frame depth limit reached");
+        return false;
+    }
+
+    const napp_package_t *cmod = vm->linked->modules[caller_mod];
+    const napp_sig_t *csig = &cmod->sigs[sig_idx];
+
+    /* Push synthetic borrow frame so borrowed REF/ROW args are active ONLY during callback */
+    rt_frame_t *caller_fr = &vm->frames[vm->frame_depth - 1u];
+    uint64_t native_frame_id = vm->next_frame_id++;
+    uint64_t native_inv = vm->next_invocation++;
+    rt_frame_t *nfr = &vm->frames[vm->frame_depth++];
+    if (vm->frame_depth > vm->peak_frames) vm->peak_frames = vm->frame_depth;
+    memset(nfr, 0, sizeof(*nfr));
+    nfr->frame_id = native_frame_id;
+    nfr->dynamic_parent = caller_fr->frame_id;
+    nfr->invocation = native_inv;
+    nfr->mod_idx = caller_mod;
+    nfr->func_idx = 0x80000000u | imp_idx;
+
+    struct np_context ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.vm = vm;
+    ctx.owner_thread = pthread_self();
+    ctx.active = true;
+    ctx.inv_salt = ++vm->next_native_salt;
+    if (ctx.inv_salt == 0ULL) ctx.inv_salt = ++vm->next_native_salt;
+    ctx.borrow_frame_id = native_frame_id;
+    ctx.caller_mod = caller_mod;
+    ctx.caller_fi = caller_fi;
+    ctx.call_pc = call_pc;
+    vm->active_native_ctx = &ctx;
+
+    np_token recv_tok = 0ULL;
+    np_token *exp_toks = NULL;
+    bool ok = false;
+
+    if (has_ext_recv) {
+        rt_param_sidecar_t sc;
+        memset(&sc, 0, sizeof(sc));
+        uint32_t err_pc = aux_arg_orig;
+        np_status berr = NP_OK;
+        mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+        if (!vm_bind_call_arg(vm, cmod, csig->receiver_param, aux_arg_v, aux_arg_orig,
+                              native_frame_id, 0ULL, caller_mod, &sc, &err_pc, &berr, &bproto)) {
+            vm_set_err(diag, berr, bproto, caller_fi, err_pc, "Native receiver argument check failed");
+            goto native_cleanup;
+        }
+        if (!native_push_token(&ctx, sc.value, sc.effective_mask, false, &recv_tok)) {
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "OOM creating native receiver token");
+            goto native_cleanup;
+        }
+    }
+
+    if (nexp > 0u) {
+        exp_toks = (np_token *)calloc(nexp, sizeof(np_token));
+        if (!exp_toks) {
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Host OOM allocating native arg tokens");
+            goto native_cleanup;
+        }
+        for (uint32_t a = 0; a < nexp; a++) {
+            rt_param_sidecar_t sc;
+            memset(&sc, 0, sizeof(sc));
+            uint32_t err_pc = exp_origs[a];
+            np_status berr = NP_OK;
+            mvp_proto_diag_t bproto = MVP_PROTO_NONE;
+            if (!vm_bind_call_arg(vm, cmod, csig->first_param + a, exp_vals[a], exp_origs[a],
+                                  native_frame_id, 0ULL, caller_mod, &sc, &err_pc, &berr, &bproto)) {
+                vm_set_err(diag, berr, bproto, caller_fi, err_pc, "Native explicit argument type/mode/role check failed");
+                goto native_cleanup;
+            }
+            if (!native_push_token(&ctx, sc.value, sc.effective_mask, sc.mode == NP_MODE_ROW, &exp_toks[a])) {
+                vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "OOM creating native arg token");
+                goto native_cleanup;
+            }
+        }
+    }
+
+    np_call_v1 call_desc;
+    memset(&call_desc, 0, sizeof(call_desc));
+    call_desc.byte_size = (uint32_t)sizeof(np_call_v1);
+    call_desc.explicit_count = nexp;
+    call_desc.explicit_args = exp_toks;
+    call_desc.receiver = recv_tok;
+    call_desc.destination = 0ULL;
+    call_desc.invocation = native_inv;
+    call_desc.iteration = caller_fr->iteration;
+
+    np_callback_v1 cb = ni->prov->module_desc->exports[ni->sym_idx].callback;
+
+    /* Invoke native callback under non-reentrancy lock */
+    g_vm_in_native_call = true;
+    np_status cb_ret = cb(&ctx, &NOPEN_NATIVE_API_V1, &call_desc);
+    ctx.active = false;
+    g_vm_in_native_call = false;
+
+    np_status final_st = NP_OK;
+    mvp_proto_diag_t final_proto = MVP_PROTO_NONE;
+    if (ctx.latched_status != NP_OK) {
+        final_st = ctx.latched_status;
+        final_proto = ctx.latched_proto;
+    } else if (cb_ret != NP_OK) {
+        final_st = (cb_ret >= 1 && cb_ret <= 18) ? cb_ret : NP_E_NATIVE;
+    }
+    if (final_st != NP_OK) {
+        /* Transactional discard: journal mutations and staged emits are NOT applied! */
+        vm_set_err(diag, final_st, final_proto, caller_fi, call_pc,
+                   ctx.fail_msg[0] ? ctx.fail_msg : "Native callback returned error");
+        goto native_cleanup;
+    }
+
+    /* Commit phase: count staged emits, pre-allocate TutEvents, then commit journal atomically */
+    uint32_t emit_count = 0u;
+    for (uint32_t ji = 0; ji < ctx.j_count; ji++) {
+        if (ctx.journal[ji].op == JOP_EMIT) emit_count++;
+    }
+    if (emit_count > 0u) {
+        if (!vm_event_vec_reserve(vm, &nfr->outgoing, emit_count) ||
+            !vm_event_vec_reserve(vm, &caller_fr->incoming, emit_count)) {
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "OOM reserving native Tut events");
+            goto native_cleanup;
+        }
+    }
+
+    uint64_t *new_ev_handles = NULL;
+    if (emit_count > 0u) {
+        new_ev_handles = (uint64_t *)calloc(emit_count, sizeof(uint64_t));
+        if (!new_ev_handles) {
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Host OOM staging native events");
+            goto native_cleanup;
+        }
+        uint32_t sh = vm->shadow_h_cnt;
+        uint32_t ei = 0u;
+        for (uint32_t ji = 0; ji < ctx.j_count; ji++) {
+            if (ctx.journal[ji].op != JOP_EMIT) continue;
+            uint64_t ev_h = 0ULL;
+            rt_tut_event_t *ev = NULL;
+            if (!vm_alloc_handle(vm, HOBJ_TUT_EVENT, sizeof(rt_tut_event_t), &ev_h, (void **)&ev) ||
+                !vm_shadow_push_h(vm, ev_h, HOBJ_TUT_EVENT)) {
+                vm->shadow_h_cnt = sh;
+                free(new_ev_handles);
+                vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Heap OOM allocating native TutEvent");
+                goto native_cleanup;
+            }
+            ev->invocation = native_inv;
+            ev->iteration = 0ULL;
+            ev->seq = vm->next_event_seq++;
+            ev->contribution = ctx.journal[ji].val;
+            new_ev_handles[ei++] = ev_h;
+        }
+        vm->shadow_h_cnt = sh;
+    }
+
+    /* Construct Result value before applying state mutations so OOM cannot half-commit */
+    np_value_t res_val = { NP_TAG_RESULT, 0u, 0u, 0u, 0ULL };
+    if (emit_count == 1u) {
+        const rt_tut_event_t *ev = (const rt_tut_event_t *)vm_resolve_handle(vm, new_ev_handles[0], HOBJ_TUT_EVENT);
+        res_val = make_singleton_result(ev->contribution);
+    } else if (emit_count > 1u) {
+        uint32_t sh = vm->shadow_h_cnt;
+        uint64_t vh = 0ULL;
+        rt_vector_t *vec = NULL;
+        if (!vm_alloc_handle(vm, HOBJ_VECTOR, sizeof(rt_vector_t), &vh, (void **)&vec) ||
+            !vm_shadow_push_h(vm, vh, HOBJ_VECTOR)) {
+            vm->shadow_h_cnt = sh;
+            free(new_ev_handles);
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Heap OOM allocating native Result vector");
+            goto native_cleanup;
+        }
+        np_value_t *arr = (np_value_t *)vm_handle_suballoc(vm, vh, (size_t)emit_count * sizeof(np_value_t));
+        vm->shadow_h_cnt = sh;
+        if (!arr) {
+            free(new_ev_handles);
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Heap OOM allocating native Result items");
+            goto native_cleanup;
+        }
+        vec = (rt_vector_t *)vm_resolve_handle(vm, vh, HOBJ_VECTOR);
+        vec->length = emit_count;
+        vec->items = arr;
+        for (uint32_t ei = 0; ei < emit_count; ei++) {
+            const rt_tut_event_t *ev = (const rt_tut_event_t *)vm_resolve_handle(vm, new_ev_handles[ei], HOBJ_TUT_EVENT);
+            arr[ei] = ev->contribution;
+        }
+        res_val = (np_value_t){ NP_TAG_RESULT, 0u, 0u, 0u, vh };
+    }
+
+    /* Point of no return: commit staged mutations and events atomically */
+    for (uint32_t ji = 0; ji < ctx.j_count; ji++) {
+        const rt_native_jentry_t *je = &ctx.journal[ji];
+        if (je->op == JOP_SET_PAYLOAD) {
+            rt_entity_t *ent = (rt_entity_t *)vm_resolve_handle(vm, je->entity_h, HOBJ_ENTITY);
+            if (ent) ent->payload = je->val;
+        } else if (je->op == JOP_DESTROY) {
+            vm_invalidate_handle(vm, je->entity_h);
+        }
+    }
+    for (uint32_t ei = 0; ei < emit_count; ei++) {
+        nfr->outgoing.handles[nfr->outgoing.count++] = new_ev_handles[ei];
+        caller_fr->incoming.handles[caller_fr->incoming.count++] = new_ev_handles[ei];
+    }
+    free(new_ev_handles);
+
+    if (emit_count > 0u) {
+        if (!vm_record_callee_log(vm, nfr)) {
+            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, caller_fi, call_pc, "Host OOM recording native callee trace");
+            goto native_cleanup;
+        }
+    }
+    *out_result = res_val;
+    ok = true;
+
+native_cleanup:
+    ctx.active = false;
+    g_vm_in_native_call = false;
+    vm->active_native_ctx = NULL;
+    free(exp_toks);
+    free(ctx.tokens);
+    free(ctx.journal);
+    free(nfr->outgoing.handles);
+    free(nfr->incoming.handles);
+    free(nfr->params);
+    memset(nfr, 0, sizeof(*nfr));
+    vm->frame_depth--;
+    return ok;
 }
 
 /* ---------------- Host Output Snapshot Publishing ---------------- */
@@ -2045,7 +3165,7 @@ static bool vm_snapshot_value_rec(const vm_state_t *vm, np_value_t val, uint32_t
         const rt_ref_t *r = (const rt_ref_t *)vm_resolve_handle(vm, val.bits, HOBJ_REF);
         const rt_entity_t *e = r ? (const rt_entity_t *)vm_resolve_handle(vm, r->entity, HOBJ_ENTITY) : NULL;
         const rt_path_t *p = r ? (const rt_path_t *)vm_resolve_handle(vm, r->route, HOBJ_PATH) : NULL;
-        if (r && e && p) out_view->ref_effective_mask = p->approved_mask & r->ceiling & e->ceiling;
+        if (r && e && p) out_view->ref_effective_mask = vm_path_live_mask(vm, p) & r->ceiling & e->ceiling;
         return true;
     }
     if (val.tag == NP_TAG_TEXT) {
@@ -2146,6 +3266,13 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
     memset(out, 0, sizeof(*out));
     if (diag) memset(diag, 0, sizeof(*diag));
 
+    /* ABI 1.1 §6: Non-reentrant VM invocation wall (default DENY from inside native callbacks) */
+    if (g_vm_in_native_call) {
+        vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, 0u, 0u,
+                   "Reentrant VM invocation from inside native callback denied");
+        return false;
+    }
+
     if (!linked || linked->module_count == 0u || !ver_by_mod) {
         vm_set_err(diag, NP_E_VERIFY, MVP_PROTO_UNSUPPORTED_MVP, 0, 0,
                    "Missing linked modules or verification proofs");
@@ -2157,11 +3284,6 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                        "Refusing to execute unverified or non-admitted module");
             return false;
         }
-    }
-
-    /* Enforce host POLICY_REQUEST gate BEFORE executing instruction 0 (default DENY) */
-    if (!vm_check_host_policies(linked, opts, diag)) {
-        return false;
     }
 
     vm_state_t vm;
@@ -2177,6 +3299,12 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
     vm.gc_threshold = vm.heap_bytes_limit / 2u;
     if (vm.gc_threshold < 4096u) vm.gc_threshold = 4096u;
     if (vm.gc_threshold > vm.heap_bytes_limit) vm.gc_threshold = vm.heap_bytes_limit;
+
+    /* Enforce host POLICY_REQUEST & native NPM2 allowlist BEFORE executing instruction 0 (default DENY) */
+    if (!vm_init_host_policies_and_natives(&vm, opts, diag)) {
+        vm_gc_destroy_all(&vm);
+        return false;
+    }
 
     /* Compute bounded operand stack capacity */
     uint32_t max_fn_stack = 16u;
@@ -2416,6 +3544,81 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 break;
             }
 
+            case NP_OP_HOST_REF: {
+                if (!vm.policy_caps || !vm.policy_caps[mi] || ins->x >= pkg->policy_count) {
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc,
+                               "HOST_REF policy request not granted");
+                    goto abort_clean;
+                }
+                rt_policy_cap_t *cap = &vm.policy_caps[mi][ins->x];
+                if ((cap->effective_mask & NP_ROLE_ACCESS) == 0u ||
+                    (cap->live_epoch_ptr && *cap->live_epoch_ptr != cap->expected_epoch)) {
+                    vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc,
+                               "HOST_REF capability revoked or missing Access grant");
+                    goto abort_clean;
+                }
+                if (cap->host_ref_h == 0ULL) {
+                    uint32_t eff_mask = cap->effective_mask;
+                    uint64_t exp_epoch = cap->expected_epoch;
+                    uint32_t nom_idx = pkg->policies[ins->x].nominal_type_idx;
+                    uint32_t sh = vm.shadow_h_cnt;
+                    uint64_t ent_h = 0ULL, anc_h = 0ULL, path_h = 0ULL, ref_h = 0ULL;
+                    rt_entity_t *ent = NULL;
+                    rt_root_anchor_t *anc = NULL;
+                    rt_path_t *path = NULL;
+                    rt_ref_t *ref = NULL;
+                    if (!vm_alloc_handle(&vm, HOBJ_ENTITY, sizeof(rt_entity_t), &ent_h, (void **)&ent) ||
+                        !vm_shadow_push_h(&vm, ent_h, HOBJ_ENTITY) ||
+                        !vm_alloc_handle(&vm, HOBJ_ROOT_ANCHOR, sizeof(rt_root_anchor_t), &anc_h, (void **)&anc) ||
+                        !vm_shadow_push_h(&vm, anc_h, HOBJ_ROOT_ANCHOR) ||
+                        !vm_alloc_handle(&vm, HOBJ_PATH, sizeof(rt_path_t), &path_h, (void **)&path) ||
+                        !vm_shadow_push_h(&vm, path_h, HOBJ_PATH) ||
+                        !vm_alloc_handle(&vm, HOBJ_REF, sizeof(rt_ref_t), &ref_h, (void **)&ref)) {
+                        vm.shadow_h_cnt = sh;
+                        vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Heap OOM on HOST_REF");
+                        goto abort_clean;
+                    }
+                    ent = (rt_entity_t *)vm_resolve_handle(&vm, ent_h, HOBJ_ENTITY);
+                    anc = (rt_root_anchor_t *)vm_resolve_handle(&vm, anc_h, HOBJ_ROOT_ANCHOR);
+                    path = (rt_path_t *)vm_resolve_handle(&vm, path_h, HOBJ_PATH);
+                    ref = (rt_ref_t *)vm_resolve_handle(&vm, ref_h, HOBJ_REF);
+
+                    ent->nominal_type = nom_idx;
+                    ent->nominal_mod = mi;
+                    ent->ceiling = eff_mask;
+                    ent->payload = (np_value_t){ NP_TAG_LIST, 0u, 0u, 0u, 0ULL };
+                    ent->children_map = 0ULL;
+                    ent->closure = 0ULL;
+
+                    anc->target = ent_h;
+                    anc->kind = 2u; /* host Entity */
+                    anc->policy_index = ins->x;
+
+                    path->parent_route = 0ULL;
+                    path->root_anchor = anc_h;
+                    path->symbol = 0u;
+                    path->approved_mask = eff_mask;
+                    path->cap_mod_idx = mi;
+                    path->cap_policy_idx = ins->x;
+                    path->cap_epoch = exp_epoch;
+                    path->is_creator_owner = false;
+
+                    ref->entity = ent_h;
+                    ref->route = path_h;
+                    ref->borrow_frame_id = 0ULL;
+                    ref->ceiling = eff_mask;
+                    ref->policy_id = ins->x;
+
+                    vm.shadow_h_cnt = sh;
+                    cap->host_ref_h = ref_h;
+                }
+                if (!vm_push(&vm, (np_value_t){ NP_TAG_REF, 0u, 0u, 0u, cap->host_ref_h }, pc)) {
+                    vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Operand stack overflow on HOST_REF");
+                    goto abort_clean;
+                }
+                break;
+            }
+
             case NP_OP_IS_INIT: {
                 np_value_t lval;
                 if (!vm_pop(&vm, &lval, NULL) || lval.tag != NP_TAG_LVALUE) {
@@ -2442,7 +3645,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                     const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                     if (!pent || !ppath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed parent on child IS_INIT"); goto abort_clean; }
-                    uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                    uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                     if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER)) {
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Enter grant on child IS_INIT");
                         goto abort_clean;
@@ -2545,7 +3748,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                 const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                 if (!pent || !ppath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, porig, "Destroyed parent on CHILD"); goto abort_clean; }
-                uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                 if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Enter grant on CHILD");
                     goto abort_clean;
@@ -2595,7 +3798,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                 const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                 if (!pent || !ppath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, porig, "Destroyed owner on NEW_CHILD"); goto abort_clean; }
-                uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                 if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER) ||
                     !ppath->is_creator_owner) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing creator/Enter grant on NEW_CHILD");
@@ -2614,6 +3817,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 uint64_t parent_ent_h = pref->entity;
                 uint64_t parent_route_h = pref->route;
                 uint64_t parent_anchor_h = ppath->root_anchor;
+                uint32_t parent_cap_mod = ppath->cap_mod_idx;
+                uint32_t parent_cap_pol = ppath->cap_policy_idx;
+                uint64_t parent_cap_epoch = ppath->cap_epoch;
                 uint32_t sh = vm.shadow_h_cnt;
                 vm_shadow_push_h(&vm, pv.bits, HOBJ_REF);
                 vm_shadow_push_h(&vm, parent_ent_h, HOBJ_ENTITY);
@@ -2668,6 +3874,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 cpath->root_anchor = parent_anchor_h;
                 cpath->symbol = ins->x;
                 cpath->approved_mask = LOCAL_OWNER_MASK;
+                cpath->cap_mod_idx = parent_cap_mod;
+                cpath->cap_policy_idx = parent_cap_pol;
+                cpath->cap_epoch = parent_cap_epoch;
                 cpath->is_creator_owner = true;
 
                 cref->entity = cent_h;
@@ -2701,7 +3910,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                 const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                 if (!pent || !ppath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, porig, "Destroyed owner on HAS_CHILD"); goto abort_clean; }
-                uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                 if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Enter grant on HAS_CHILD");
                     goto abort_clean;
@@ -2712,7 +3921,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_ref_t *cref = (const rt_ref_t *)vm_resolve_handle(&vm, ce->bound_ref.bits, HOBJ_REF);
                     const rt_entity_t *cent = cref ? (const rt_entity_t *)vm_resolve_handle(&vm, cref->entity, HOBJ_ENTITY) : NULL;
                     const rt_path_t *cpath = cref ? (const rt_path_t *)vm_resolve_handle(&vm, cref->route, HOBJ_PATH) : NULL;
-                    if (cref && cent && cpath && ((cpath->approved_mask & cref->ceiling & cent->ceiling) & NP_ROLE_ACCESS) != 0u) {
+                    if (cref && cent && cpath && ((vm_path_live_mask(&vm, cpath) & cref->ceiling & cent->ceiling) & NP_ROLE_ACCESS) != 0u) {
                         found = 1ULL;
                     }
                 }
@@ -2771,7 +3980,10 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                             vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Borrowed Ref cannot escape into BIND");
                             goto abort_clean;
                         }
-                        uint32_t eff_ceil = spath->approved_mask & sref->ceiling & sent->ceiling & LOCAL_OWNER_MASK;
+                        uint32_t eff_ceil = vm_path_live_mask(&vm, spath) & sref->ceiling & sent->ceiling & LOCAL_OWNER_MASK;
+                        uint32_t scap_mod = spath->cap_mod_idx;
+                        uint32_t scap_pol = spath->cap_policy_idx;
+                        uint64_t scap_epoch = spath->cap_epoch;
                         uint64_t sent_h = sref->entity;
                         uint64_t anchor_h = 0, path_h = 0, ref_h = 0;
                         rt_root_anchor_t *anc = NULL;
@@ -2793,6 +4005,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                         npath->root_anchor = anchor_h;
                         npath->symbol = target_slot;
                         npath->approved_mask = eff_ceil;
+                        npath->cap_mod_idx = scap_mod;
+                        npath->cap_policy_idx = scap_pol;
+                        npath->cap_epoch = scap_epoch;
                         npath->is_creator_owner = false;
                         nref->entity = sent_h;
                         nref->route = path_h;
@@ -2819,7 +4034,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                     const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                     if (!pent || !ppath) { vm.shadow_h_cnt = sh; vm.shadow_v_cnt = sv; vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed parent on child BIND"); goto abort_clean; }
-                    uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                    uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                     if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER)) {
                         vm.shadow_h_cnt = sh; vm.shadow_v_cnt = sv;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Enter grant on child BIND");
@@ -2831,7 +4046,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *old_cent = old_cref ? (const rt_entity_t *)vm_resolve_handle(&vm, old_cref->entity, HOBJ_ENTITY) : NULL;
                     const rt_path_t *old_cpath = old_cref ? (const rt_path_t *)vm_resolve_handle(&vm, old_cref->route, HOBJ_PATH) : NULL;
                     if (old_cref && old_cent && old_cpath &&
-                        ((old_cpath->approved_mask & old_cref->ceiling & old_cent->ceiling) & NP_ROLE_BIND) == 0u) {
+                        ((vm_path_live_mask(&vm, old_cpath) & old_cref->ceiling & old_cent->ceiling) & NP_ROLE_BIND) == 0u) {
                         vm.shadow_h_cnt = sh; vm.shadow_v_cnt = sv;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Bind grant on child BIND");
                         goto abort_clean;
@@ -2839,6 +4054,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     uint64_t parent_ent_h = pref->entity;
                     uint64_t parent_route_h = pref->route;
                     uint64_t parent_anchor_h = ppath->root_anchor;
+                    uint32_t parent_cap_mod = ppath->cap_mod_idx;
+                    uint32_t parent_cap_pol = ppath->cap_policy_idx;
+                    uint64_t parent_cap_epoch = ppath->cap_epoch;
                     uint64_t new_ref_h = 0ULL;
                     if (rhs.tag == NP_TAG_REF) {
                         const rt_ref_t *sref = (const rt_ref_t *)vm_resolve_handle(&vm, rhs.bits, HOBJ_REF);
@@ -2846,7 +4064,10 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                         const rt_path_t *spath = sref ? (const rt_path_t *)vm_resolve_handle(&vm, sref->route, HOBJ_PATH) : NULL;
                         if (!sref || !sent || !spath) { vm.shadow_h_cnt = sh; vm.shadow_v_cnt = sv; vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Stale Ref RHS on child alias BIND"); goto abort_clean; }
                         if (sref->borrow_frame_id != 0ULL) { vm.shadow_h_cnt = sh; vm.shadow_v_cnt = sv; vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Borrowed Ref cannot escape into child BIND"); goto abort_clean; }
-                        uint32_t eff_ceil = spath->approved_mask & sref->ceiling & sent->ceiling & LOCAL_OWNER_MASK;
+                        uint32_t eff_ceil = vm_path_live_mask(&vm, spath) & sref->ceiling & sent->ceiling & LOCAL_OWNER_MASK;
+                        uint32_t scap_mod = spath->cap_mod_idx;
+                        uint32_t scap_pol = spath->cap_policy_idx;
+                        uint64_t scap_epoch = spath->cap_epoch;
                         uint64_t sent_h = sref->entity;
                         uint64_t path_h = 0ULL;
                         rt_path_t *npath = NULL;
@@ -2862,6 +4083,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                         npath->root_anchor = parent_anchor_h;
                         npath->symbol = sym_str;
                         npath->approved_mask = eff_ceil;
+                        npath->cap_mod_idx = (scap_pol != NAPP_NONE) ? scap_mod : parent_cap_mod;
+                        npath->cap_policy_idx = (scap_pol != NAPP_NONE) ? scap_pol : parent_cap_pol;
+                        npath->cap_epoch = (scap_pol != NAPP_NONE) ? scap_epoch : parent_cap_epoch;
                         npath->is_creator_owner = false;
                         nref->entity = sent_h;
                         nref->route = path_h;
@@ -2892,6 +4116,9 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                         npath->root_anchor = parent_anchor_h;
                         npath->symbol = sym_str;
                         npath->approved_mask = LOCAL_OWNER_MASK;
+                        npath->cap_mod_idx = parent_cap_mod;
+                        npath->cap_policy_idx = parent_cap_pol;
+                        npath->cap_epoch = parent_cap_epoch;
                         npath->is_creator_owner = true;
                         nref->entity = ent_h;
                         nref->route = path_h;
@@ -2936,7 +4163,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *pent = (const rt_entity_t *)vm_resolve_handle(&vm, pref->entity, HOBJ_ENTITY);
                     const rt_path_t *ppath = (const rt_path_t *)vm_resolve_handle(&vm, pref->route, HOBJ_PATH);
                     if (!pent || !ppath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed parent on child SLOT_REF"); goto abort_clean; }
-                    uint32_t peff = ppath->approved_mask & pref->ceiling & pent->ceiling;
+                    uint32_t peff = vm_path_live_mask(&vm, ppath) & pref->ceiling & pent->ceiling;
                     if ((peff & (NP_ROLE_ACCESS | NP_ROLE_ENTER)) != (NP_ROLE_ACCESS | NP_ROLE_ENTER)) {
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Enter grant on child SLOT_REF");
                         goto abort_clean;
@@ -2953,7 +4180,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *ent = ref ? (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY) : NULL;
                 const rt_path_t *path = ref ? (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH) : NULL;
                 if (!ref || !ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed Entity/Path on SLOT_REF"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 if ((eff & NP_ROLE_ACCESS) == 0u) { vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access grant on SLOT_REF"); goto abort_clean; }
                 if (!vm_push(&vm, bound, pc)) { vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc, "Stack overflow on SLOT_REF"); goto abort_clean; }
                 break;
@@ -2969,7 +4196,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                 const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                 if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed entity on READ"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 if ((eff & NP_ROLE_ACCESS) == 0u || (eff & ins->x) != ins->x) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Read/Configure grant on READ");
                     goto abort_clean;
@@ -3023,7 +4250,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                     const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                     if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed REF param on PARAM"); goto abort_clean; }
-                    uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                    uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                     if ((eff & NP_ROLE_ACCESS) == 0u || (eff & ins->y) != ins->y) {
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing grant reading REF param");
                         goto abort_clean;
@@ -3161,7 +4388,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                     const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                     if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, base_pc, "Destroyed base entity on SELECT"); goto abort_clean; }
-                    uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                    uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                     if ((eff & (NP_ROLE_ACCESS | NP_ROLE_READ)) != (NP_ROLE_ACCESS | NP_ROLE_READ)) {
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Read grant on SELECT");
                         goto abort_clean;
@@ -3216,7 +4443,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                 const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                 if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, base_pc, "Destroyed entity/route on ROW_TARGET"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 if ((eff & (NP_ROLE_ACCESS | NP_ROLE_ROW)) != (NP_ROLE_ACCESS | NP_ROLE_ROW)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Row grant on ROW_TARGET");
                     goto abort_clean;
@@ -3406,7 +4633,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *ent = (const rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                 const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                 if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, rorig, "Already destroyed Entity on DESTROY"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 uint32_t need = NP_ROLE_ACCESS | NP_ROLE_CONFIGURE | NP_ROLE_DESTROY;
                 if ((eff & need) != need) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Configure/Destroy grant on DESTROY");
@@ -3437,7 +4664,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 rt_entity_t *ent = (rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                 const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                 if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed target entity on SET_PAYLOAD"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 if ((eff & (NP_ROLE_ACCESS | NP_ROLE_CONFIGURE)) != (NP_ROLE_ACCESS | NP_ROLE_CONFIGURE)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Configure grant on SET_PAYLOAD");
                     goto abort_clean;
@@ -3450,7 +4677,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *sent = (const rt_entity_t *)vm_resolve_handle(&vm, sref->entity, HOBJ_ENTITY);
                     const rt_path_t *spath = (const rt_path_t *)vm_resolve_handle(&vm, sref->route, HOBJ_PATH);
                     if (!sent || !spath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed RHS entity on SET_PAYLOAD"); goto abort_clean; }
-                    uint32_t seff = spath->approved_mask & sref->ceiling & sent->ceiling;
+                    uint32_t seff = vm_path_live_mask(&vm, spath) & sref->ceiling & sent->ceiling;
                     if ((seff & (NP_ROLE_ACCESS | NP_ROLE_READ)) != (NP_ROLE_ACCESS | NP_ROLE_READ)) {
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Read grant on SET_PAYLOAD RHS");
                         goto abort_clean;
@@ -3483,7 +4710,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 rt_entity_t *ent = (rt_entity_t *)vm_resolve_handle(&vm, ref->entity, HOBJ_ENTITY);
                 const rt_path_t *path = (const rt_path_t *)vm_resolve_handle(&vm, ref->route, HOBJ_PATH);
                 if (!ent || !path) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed target entity on APPEND"); goto abort_clean; }
-                uint32_t eff = path->approved_mask & ref->ceiling & ent->ceiling;
+                uint32_t eff = vm_path_live_mask(&vm, path) & ref->ceiling & ent->ceiling;
                 if ((eff & (NP_ROLE_ACCESS | NP_ROLE_TRANSFER)) != (NP_ROLE_ACCESS | NP_ROLE_TRANSFER)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Transfer grant on APPEND");
                     goto abort_clean;
@@ -3631,7 +4858,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *oent = (const rt_entity_t *)vm_resolve_handle(&vm, oref->entity, HOBJ_ENTITY);
                 const rt_path_t *opath = (const rt_path_t *)vm_resolve_handle(&vm, oref->route, HOBJ_PATH);
                 if (!oent || !opath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, oorig, "Destroyed owner on PREP_INNER"); goto abort_clean; }
-                uint32_t oeff = opath->approved_mask & oref->ceiling & oent->ceiling;
+                uint32_t oeff = vm_path_live_mask(&vm, opath) & oref->ceiling & oent->ceiling;
                 if ((oeff & (NP_ROLE_ACCESS | NP_ROLE_INNER)) != (NP_ROLE_ACCESS | NP_ROLE_INNER)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Inner grant on PREP_INNER");
                     goto abort_clean;
@@ -3642,7 +4869,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                 const rt_entity_t *cent = cref ? (const rt_entity_t *)vm_resolve_handle(&vm, cref->entity, HOBJ_ENTITY) : NULL;
                 const rt_path_t *cpath = cref ? (const rt_path_t *)vm_resolve_handle(&vm, cref->route, HOBJ_PATH) : NULL;
                 if (!cref || !cent || !cpath) { vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed inner child on PREP_INNER"); goto abort_clean; }
-                uint32_t ceff = cpath->approved_mask & cref->ceiling & cent->ceiling;
+                uint32_t ceff = vm_path_live_mask(&vm, cpath) & cref->ceiling & cent->ceiling;
                 if ((ceff & (NP_ROLE_ACCESS | NP_ROLE_CALL)) != (NP_ROLE_ACCESS | NP_ROLE_CALL)) {
                     vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing child Access/Call grant on PREP_INNER");
                     goto abort_clean;
@@ -4018,10 +5245,33 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
 
                 if (ins->op == NP_OP_CALL_IMPORT) {
                     const napp_resolved_import_t *ri = &linked->imports_by_mod[mi][ins->x];
-                    if (ri->is_native || ri->target_module == NAPP_NONE) {
+                    if (ri->is_native) {
+                        if (has_dest) {
+                            free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
+                            vm_set_err(diag, NP_E_VERIFY, MVP_PROTO_NONE, fi, pc,
+                                       "Native CALL_IMPORT does not allow destination parameter");
+                            goto abort_clean;
+                        }
+                        np_value_t nat_res = { NP_TAG_RESULT, 0u, 0u, 0u, 0ULL };
+                        bool nat_ok = vm_exec_native_import(&vm, mi, fi, pc, ins->x, sig_idx,
+                                                            has_ext_recv, aux_arg_v, aux_arg_orig,
+                                                            exp_vals, exp_origs, nexp, &nat_res, diag);
+                        free(exp_vals);
+                        free(exp_origs);
+                        vm.shadow_v_cnt = sv;
+                        vm.shadow_h_cnt = sh;
+                        if (!nat_ok) goto abort_clean;
+                        if (!vm_push(&vm, nat_res, pc)) {
+                            vm_set_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, pc,
+                                       "Stack overflow pushing native CALL_IMPORT Result");
+                            goto abort_clean;
+                        }
+                        break;
+                    }
+                    if (ri->target_module == NAPP_NONE) {
                         free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
-                        vm_set_err(diag, NP_E_VERIFY, MVP_PROTO_UNSUPPORTED_MVP, fi, pc,
-                                   "Native import call outside Block 2 (Block 3 guard)");
+                        vm_set_err(diag, NP_E_LINK, MVP_PROTO_NONE, fi, pc,
+                                   "Unresolved bytecode CALL_IMPORT target");
                         goto abort_clean;
                     }
                     target_mod_idx = ri->target_module;
@@ -4046,7 +5296,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *oent = (const rt_entity_t *)vm_resolve_handle(&vm, oref->entity, HOBJ_ENTITY);
                     const rt_path_t *opath = (const rt_path_t *)vm_resolve_handle(&vm, oref->route, HOBJ_PATH);
                     if (!oent || !opath) { free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh; vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, owner_orig, "Destroyed owner on CALL_INNER"); goto abort_clean; }
-                    uint32_t oeff = opath->approved_mask & oref->ceiling & oent->ceiling;
+                    uint32_t oeff = vm_path_live_mask(&vm, opath) & oref->ceiling & oent->ceiling;
                     if ((oeff & (NP_ROLE_ACCESS | NP_ROLE_INNER)) != (NP_ROLE_ACCESS | NP_ROLE_INNER)) {
                         free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing Access/Inner grant on CALL_INNER");
@@ -4063,7 +5313,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                     const rt_entity_t *cent = (const rt_entity_t *)vm_resolve_handle(&vm, live_cref->entity, HOBJ_ENTITY);
                     const rt_path_t *cpath = (const rt_path_t *)vm_resolve_handle(&vm, live_cref->route, HOBJ_PATH);
                     if (!cent || !cpath) { free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh; vm_set_err(diag, NP_E_NULL, MVP_PROTO_NONE, fi, pc, "Destroyed inner child on CALL_INNER"); goto abort_clean; }
-                    uint32_t ceff = cpath->approved_mask & live_cref->ceiling & cent->ceiling;
+                    uint32_t ceff = vm_path_live_mask(&vm, cpath) & live_cref->ceiling & cent->ceiling;
                     if ((ceff & (NP_ROLE_ACCESS | NP_ROLE_CALL)) != (NP_ROLE_ACCESS | NP_ROLE_CALL)) {
                         free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "Missing child Call grant on CALL_INNER");
@@ -4130,7 +5380,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                             goto abort_clean;
                         }
                     }
-                    uint32_t eff_grant = cpath->approved_mask & cref->ceiling & cent->ceiling;
+                    uint32_t eff_grant = vm_path_live_mask(&vm, cpath) & cref->ceiling & cent->ceiling;
                     if ((eff_grant & (NP_ROLE_ACCESS | NP_ROLE_CALL)) != (NP_ROLE_ACCESS | NP_ROLE_CALL)) {
                         free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, callee_orig, "Missing Access/Call grant");
@@ -4229,7 +5479,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
                         vm_set_err(diag, NP_E_TYPE, MVP_PROTO_NONE, fi, pc, "CALL_INNER owner nominal type mismatch");
                         goto abort_clean;
                     }
-                    uint32_t oeff = opath->approved_mask & oref->ceiling & oent->ceiling;
+                    uint32_t oeff = vm_path_live_mask(&vm, opath) & oref->ceiling & oent->ceiling;
                     if ((oeff & rp->required_roles) != rp->required_roles) {
                         free(sidecar); free(exp_vals); free(exp_origs); vm.shadow_v_cnt = sv; vm.shadow_h_cnt = sh;
                         vm_set_err(diag, NP_E_PERMISSION, MVP_PROTO_NONE, fi, pc, "CALL_INNER owner lacks receiver roles");

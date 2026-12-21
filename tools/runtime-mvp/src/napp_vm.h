@@ -1,6 +1,7 @@
 #ifndef NAPP_VM_H
 #define NAPP_VM_H
 
+#include "napp_native.h"
 #include "napp_verifier.h"
 
 #define NAPP_DEFAULT_MAX_STEPS       1000000ULL
@@ -17,9 +18,10 @@ typedef struct {
 
 /* Explicit host policy grant entry (default policy is DENY ALL). */
 typedef struct {
-    const char *host_root;
-    const char *path;         /* "" for root path */
-    uint32_t    granted_mask; /* allowed ABI §2 role bitmask */
+    const char     *host_root;
+    const char     *path;           /* "" for root path, or "*" wildcard under host_root */
+    uint32_t        granted_mask;   /* allowed ABI §2 role bitmask */
+    const uint64_t *live_epoch_ptr; /* optional host-owned revocation epoch counter */
 } napp_host_policy_grant_t;
 
 typedef struct {
@@ -28,6 +30,7 @@ typedef struct {
     uint32_t                        max_frames;
     const napp_host_policy_grant_t *policy_grants;
     uint32_t                        policy_grant_count;
+    const napp_native_registry_t   *native_registry; /* NULL = default DENY all native imports */
 } napp_vm_opts_t;
 
 /* Host-owned deep snapshot of a published Value (safe after VM heap is freed). */

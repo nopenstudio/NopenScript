@@ -1,13 +1,18 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "napp_disasm.h"
 #include "napp_loader.h"
+#include "napp_native.h"
 #include "napp_verifier.h"
 #include "napp_vm.h"
 
 #include <inttypes.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -317,7 +322,7 @@ static bool run_synth_expect_ok_opts(const uint8_t *buf, size_t len,
 
 static bool run_synth_expect_ok(const uint8_t *buf, size_t len,
                                 napp_vm_output_t *out, mvp_diag_t *diag) {
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
     return run_synth_expect_ok_opts(buf, len, &vmopts, out, diag);
 }
 
@@ -356,7 +361,7 @@ static bool run_synth_expect_vm_err_opts(const uint8_t *buf, size_t len,
 static bool run_synth_expect_vm_err(const uint8_t *buf, size_t len,
                                     np_status expected_abi, bool check_pc, uint32_t expected_pc,
                                     mvp_diag_t *diag) {
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
     return run_synth_expect_vm_err_opts(buf, len, &vmopts, expected_abi, check_pc, expected_pc, NULL, diag);
 }
 
@@ -453,12 +458,30 @@ static uint8_t *splice_03_negative_input(const uint8_t *base, size_t base_len,
     return out;
 }
 
-/* ---------------- Positive & Guard Tests (13 Real CP27 Fixtures) ---------------- */
+static bool load_std_native_reg(napp_native_registry_t *reg,
+                                const uint64_t *live_epoch_ptr,
+                                mvp_diag_t *diag) {
+    napp_native_registry_init(reg);
+    uint8_t digest[32];
+    char hex[65];
+    if (!napp_sha256_file("build/libnopen_std_native.so", digest)) {
+        if (diag) {
+            memset(diag, 0, sizeof(*diag));
+            diag->abi_status = NP_E_LINK;
+            snprintf(diag->message, sizeof(diag->message), "Failed to hash build/libnopen_std_native.so");
+        }
+        return false;
+    }
+    napp_sha256_hex_format(digest, hex);
+    return napp_native_registry_load_so(reg, "demo", "build/libnopen_std_native.so", hex, live_epoch_ptr, diag);
+}
+
+/* ---------------- Positive Tests (14 Real CP27 Fixtures) ---------------- */
 
 static void run_positive_tests(void) {
-    printf("\n=== POSITIVE & GUARD TESTS (13 REAL UNMODIFIED CP27 FIXTURES) ===\n");
+    printf("\n=== POSITIVE TESTS (14 REAL UNMODIFIED CP27 FIXTURES) ===\n");
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
 
     /* POS-01: 01_arith_tut.app -> root outgoing [8] */
     {
@@ -732,7 +755,7 @@ static void run_positive_tests(void) {
     {
         napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
-        napp_vm_opts_t tight_gc = { NAPP_DEFAULT_MAX_STEPS, 65536u, 256u, NULL, 0u };
+        napp_vm_opts_t tight_gc = { NAPP_DEFAULT_MAX_STEPS, 65536u, 256u, NULL, 0u, NULL };
         bool ok = napp_load_file("fixtures/12_gc_stress.app", &pkg, &diag) &&
                   napp_verify_package(&pkg, &vopts, &ver, &diag) &&
                   napp_vm_run(&pkg, &ver, &tight_gc, &out, &diag);
@@ -751,20 +774,73 @@ static void run_positive_tests(void) {
         napp_vm_output_free(&out); napp_verified_free(&ver); napp_package_free(&pkg);
     }
 
-    /* POS-13: 13_block3_native_guard.app -> ABI Pass 1 PASS, Pass 2 pre-exec E_UNSUPPORTED_MVP (Block 3 guard) */
+    /* POS-13: 13_block3_native_guard.app promoted to Block 3 positive via SHA-256 verified .so -> incoming [3] */
     {
-        napp_package_t pkg; napp_verified_t ver_abi, ver_mvp; mvp_diag_t d_abi, d_mvp;
-        memset(&ver_abi, 0, sizeof(ver_abi)); memset(&ver_mvp, 0, sizeof(ver_mvp));
-        bool loaded = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &d_abi);
-        napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
-        bool abi_ok = loaded && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_abi);
-        bool mvp_rej = loaded && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mvp);
-        bool match = abi_ok && mvp_rej && d_mvp.proto_diag == MVP_PROTO_UNSUPPORTED_MVP && !ver_mvp.mvp_admitted;
-        char detail[512];
-        snprintf(detail, sizeof(detail), "abi_pass1=%s pass2=%s msg=%s",
-                 abi_ok ? "OK" : "FAIL", mvp_proto_diag_name(d_mvp.proto_diag), d_mvp.message);
-        record_result("POS-13", "13_block3_native_guard.app (Block 3 native NPM2 import refusal)", match, detail);
-        napp_verified_free(&ver_abi); napp_verified_free(&ver_mvp); napp_package_free(&pkg);
+        napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
+        napp_native_registry_t reg;
+        memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out)); memset(&diag, 0, sizeof(diag));
+        bool loaded = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &diag);
+        bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
+        bool reg_ok = verified && load_std_native_reg(&reg, NULL, &diag);
+        napp_vm_opts_t nopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+        bool ran = reg_ok && napp_vm_run(&pkg, &ver, &nopts, &out, &diag);
+        bool match = ran && out.completed &&
+                     out.root_outgoing_count == 0u &&
+                     out.root_incoming_count == 1u &&
+                     out.root_incoming[0].value.tag == NP_TAG_INT &&
+                     out.root_incoming[0].value.bits == 3ULL &&
+                     out.callee_count == 1u &&
+                     out.callees[0].outgoing_count == 1u &&
+                     out.callees[0].outgoing[0].value.bits == 3ULL;
+        char detail[256];
+        snprintf(detail, sizeof(detail), "ran=%d incoming=[%" PRId64 "] status=%s",
+                 ran ? 1 : 0,
+                 out.root_incoming_count ? (int64_t)out.root_incoming[0].value.bits : -1,
+                 np_status_name(diag.abi_status));
+        record_result("POS-13", "13_block3_native_guard.app (promoted Block 3 native NPM2 demo.f(1,2) -> [3])",
+                      match, detail);
+        napp_vm_output_free(&out); napp_native_registry_free(&reg);
+        napp_verified_free(&ver); if (loaded) napp_package_free(&pkg);
+    }
+
+    /* POS-14: 14_e2e_session.app + 11_nbl_math.nbl + build/libnopen_std_native.so -> [42, 402, "LOG:oturum_42"] */
+    {
+        napp_package_t lib_pkg, app_pkg; napp_verified_t lib_ver, app_ver;
+        napp_linked_t linked; napp_vm_output_t out; mvp_diag_t diag;
+        napp_native_registry_t reg;
+        memset(&lib_pkg, 0, sizeof(lib_pkg)); memset(&app_pkg, 0, sizeof(app_pkg));
+        memset(&lib_ver, 0, sizeof(lib_ver)); memset(&app_ver, 0, sizeof(app_ver));
+        memset(&linked, 0, sizeof(linked)); memset(&out, 0, sizeof(out)); memset(&diag, 0, sizeof(diag));
+        bool ok = napp_load_file("fixtures/11_nbl_math.nbl", &lib_pkg, &diag) &&
+                  napp_verify_package(&lib_pkg, &vopts, &lib_ver, &diag) &&
+                  napp_load_file("fixtures/14_e2e_session.app", &app_pkg, &diag) &&
+                  napp_verify_package(&app_pkg, &vopts, &app_ver, &diag);
+        const napp_package_t *libs[1] = { &lib_pkg };
+        const napp_verified_t *vers[2] = { &app_ver, &lib_ver };
+        ok = ok && napp_link_modules(&app_pkg, libs, 1u, &linked, &diag) &&
+             load_std_native_reg(&reg, NULL, &diag);
+        napp_vm_opts_t e2e_opts = { 100000ULL, 1048576u, 256u, NULL, 0u, &reg };
+        ok = ok && napp_vm_run_linked(&linked, vers, &e2e_opts, &out, &diag);
+        bool match = ok && out.completed &&
+                     out.root_outgoing_count == 3u &&
+                     out.root_outgoing[0].value.tag == NP_TAG_INT && out.root_outgoing[0].value.bits == 42ULL &&
+                     out.root_outgoing[1].value.tag == NP_TAG_INT && out.root_outgoing[1].value.bits == 402ULL &&
+                     out.root_outgoing[2].value.tag == NP_TAG_TEXT &&
+                     out.root_outgoing[2].text_len == 13u &&
+                     memcmp(out.root_outgoing[2].text_bytes, "LOG:oturum_42", 13u) == 0;
+        char detail[256];
+        snprintf(detail, sizeof(detail), "ok=%d out_cnt=%u [0]=%" PRId64 " [1]=%" PRId64 " [2]=%.*s",
+                 ok ? 1 : 0, out.root_outgoing_count,
+                 out.root_outgoing_count > 0u ? (int64_t)out.root_outgoing[0].value.bits : -1,
+                 out.root_outgoing_count > 1u ? (int64_t)out.root_outgoing[1].value.bits : -1,
+                 (int)(out.root_outgoing_count > 2u ? out.root_outgoing[2].text_len : 0u),
+                 (out.root_outgoing_count > 2u && out.root_outgoing[2].text_bytes)
+                     ? (const char *)out.root_outgoing[2].text_bytes : "");
+        record_result("POS-14", "14_e2e_session.app (.nbl + C native libnopen_std_native.so -> [42, 402, LOG:oturum_42])",
+                      match, detail);
+        napp_vm_output_free(&out); napp_native_registry_free(&reg);
+        napp_linked_free(&linked); napp_verified_free(&app_ver); napp_verified_free(&lib_ver);
+        napp_package_free(&app_pkg); napp_package_free(&lib_pkg);
     }
 }
 
@@ -923,7 +999,7 @@ static void run_negative_tests(void) {
         bool ver_mut_ok = l_mut && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mut);
         bool r_mut = ver_mut_ok && ver_mvp.proven_call_targets[16] == NAPP_NONE;
         if (ver_mut_ok) {
-            napp_vm_output_t out_m; napp_vm_opts_t vm_m = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+            napp_vm_output_t out_m; napp_vm_opts_t vm_m = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
             r_mut = r_mut && !napp_vm_run(&pkg, &ver_mvp, &vm_m, &out_m, &d_mut) &&
                     d_mut.abi_status == NP_E_NOT_CALLABLE && out_m.root_outgoing_count == 0u;
             napp_vm_output_free(&out_m);
@@ -963,8 +1039,14 @@ static void run_negative_tests(void) {
         bool l_hr = m_hr && napp_load_bytes(m_hr, hr_len, &pkg, &d_hr);
         bool abi_hr = l_hr && napp_verify_package(&pkg, &abi_only, &ver_abi, &d_hr);
         if (abi_hr) napp_verified_free(&ver_abi);
-        bool r_hr = abi_hr && !napp_verify_package(&pkg, &vopts, &ver_mvp, &d_hr) &&
-                    d_hr.proto_diag == MVP_PROTO_UNSUPPORTED_MVP;
+        bool ver_hr = abi_hr && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_hr);
+        napp_vm_output_t out_hr; memset(&out_hr, 0, sizeof(out_hr));
+        napp_vm_opts_t vm_hr = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        bool r_hr = ver_hr && !napp_vm_run(&pkg, &ver_mvp, &vm_hr, &out_hr, &d_hr) &&
+                    d_hr.abi_status == NP_E_PERMISSION && out_hr.steps_executed == 0ULL &&
+                    out_hr.root_outgoing_count == 0u;
+        napp_vm_output_free(&out_hr);
+        if (ver_hr) napp_verified_free(&ver_mvp);
         if (l_hr) napp_package_free(&pkg);
         free(m_hr);
 
@@ -991,10 +1073,10 @@ static void run_negative_tests(void) {
         free(m_join);
 
         char detail[260];
-        snprintf(detail, sizeof(detail), "unk=%s mut=%s host_ref=%s join_unproven=%s",
+        snprintf(detail, sizeof(detail), "unk=%s mut=%s host_ref_deny=%s join_unproven=%s",
                  np_status_name(d_unk.abi_status), np_status_name(d_mut.abi_status),
-                 mvp_proto_diag_name(d_hr.proto_diag), r_join ? "NONE(sound)" : "FAIL");
-        record_result("NEG-6", "Unknown opcode + rebound CALL_REF + HOST_REF Block 3 guard + join escape",
+                 np_status_name(d_hr.abi_status), r_join ? "NONE(sound)" : "FAIL");
+        record_result("NEG-6", "Unknown opcode + rebound CALL_REF + HOST_REF default-DENY + join escape",
                       r_unk && r_mut && r_hr && r_join, detail);
     }
 
@@ -1007,7 +1089,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_STOP && diag.proto_diag == MVP_PROTO_TIMEOUT &&
                      !out.completed && out.root_outgoing_count == 0u && out.steps_executed == 2000ULL;
@@ -1028,7 +1110,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u, NULL, 0u };
+        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u, NULL, 0u, NULL };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_RESOURCE && diag.proto_diag == MVP_PROTO_OOM &&
                      !out.completed && out.root_outgoing_count == 0u;
@@ -1081,7 +1163,7 @@ static void run_sec006_tests(void) {
     }
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
     napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
 
     /* SEC-1 */
     {
@@ -2534,8 +2616,8 @@ static void run_block2_unit_tests(void) {
             &fn, 1u, NULL, 0u, NULL, 0u, NULL, 0u, pols, 1u
         };
         size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
-        napp_host_policy_grant_t grants[1] = { { "fs", "data/in", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER } };
-        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u };
+        napp_host_policy_grant_t grants[1] = { { "fs", "data/in", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER, NULL } };
+        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, NULL };
         napp_vm_output_t out; mvp_diag_t diag;
         bool ok = buf && run_synth_expect_ok_opts(buf, len, &vm_ok, &out, &diag);
         bool match = ok && out.root_outgoing_count == 1u && out.root_outgoing[0].value.bits == 42ULL;
@@ -2559,7 +2641,7 @@ static void run_block2_negative_tests(void) {
         napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
         napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out_s, out_oom; mvp_diag_t d_s, d_oom;
         memset(&ver, 0, sizeof(ver)); memset(&out_s, 0, sizeof(out_s)); memset(&out_oom, 0, sizeof(out_oom));
-        napp_vm_opts_t cap16k = { NAPP_DEFAULT_MAX_STEPS, 16384u, 256u, NULL, 0u };
+        napp_vm_opts_t cap16k = { NAPP_DEFAULT_MAX_STEPS, 16384u, 256u, NULL, 0u, NULL };
         bool r_stress = napp_load_file("fixtures/12_gc_stress.app", &pkg, &d_s) &&
                         napp_verify_package(&pkg, &vopts, &ver, &d_s) &&
                         napp_vm_run(&pkg, &ver, &cap16k, &out_s, &d_s) &&
@@ -2594,7 +2676,7 @@ static void run_block2_negative_tests(void) {
         };
         synth_func_t fn_oom = { 0u, 1u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, c_oom, 16u };
         size_t len = 0; uint8_t *buf = build_synth_app(strs, 1u, 0u, consts, 2u, &fn_oom, 1u, &len);
-        napp_vm_opts_t cap32k = { 200000ULL, 32768u, 64u, NULL, 0u };
+        napp_vm_opts_t cap32k = { 200000ULL, 32768u, 64u, NULL, 0u, NULL };
         bool r_oom = buf && run_synth_expect_vm_err_opts(buf, len, &cap32k, NP_E_RESOURCE, false, 0u, &out_oom, &d_oom) &&
                      d_oom.proto_diag == MVP_PROTO_OOM && out_oom.gc_collections > 0ULL && out_oom.root_outgoing_count == 0u;
         char detail[240];
@@ -2979,13 +3061,13 @@ static void run_block2_negative_tests(void) {
         memset(&out_def, 0, sizeof(out_def)); memset(&out_ins, 0, sizeof(out_ins));
 
         /* (a) Default-DENY (policy_grants = NULL) -> NP_E_PERMISSION, 0 steps, 0 output */
-        napp_vm_opts_t vm_def = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u };
+        napp_vm_opts_t vm_def = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
         bool r_def = buf && run_synth_expect_vm_err_opts(buf, len, &vm_def, NP_E_PERMISSION, false, 0u, &out_def, &d_def) &&
                      out_def.steps_executed == 0ULL && out_def.root_outgoing_count == 0u;
 
         /* (b) Insufficient host mask (ACCESS|READ vs requested ACCESS|READ|CONFIGURE) -> NP_E_PERMISSION, 0 steps, 0 output */
-        napp_host_policy_grant_t partial[1] = { { "fs", "data/secret", NP_ROLE_ACCESS | NP_ROLE_READ } };
-        napp_vm_opts_t vm_ins = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, partial, 1u };
+        napp_host_policy_grant_t partial[1] = { { "fs", "data/secret", NP_ROLE_ACCESS | NP_ROLE_READ, NULL } };
+        napp_vm_opts_t vm_ins = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, partial, 1u, NULL };
         bool r_ins = buf && run_synth_expect_vm_err_opts(buf, len, &vm_ins, NP_E_PERMISSION, false, 0u, &out_ins, &d_ins) &&
                      out_ins.steps_executed == 0ULL && out_ins.root_outgoing_count == 0u;
 
@@ -2999,8 +3081,669 @@ static void run_block2_negative_tests(void) {
     }
 }
 
+/* ---------------- Block 3 Helpers & Static Test Native Providers ---------------- */
+
+typedef struct {
+    uint8_t *data;
+    size_t   len;
+    size_t   cap;
+} npm2_builder_t;
+
+static void npm2b_grow(npm2_builder_t *b, size_t add) {
+    if (b->len + add <= b->cap) return;
+    size_t nc = b->cap ? b->cap * 2u : 256u;
+    while (nc < b->len + add) nc *= 2u;
+    b->data = (uint8_t *)realloc(b->data, nc);
+    b->cap = nc;
+}
+
+static void npm2b_u32(npm2_builder_t *b, uint32_t v) {
+    npm2b_grow(b, 4u);
+    put_u32_le(b->data + b->len, v);
+    b->len += 4u;
+}
+
+static void npm2b_str(npm2_builder_t *b, const char *s) {
+    uint32_t n = (uint32_t)strlen(s);
+    npm2b_u32(b, n);
+    npm2b_grow(b, n);
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+}
+
+static void npm2b_slot(npm2_builder_t *b, uint32_t kind, uint32_t roles, uint32_t mode, const char *nom) {
+    npm2b_u32(b, kind);
+    npm2b_u32(b, roles);
+    npm2b_u32(b, mode);
+    if (kind == 9u && nom) {
+        npm2b_str(b, nom);
+    } else {
+        npm2b_u32(b, 0u);
+    }
+}
+
+static void npm2b_header(npm2_builder_t *b, const char *mod_name, uint32_t sym_count) {
+    memset(b, 0, sizeof(*b));
+    npm2b_u32(b, NAPP_NPM2_MAGIC);
+    npm2b_u32(b, 0u); /* patched in finalize */
+    uint32_t mlen = (uint32_t)strlen(mod_name);
+    npm2b_u32(b, mlen);
+    npm2b_u32(b, sym_count);
+    npm2b_grow(b, mlen);
+    memcpy(b->data + b->len, mod_name, mlen);
+    b->len += mlen;
+}
+
+static void npm2b_finalize(npm2_builder_t *b) {
+    put_u32_le(b->data + 4u, (uint32_t)b->len);
+}
+
+/* Callback for BLK3-HOST-REF: mutates HOST_REF via replace + append, verifies read-your-own-writes, emits [100, "ok"] */
+static np_status NP_CALL cb_test_ext_probe(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    if (!ctx || !api || !call || call->receiver == 0ULL || call->explicit_count != 1u) return NP_E_ARITY;
+    np_token t100 = 0ULL;
+    np_status st = api->scalar(ctx, NP_TAG_INT, 100ULL, &t100);
+    if (st != NP_OK) return st;
+    st = api->replace(ctx, call->receiver, t100);
+    if (st != NP_OK) return st;
+    st = api->append(ctx, call->receiver, call->explicit_args[0]);
+    if (st != NP_OK) return st;
+
+    /* Read-your-own-writes through transactional journal overlay */
+    np_token rd = 0ULL;
+    st = api->read(ctx, call->receiver, NP_ROLE_READ, &rd);
+    if (st != NP_OK) return st;
+    uint32_t llen = 0u;
+    st = api->length(ctx, rd, &llen);
+    if (st != NP_OK || llen != 2u) return NP_E_NATIVE;
+    np_token elem1 = 0ULL;
+    st = api->at(ctx, rd, 2u, &elem1);
+    if (st != NP_OK) return st;
+    uint32_t tag1 = 0u; uint64_t bits1 = 0ULL;
+    st = api->inspect(ctx, elem1, &tag1, &bits1);
+    if (st != NP_OK || tag1 != NP_TAG_INT || bits1 != 7ULL) return NP_E_NATIVE;
+
+    np_token ok_txt = 0ULL;
+    st = api->make_text(ctx, (const uint8_t *)"ok", 2ULL, &ok_txt);
+    if (st != NP_OK) return st;
+    np_token pair[2] = { t100, ok_txt };
+    np_token out_list = 0ULL;
+    st = api->make_list(ctx, pair, 2u, &out_list);
+    if (st != NP_OK) return st;
+    return api->emit(ctx, out_list);
+}
+
+/* Callbacks for B3NEG-REVOKED */
+static uint64_t g_test_pol_epoch = 1ULL;
+static uint64_t g_test_nat_epoch = 1ULL;
+
+static np_status NP_CALL cb_test_revoke_pol(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)ctx; (void)api; (void)call;
+    g_test_pol_epoch++;
+    return NP_OK;
+}
+
+static np_status NP_CALL cb_test_bump_nat(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)call;
+    np_token t = 0ULL;
+    np_status st = api->scalar(ctx, NP_TAG_INT, 42ULL, &t);
+    if (st != NP_OK) return st;
+    st = api->emit(ctx, t);
+    if (st != NP_OK) return st;
+    g_test_nat_epoch++;
+    return NP_OK;
+}
+
+/* Callbacks for B3NEG-REENTER (VM reentrancy + cross-thread callback denial) */
+static np_status g_reenter_inner_status = NP_OK;
+
+static np_status NP_CALL cb_test_reenter(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)ctx; (void)api; (void)call;
+    napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
+    memset(&pkg, 0, sizeof(pkg)); memset(&ver, 0, sizeof(ver));
+    memset(&out, 0, sizeof(out)); memset(&diag, 0, sizeof(diag));
+    napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    if (napp_load_file("fixtures/01_arith_tut.app", &pkg, &diag) &&
+        napp_verify_package(&pkg, &vopts, &ver, &diag)) {
+        bool ok = napp_vm_run(&pkg, &ver, &vmopts, &out, &diag);
+        g_reenter_inner_status = ok ? NP_OK : diag.abi_status;
+    } else {
+        g_reenter_inner_status = NP_E_NATIVE;
+    }
+    napp_vm_output_free(&out);
+    napp_verified_free(&ver);
+    napp_package_free(&pkg);
+    return g_reenter_inner_status;
+}
+
+typedef struct {
+    np_context      *ctx;
+    const np_api_v1 *api;
+    np_status        worker_status;
+} xthread_arg_t;
+
+static void *xthread_worker(void *p) {
+    xthread_arg_t *a = (xthread_arg_t *)p;
+    np_token tok = 0ULL;
+    a->worker_status = a->api->scalar(a->ctx, NP_TAG_INT, 1ULL, &tok);
+    return NULL;
+}
+
+static np_status g_xthread_worker_status = NP_OK;
+
+static np_status NP_CALL cb_test_xthread(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)call;
+    xthread_arg_t a = { ctx, api, NP_OK };
+    pthread_t th;
+    if (pthread_create(&th, NULL, xthread_worker, &a) != 0) return NP_E_RESOURCE;
+    pthread_join(th, NULL);
+    g_xthread_worker_status = a.worker_status;
+    return a.worker_status;
+}
+
+/* Callbacks for B3NEG-BAD-RET (NaN, invalid tag, out-of-range status + staged journal discard + 0 leaks) */
+static np_status NP_CALL cb_test_bad_nan(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)call;
+    np_token ok_t = 0ULL;
+    np_status st = api->scalar(ctx, NP_TAG_INT, 123ULL, &ok_t);
+    if (st != NP_OK) return st;
+    st = api->emit(ctx, ok_t);
+    if (st != NP_OK) return st;
+    np_token bad_t = 0ULL;
+    return api->scalar(ctx, NP_TAG_DEC, 0x7FF8000000000000ULL, &bad_t);
+}
+
+static np_status NP_CALL cb_test_bad_tag(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)call;
+    np_token ok_t = 0ULL;
+    np_status st = api->scalar(ctx, NP_TAG_INT, 123ULL, &ok_t);
+    if (st != NP_OK) return st;
+    st = api->emit(ctx, ok_t);
+    if (st != NP_OK) return st;
+    np_token bad_t = 0ULL;
+    return api->scalar(ctx, 99u, 0ULL, &bad_t);
+}
+
+static np_status NP_CALL cb_test_bad_code(np_context *ctx, const np_api_v1 *api, const np_call_v1 *call) {
+    (void)call;
+    np_token txt = 0ULL, lst = 0ULL;
+    np_status st = api->make_text(ctx, (const uint8_t *)"leak_check_payload", 18ULL, &txt);
+    if (st != NP_OK) return st;
+    np_token items[2] = { txt, txt };
+    st = api->make_list(ctx, items, 2ULL, &lst);
+    if (st != NP_OK) return st;
+    st = api->emit(ctx, lst);
+    if (st != NP_OK) return st;
+    return (np_status)999;
+}
+
+/* ---------------- Block 3 Positive Synthetic Unit Tests ---------------- */
+
+static void run_block3_unit_tests(void) {
+    printf("\n=== BLOCK 3 POSITIVE UNIT TESTS (HOST_REF + NPM2 API + ROW NATIVE) ===\n");
+
+    /* BLK3-HOST-REF: HOST_REF (0x0B) + external native probe (replace/append/read/make_text/make_list/emit) + real .so demo.row */
+    {
+        npm2_builder_t mb;
+        npm2b_header(&mb, "extmod", 1u);
+        npm2b_str(&mb, "probe");
+        npm2b_u32(&mb, 1u); /* explicit arity = 1 */
+        npm2b_u32(&mb, 6u); /* external receiver */
+        npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_slot(&mb, 9u, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE,
+                   NP_MODE_REF, "sys:konsol");
+        npm2b_slot(&mb, 1u, NP_ROLE_READ, NP_MODE_VALUE, NULL);
+        npm2b_finalize(&mb);
+
+        np_export_v1 exps[1] = { { (uint32_t)sizeof(np_export_v1), 0u, cb_test_ext_probe } };
+        np_module_v1 mod_desc = {
+            (uint32_t)sizeof(np_module_v1), 1u, 1u, 1u, mb.data, (uint64_t)mb.len, exps
+        };
+
+        napp_native_registry_t reg;
+        mvp_diag_t diag; memset(&diag, 0, sizeof(diag));
+        bool reg_ok = load_std_native_reg(&reg, NULL, &diag) &&
+                      napp_native_registry_register_static(&reg, "extmod", &mod_desc, NULL, &diag);
+
+        static const uint8_t s0[] = "demo", s1[] = "extmod", s2[] = "konsol", s3[] = "m",
+                             s4[] = "probe", s5[] = "row", s6[] = "sys";
+        synth_str_t strs[7] = {
+            { s0, 4u }, { s1, 6u }, { s2, 6u }, { s3, 1u },
+            { s4, 5u }, { s5, 3u }, { s6, 3u }
+        };
+        synth_type_t types[3] = {
+            { 1u, NAPP_NONE, NAPP_NONE }, /* 0: INT */
+            { 8u, NAPP_NONE, NAPP_NONE }, /* 1: RESULT */
+            { 9u, 2u, 6u }                /* 2: Nominal("sys", "konsol") */
+        };
+        synth_const_t consts[2] = {
+            { NP_TAG_INT, 7ULL, NULL, 0u },
+            { NP_TAG_INT, 2ULL, NULL, 0u }
+        };
+        synth_param_t params[3] = {
+            /* 0: recv sys:konsol */
+            { 2u, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE, NP_MODE_REF },
+            /* 1: INT Read VALUE */
+            { 0u, NP_ROLE_READ, NP_MODE_VALUE },
+            /* 2: INT Row|Configure ROW (matches demo.row) */
+            { 0u, NP_ROLE_ROW | NP_ROLE_CONFIGURE, NP_MODE_ROW }
+        };
+        synth_sig_t sigs[3] = {
+            { 0u, 0u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY }, /* 0: root */
+            { 1u, 1u, 0u,        NAPP_NONE, 1u, NP_CONV_EXTERNAL }, /* 1: extmod.probe */
+            { 2u, 1u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY }  /* 2: demo.row */
+        };
+        synth_import_t imps[2] = {
+            { 2u, 0u, 5u, 2u }, /* 0: native demo.row (.so) */
+            { 2u, 1u, 4u, 1u }  /* 1: native extmod.probe */
+        };
+        synth_policy_t pols[1] = {
+            { 6u, 2u, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE | NP_ROLE_ROW, 2u }
+        };
+        napp_insn_t code[19] = {
+            /* Call extmod.probe(HOST_REF 0, 7) -> mutates host entity to [100, 7] and emits [100, "ok"] */
+            { NP_OP_HOST_REF,     0, 0, 0u, 0u, 0u },
+            { NP_OP_MAKE_ARG,     0, 0, NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE, 0u, 0u },
+            { NP_OP_CONST,        0, 0, 0u, 0u, 0u }, /* 7 */
+            { NP_OP_MAKE_ARG,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_CALL_IMPORT,  0, 0, 1u, 1u, 0u },
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            /* Emit READ(HOST_REF 0) -> [100, 7] */
+            { NP_OP_HOST_REF,     0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,         0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_EMIT,         0, 0, 0u, 0u, 0u },
+            /* Call demo.row(HOST_REF[2]) -> doubles 7 to 14 in-place */
+            { NP_OP_HOST_REF,     0, 0, 0u, 0u, 0u },
+            { NP_OP_CONST,        0, 0, 1u, 0u, 0u }, /* 2 (1-based) */
+            { NP_OP_ROW_TARGET,   0, 0, 1u, 0u, 0u },
+            { NP_OP_MAKE_ROW_ARG, 0, 0, NP_ROLE_ROW | NP_ROLE_CONFIGURE, 0u, 0u },
+            { NP_OP_CALL_IMPORT,  0, 0, 0u, 2u, 0u },
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            /* Emit READ(HOST_REF 0) -> [100, 14] */
+            { NP_OP_HOST_REF,     0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,         0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_EMIT,         0, 0, 0u, 0u, 0u },
+            { NP_OP_END,          0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 3u, 0u, 0u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 19u };
+        synth_pkg_spec_t sp = {
+            false, 0u, 3u, strs, 7u, types, 3u, consts, 2u, params, 3u, sigs, 3u,
+            &fn, 1u, imps, 2u, NULL, 0u, NULL, 0u, pols, 1u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        napp_host_policy_grant_t grants[1] = {
+            { "sys", "konsol", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE | NP_ROLE_ROW, NULL }
+        };
+        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg };
+        napp_vm_output_t out; memset(&out, 0, sizeof(out));
+        bool ok = reg_ok && buf && run_synth_expect_ok_opts(buf, len, &vm_ok, &out, &diag);
+        bool match = ok &&
+                     out.root_outgoing_count == 2u &&
+                     out.root_outgoing[0].value.tag == NP_TAG_LIST && out.root_outgoing[0].list_len == 2u &&
+                     out.root_outgoing[0].list_items[0].raw.bits == 100ULL &&
+                     out.root_outgoing[0].list_items[1].raw.bits == 7ULL &&
+                     out.root_outgoing[1].value.tag == NP_TAG_LIST && out.root_outgoing[1].list_len == 2u &&
+                     out.root_outgoing[1].list_items[0].raw.bits == 100ULL &&
+                     out.root_outgoing[1].list_items[1].raw.bits == 14ULL &&
+                     out.root_incoming_count == 2u &&
+                     out.root_incoming[0].value.tag == NP_TAG_LIST && out.root_incoming[0].list_len == 2u &&
+                     out.root_incoming[0].list_items[1].text_len == 2u &&
+                     memcmp(out.root_incoming[0].list_items[1].text_bytes, "ok", 2u) == 0 &&
+                     out.root_incoming[1].value.tag == NP_TAG_INT && out.root_incoming[1].value.bits == 14ULL;
+        char detail[512];
+        snprintf(detail, sizeof(detail), "ok=%d out_cnt=%u in_cnt=%u err=%s",
+                 ok ? 1 : 0, out.root_outgoing_count, out.root_incoming_count, diag.message);
+        record_result("BLK3-HOST-REF", "HOST_REF(0x0B) + NPM2 external/journal API + .so demo.row -> [[100,7],[100,14]]",
+                      match, detail);
+        napp_vm_output_free(&out); napp_native_registry_free(&reg); free(buf); free(mb.data);
+    }
+}
+
+/* ---------------- 6 Mandatory Block 3 Negative Security Tests ---------------- */
+
+static void run_block3_negative_tests(void) {
+    printf("\n=== 6 MANDATORY BLOCK 3 NEGATIVE SECURITY TESTS (EXACT ABI CODE + 0 SIDE EFFECTS) ===\n");
+
+    /* (a) B3NEG-SHA256: SHA-256 mismatch rejects .so loading with NP_E_PERMISSION */
+    {
+        uint8_t digest[32];
+        char bad_hex[65];
+        bool hashed = napp_sha256_file("build/libnopen_std_native.so", digest);
+        if (hashed) {
+            napp_sha256_hex_format(digest, bad_hex);
+            bad_hex[63] = (bad_hex[63] == '0') ? '1' : '0';
+        }
+        napp_native_registry_t reg;
+        napp_native_registry_init(&reg);
+        mvp_diag_t diag; memset(&diag, 0, sizeof(diag));
+        bool rej = hashed && !napp_native_registry_load_so(&reg, "demo", "build/libnopen_std_native.so", bad_hex, NULL, &diag) &&
+                   diag.abi_status == NP_E_PERMISSION && reg.count == 0u;
+        char detail[512];
+        snprintf(detail, sizeof(detail), "abi=%s reg_count=%u msg=%s",
+                 np_status_name(diag.abi_status), reg.count, diag.message);
+        record_result("B3NEG-SHA256", "SHA-256 mismatch rejects .so native plugin (E_PERMISSION)", rej, detail);
+        napp_native_registry_free(&reg);
+    }
+
+    /* (b) B3NEG-SYMLINK: Symlink (TOCTOU / O_NOFOLLOW) rejects .so loading with NP_E_PERMISSION */
+    {
+        const char *sym_path = "build/test_symlink_native.so";
+        unlink(sym_path);
+        bool linked = (symlink("libnopen_std_native.so", sym_path) == 0);
+        uint8_t digest[32]; char real_hex[65];
+        bool hashed = napp_sha256_file("build/libnopen_std_native.so", digest);
+        if (hashed) napp_sha256_hex_format(digest, real_hex);
+
+        napp_native_registry_t reg;
+        napp_native_registry_init(&reg);
+        mvp_diag_t diag; memset(&diag, 0, sizeof(diag));
+        bool rej = linked && hashed &&
+                   !napp_native_registry_load_so(&reg, "demo", sym_path, real_hex, NULL, &diag) &&
+                   diag.abi_status == NP_E_PERMISSION && reg.count == 0u;
+        unlink(sym_path);
+        char detail[512];
+        snprintf(detail, sizeof(detail), "abi=%s reg_count=%u msg=%s",
+                 np_status_name(diag.abi_status), reg.count, diag.message);
+        record_result("B3NEG-SYMLINK", "Symlink .so rejected by O_NOFOLLOW TOCTOU guard (E_PERMISSION)", rej, detail);
+        napp_native_registry_free(&reg);
+    }
+
+    /* (c) B3NEG-POLICY: Unallowlisted native provider + missing POLICY_REQUEST for HOST_REF -> NP_E_PERMISSION, 0 steps, 0 output */
+    {
+        napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
+        napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out_nat, out_pol; mvp_diag_t d_nat, d_pol;
+        memset(&ver, 0, sizeof(ver)); memset(&out_nat, 0, sizeof(out_nat)); memset(&out_pol, 0, sizeof(out_pol));
+        memset(&d_nat, 0, sizeof(d_nat)); memset(&d_pol, 0, sizeof(d_pol));
+        napp_vm_opts_t deny_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        bool r_nat = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &d_nat) &&
+                     napp_verify_package(&pkg, &vopts, &ver, &d_nat) &&
+                     !napp_vm_run(&pkg, &ver, &deny_opts, &out_nat, &d_nat) &&
+                     d_nat.abi_status == NP_E_PERMISSION &&
+                     out_nat.steps_executed == 0ULL && out_nat.root_outgoing_count == 0u;
+        napp_vm_output_free(&out_nat); napp_verified_free(&ver); napp_package_free(&pkg);
+
+        static const uint8_t s0[] = "konsol", s1[] = "m", s2[] = "sys";
+        synth_str_t strs[3] = { { s0, 6u }, { s1, 1u }, { s2, 3u } };
+        synth_type_t types[2] = { { 8u, NAPP_NONE, NAPP_NONE }, { 9u, 0u, 2u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 0u, NP_CONV_ORDINARY } };
+        synth_policy_t pols[1] = { { 2u, 0u, NP_ROLE_ACCESS | NP_ROLE_READ, 1u } };
+        napp_insn_t code[4] = {
+            { NP_OP_HOST_REF, 0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,     0, 0, NP_ROLE_READ, 0u, 0u },
+            { NP_OP_EMIT,     0, 0, 0u, 0u, 0u },
+            { NP_OP_END,      0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 1u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 4u };
+        synth_pkg_spec_t sp = {
+            false, 0u, 1u, strs, 3u, types, 2u, NULL, 0u, NULL, 0u, sigs, 1u,
+            &fn, 1u, NULL, 0u, NULL, 0u, NULL, 0u, pols, 1u
+        };
+        size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
+        bool r_pol = buf && run_synth_expect_vm_err_opts(buf, len, &deny_opts, NP_E_PERMISSION, false, 0u, &out_pol, &d_pol) &&
+                     out_pol.steps_executed == 0ULL && out_pol.root_outgoing_count == 0u;
+        char detail[220];
+        snprintf(detail, sizeof(detail), "unallowlisted_native=%s(steps=%" PRIu64 ") missing_policy=%s(steps=%" PRIu64 ")",
+                 np_status_name(d_nat.abi_status), out_nat.steps_executed,
+                 np_status_name(d_pol.abi_status), out_pol.steps_executed);
+        record_result("B3NEG-POLICY", "Missing allowlist or POLICY_REQUEST denied before PC 0 (E_PERMISSION, 0 side effects)",
+                      r_nat && r_pol, detail);
+        napp_vm_output_free(&out_pol); free(buf);
+    }
+
+    /* (d) B3NEG-REVOKED: O(1) capability revocation epoch invalidates HOST_REF and native provider mid-run (0 output) */
+    {
+        npm2_builder_t mb;
+        npm2b_header(&mb, "revmod", 2u);
+        /* sorted: "bump_nat" < "revoke_pol" */
+        npm2b_str(&mb, "bump_nat");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_str(&mb, "revoke_pol");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_finalize(&mb);
+
+        np_export_v1 exps[2] = {
+            { (uint32_t)sizeof(np_export_v1), 0u, cb_test_bump_nat   },
+            { (uint32_t)sizeof(np_export_v1), 1u, cb_test_revoke_pol }
+        };
+        np_module_v1 mod_desc = {
+            (uint32_t)sizeof(np_module_v1), 1u, 1u, 2u, mb.data, (uint64_t)mb.len, exps
+        };
+
+        /* Subtest (1): Revoke HOST_REF policy epoch mid-run, then READ already-acquired handle -> NP_E_PERMISSION */
+        g_test_pol_epoch = 10ULL;
+        g_test_nat_epoch = 20ULL;
+        napp_native_registry_t reg1; napp_native_registry_init(&reg1);
+        mvp_diag_t d1; memset(&d1, 0, sizeof(d1));
+        bool reg1_ok = napp_native_registry_register_static(&reg1, "revmod", &mod_desc, NULL, &d1);
+
+        static const uint8_t s0[] = "bump_nat", s1[] = "konsol", s2[] = "m",
+                             s3[] = "revmod", s4[] = "revoke_pol", s5[] = "sys";
+        synth_str_t strs[6] = {
+            { s0, 8u }, { s1, 6u }, { s2, 1u }, { s3, 6u }, { s4, 10u }, { s5, 3u }
+        };
+        synth_type_t types[2] = { { 8u, NAPP_NONE, NAPP_NONE }, { 9u, 1u, 5u } };
+        synth_const_t consts[1] = { { NP_TAG_INT, 99ULL, NULL, 0u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 0u, NP_CONV_ORDINARY } };
+        synth_import_t imp_pol[1] = { { 2u, 3u, 4u, 0u } }; /* revmod.revoke_pol */
+        synth_policy_t pols[1] = { { 5u, 1u, NP_ROLE_ACCESS | NP_ROLE_READ, 1u } };
+        napp_insn_t code_pol[12] = {
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u }, /* 99 */
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u }, /* staged emit must be discarded! */
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u },
+            { NP_OP_HOST_REF,    0, 0, 0u, 0u, 0u }, /* acquires handle at epoch 10 */
+            { NP_OP_BIND,        0, 0, 0u, 0u, 0u },
+            { NP_OP_CALL_IMPORT, 0, 0, 0u, 0u, 0u }, /* bumps g_test_pol_epoch to 11 */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u },
+            { NP_OP_LOCAL,       0, 0, 0u, 0u, 0u },
+            { NP_OP_SLOT_REF,    0, 0, 0u, 0u, 0u },
+            { NP_OP_READ,        0, 0, NP_ROLE_READ, 0u, 0u }, /* MUST fail O(1) epoch check! */
+            { NP_OP_DROP,        0, 0, 0u, 0u, 0u },
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn_pol = { 2u, 0u, 1u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code_pol, 12u };
+        synth_pkg_spec_t sp_pol = {
+            false, 0u, 2u, strs, 6u, types, 2u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn_pol, 1u, imp_pol, 1u, NULL, 0u, NULL, 0u, pols, 1u
+        };
+        size_t len_pol = 0; uint8_t *buf_pol = build_synth_pkg_ex(&sp_pol, &len_pol);
+        napp_host_policy_grant_t grants[1] = { { "sys", "konsol", NP_ROLE_ACCESS | NP_ROLE_READ, &g_test_pol_epoch } };
+        napp_vm_opts_t vm1 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg1 };
+        napp_vm_output_t out1; memset(&out1, 0, sizeof(out1));
+        bool r_pol_rev = reg1_ok && buf_pol &&
+                         run_synth_expect_vm_err_opts(buf_pol, len_pol, &vm1, NP_E_PERMISSION, false, 0u, &out1, &d1) &&
+                         out1.root_outgoing_count == 0u;
+
+        /* Subtest (2): Revoke native provider epoch mid-run before second CALL_IMPORT -> NP_E_PERMISSION, 0 output */
+        napp_native_registry_t reg2; napp_native_registry_init(&reg2);
+        mvp_diag_t d2; memset(&d2, 0, sizeof(d2));
+        bool reg2_ok = napp_native_registry_register_static(&reg2, "revmod", &mod_desc, &g_test_nat_epoch, &d2);
+        synth_import_t imp_nat[1] = { { 2u, 3u, 0u, 0u } }; /* revmod.bump_nat */
+        napp_insn_t code_nat[5] = {
+            { NP_OP_CALL_IMPORT, 0, 0, 0u, 0u, 0u }, /* succeeds, emits 42, bumps g_test_nat_epoch to 21 */
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            { NP_OP_CALL_IMPORT, 0, 0, 0u, 0u, 0u }, /* MUST fail O(1) provider epoch check! */
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn_nat = { 2u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code_nat, 5u };
+        synth_pkg_spec_t sp_nat = {
+            false, 0u, 2u, strs, 6u, types, 1u, NULL, 0u, NULL, 0u, sigs, 1u,
+            &fn_nat, 1u, imp_nat, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t len_nat = 0; uint8_t *buf_nat = build_synth_pkg_ex(&sp_nat, &len_nat);
+        napp_vm_opts_t vm2 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg2 };
+        napp_vm_output_t out2; memset(&out2, 0, sizeof(out2));
+        bool r_nat_rev = reg2_ok && buf_nat &&
+                         run_synth_expect_vm_err_opts(buf_nat, len_nat, &vm2, NP_E_PERMISSION, false, 0u, &out2, &d2) &&
+                         out2.root_outgoing_count == 0u && out2.root_incoming_count == 0u;
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "host_ref_revoked=%s(out=%u) provider_revoked=%s(in=%u)",
+                 np_status_name(d1.abi_status), out1.root_outgoing_count,
+                 np_status_name(d2.abi_status), out2.root_incoming_count);
+        record_result("B3NEG-REVOKED", "Revoked capability epoch rejects HOST_REF & native call in O(1) (0 side effects)",
+                      r_pol_rev && r_nat_rev, detail);
+        napp_vm_output_free(&out1); napp_vm_output_free(&out2);
+        napp_native_registry_free(&reg1); napp_native_registry_free(&reg2);
+        free(buf_pol); free(buf_nat); free(mb.data);
+    }
+
+    /* (e) B3NEG-REENTER: Native VM reentrancy + cross-thread callback API denied (NP_E_PERMISSION, 0 output) */
+    {
+        npm2_builder_t mb;
+        npm2b_header(&mb, "reent", 2u);
+        npm2b_str(&mb, "reenter");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_str(&mb, "xthread");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_finalize(&mb);
+
+        np_export_v1 exps[2] = {
+            { (uint32_t)sizeof(np_export_v1), 0u, cb_test_reenter },
+            { (uint32_t)sizeof(np_export_v1), 1u, cb_test_xthread }
+        };
+        np_module_v1 mod_desc = {
+            (uint32_t)sizeof(np_module_v1), 1u, 1u, 2u, mb.data, (uint64_t)mb.len, exps
+        };
+        napp_native_registry_t reg; napp_native_registry_init(&reg);
+        mvp_diag_t d_re, d_xt; memset(&d_re, 0, sizeof(d_re)); memset(&d_xt, 0, sizeof(d_xt));
+        bool reg_ok = napp_native_registry_register_static(&reg, "reent", &mod_desc, NULL, &d_re);
+
+        static const uint8_t s0[] = "m", s1[] = "reent", s2[] = "reenter", s3[] = "xthread";
+        synth_str_t strs[4] = { { s0, 1u }, { s1, 5u }, { s2, 7u }, { s3, 7u } };
+        synth_type_t types[1] = { { 8u, NAPP_NONE, NAPP_NONE } };
+        synth_const_t consts[1] = { { NP_TAG_INT, 55ULL, NULL, 0u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 0u, NP_CONV_ORDINARY } };
+        napp_insn_t code[5] = {
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u },
+            { NP_OP_CALL_IMPORT, 0, 0, 0u, 0u, 0u },
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 0u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 5u };
+        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+
+        synth_import_t imp_re[1] = { { 2u, 1u, 2u, 0u } };
+        synth_pkg_spec_t sp_re = {
+            false, 0u, 0u, strs, 4u, types, 1u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, imp_re, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t len_re = 0; uint8_t *buf_re = build_synth_pkg_ex(&sp_re, &len_re);
+        napp_vm_output_t out_re; memset(&out_re, 0, sizeof(out_re));
+        g_reenter_inner_status = NP_OK;
+        bool r_re = reg_ok && buf_re &&
+                    run_synth_expect_vm_err_opts(buf_re, len_re, &vm_opts, NP_E_PERMISSION, false, 0u, &out_re, &d_re) &&
+                    g_reenter_inner_status == NP_E_PERMISSION && out_re.root_outgoing_count == 0u;
+
+        synth_import_t imp_xt[1] = { { 2u, 1u, 3u, 0u } };
+        synth_pkg_spec_t sp_xt = {
+            false, 0u, 0u, strs, 4u, types, 1u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, imp_xt, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t len_xt = 0; uint8_t *buf_xt = build_synth_pkg_ex(&sp_xt, &len_xt);
+        napp_vm_output_t out_xt; memset(&out_xt, 0, sizeof(out_xt));
+        g_xthread_worker_status = NP_OK;
+        bool r_xt = reg_ok && buf_xt &&
+                    run_synth_expect_vm_err_opts(buf_xt, len_xt, &vm_opts, NP_E_PERMISSION, false, 0u, &out_xt, &d_xt) &&
+                    g_xthread_worker_status == NP_E_PERMISSION && out_xt.root_outgoing_count == 0u;
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "reenter=%s(inner=%s,out=%u) xthread=%s(worker=%s,out=%u)",
+                 np_status_name(d_re.abi_status), np_status_name(g_reenter_inner_status), out_re.root_outgoing_count,
+                 np_status_name(d_xt.abi_status), np_status_name(g_xthread_worker_status), out_xt.root_outgoing_count);
+        record_result("B3NEG-REENTER", "Native VM reentrancy & cross-thread API call denied (E_PERMISSION, 0 side effects)",
+                      r_re && r_xt, detail);
+        napp_vm_output_free(&out_re); napp_vm_output_free(&out_xt);
+        napp_native_registry_free(&reg); free(buf_re); free(buf_xt); free(mb.data);
+    }
+
+    /* (f) B3NEG-BAD-RET: Native NaN / invalid tag / invalid status -> controlled abort, journal discarded, 0 side effects, 0 leaks */
+    {
+        npm2_builder_t mb;
+        npm2b_header(&mb, "badmod", 3u);
+        npm2b_str(&mb, "bad_code");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_str(&mb, "bad_nan");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_str(&mb, "bad_tag");
+        npm2b_u32(&mb, 0u); npm2b_u32(&mb, 0u); npm2b_u32(&mb, NP_TAG_RESULT);
+        npm2b_finalize(&mb);
+
+        np_export_v1 exps[3] = {
+            { (uint32_t)sizeof(np_export_v1), 0u, cb_test_bad_code },
+            { (uint32_t)sizeof(np_export_v1), 1u, cb_test_bad_nan  },
+            { (uint32_t)sizeof(np_export_v1), 2u, cb_test_bad_tag  }
+        };
+        np_module_v1 mod_desc = {
+            (uint32_t)sizeof(np_module_v1), 1u, 1u, 3u, mb.data, (uint64_t)mb.len, exps
+        };
+        napp_native_registry_t reg; napp_native_registry_init(&reg);
+        mvp_diag_t d_nan, d_tag, d_cod;
+        memset(&d_nan, 0, sizeof(d_nan)); memset(&d_tag, 0, sizeof(d_tag)); memset(&d_cod, 0, sizeof(d_cod));
+        bool reg_ok = napp_native_registry_register_static(&reg, "badmod", &mod_desc, NULL, &d_nan);
+
+        static const uint8_t s0[] = "bad_code", s1[] = "bad_nan", s2[] = "bad_tag", s3[] = "badmod", s4[] = "m";
+        synth_str_t strs[5] = { { s0, 8u }, { s1, 7u }, { s2, 7u }, { s3, 6u }, { s4, 1u } };
+        synth_type_t types[1] = { { 8u, NAPP_NONE, NAPP_NONE } };
+        synth_const_t consts[1] = { { NP_TAG_INT, 77ULL, NULL, 0u } };
+        synth_sig_t sigs[1] = { { 0u, 0u, NAPP_NONE, NAPP_NONE, 0u, NP_CONV_ORDINARY } };
+        napp_insn_t code[5] = {
+            { NP_OP_CONST,       0, 0, 0u, 0u, 0u },
+            { NP_OP_EMIT,        0, 0, 0u, 0u, 0u },
+            { NP_OP_CALL_IMPORT, 0, 0, 0u, 0u, 0u },
+            { NP_OP_DROP,         0, 0, 0u, 0u, 0u },
+            { NP_OP_END,         0, 0, 0u, 0u, 0u }
+        };
+        synth_func_ex_t fn = { 4u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 5u };
+        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+
+        synth_import_t imp_nan[1] = { { 2u, 3u, 1u, 0u } };
+        synth_pkg_spec_t sp_nan = {
+            false, 0u, 4u, strs, 5u, types, 1u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, imp_nan, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t l_nan = 0; uint8_t *b_nan = build_synth_pkg_ex(&sp_nan, &l_nan);
+        napp_vm_output_t o_nan; memset(&o_nan, 0, sizeof(o_nan));
+        bool r_nan = reg_ok && b_nan &&
+                     run_synth_expect_vm_err_opts(b_nan, l_nan, &vm_opts, NP_E_RANGE, false, 0u, &o_nan, &d_nan) &&
+                     o_nan.root_outgoing_count == 0u && o_nan.root_incoming_count == 0u;
+
+        synth_import_t imp_tag[1] = { { 2u, 3u, 2u, 0u } };
+        synth_pkg_spec_t sp_tag = {
+            false, 0u, 4u, strs, 5u, types, 1u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, imp_tag, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t l_tag = 0; uint8_t *b_tag = build_synth_pkg_ex(&sp_tag, &l_tag);
+        napp_vm_output_t o_tag; memset(&o_tag, 0, sizeof(o_tag));
+        bool r_tag = reg_ok && b_tag &&
+                     run_synth_expect_vm_err_opts(b_tag, l_tag, &vm_opts, NP_E_TYPE, false, 0u, &o_tag, &d_tag) &&
+                     o_tag.root_outgoing_count == 0u && o_tag.root_incoming_count == 0u;
+
+        synth_import_t imp_cod[1] = { { 2u, 3u, 0u, 0u } };
+        synth_pkg_spec_t sp_cod = {
+            false, 0u, 4u, strs, 5u, types, 1u, consts, 1u, NULL, 0u, sigs, 1u,
+            &fn, 1u, imp_cod, 1u, NULL, 0u, NULL, 0u, NULL, 0u
+        };
+        size_t l_cod = 0; uint8_t *b_cod = build_synth_pkg_ex(&sp_cod, &l_cod);
+        napp_vm_output_t o_cod; memset(&o_cod, 0, sizeof(o_cod));
+        bool r_cod = reg_ok && b_cod &&
+                     run_synth_expect_vm_err_opts(b_cod, l_cod, &vm_opts, NP_E_NATIVE, false, 0u, &o_cod, &d_cod) &&
+                     o_cod.root_outgoing_count == 0u && o_cod.root_incoming_count == 0u;
+
+        char detail[240];
+        snprintf(detail, sizeof(detail), "nan=%s(out=0) bad_tag=%s(out=0) bad_code=%s(out=0)",
+                 np_status_name(d_nan.abi_status), np_status_name(d_tag.abi_status), np_status_name(d_cod.abi_status));
+        record_result("B3NEG-BAD-RET", "Native NaN/bad-tag/error discards journal with 0 side effects & 0 leaks",
+                      r_nan && r_tag && r_cod, detail);
+        napp_vm_output_free(&o_nan); napp_vm_output_free(&o_tag); napp_vm_output_free(&o_cod);
+        napp_native_registry_free(&reg); free(b_nan); free(b_tag); free(b_cod); free(mb.data);
+    }
+}
+
 int main(void) {
-    printf("NS-RUNTIME-MVP-001 BLOK 2 C11 STANDALONE TEST SUITE\n");
+    printf("NS-RUNTIME-MVP-001 BLOK 3 C11 STANDALONE TEST SUITE\n");
     printf("===================================================\n");
     run_positive_tests();
     run_negative_tests();
@@ -3009,6 +3752,8 @@ int main(void) {
     run_block1_negative_tests();
     run_block2_unit_tests();
     run_block2_negative_tests();
+    run_block3_unit_tests();
+    run_block3_negative_tests();
     printf("\nSUMMARY: PASS=%d FAIL=%d BLOCKED=0 NOT_RUN=0 TOTAL=%d\n",
            g_pass, g_fail, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

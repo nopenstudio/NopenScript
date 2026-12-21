@@ -1,28 +1,33 @@
 CC ?= gcc
 CFLAGS := -std=c11 -Wall -Wextra -Werror -O1 -g -fno-fast-math -ffp-contract=off -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc
-LDFLAGS := -fsanitize=address,undefined -lm
+LDFLAGS := -fsanitize=address,undefined -lm -ldl -pthread
 
-CORE_SRCS := src/napp_loader.c src/napp_verifier.c src/napp_vm.c src/napp_disasm.c
+CORE_SRCS := src/napp_loader.c src/napp_verifier.c src/napp_native.c src/napp_vm.c src/napp_disasm.c
+CORE_HDRS := src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_native.h src/napp_vm.h src/napp_disasm.h
 CLI_BIN   := build/napp_mvp
 TEST_BIN  := build/test_mvp
+NATIVE_SO := build/libnopen_std_native.so
 
 .PHONY: all clean test cli-smoke
 
-all: $(CLI_BIN) $(TEST_BIN)
+all: $(CLI_BIN) $(TEST_BIN) $(NATIVE_SO)
 
 build:
 	mkdir -p build
 
-$(CLI_BIN): $(CORE_SRCS) src/main.c src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_vm.h src/napp_disasm.h | build
+$(NATIVE_SO): src/nopen_std_native.c src/napp_native.h src/napp_common.h | build
+	$(CC) $(CFLAGS) -fPIC -shared src/nopen_std_native.c -o $@
+
+$(CLI_BIN): $(CORE_SRCS) src/main.c $(CORE_HDRS) | build
 	$(CC) $(CFLAGS) $(CORE_SRCS) src/main.c -o $@ $(LDFLAGS)
 
-$(TEST_BIN): $(CORE_SRCS) test/test_mvp.c src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_vm.h src/napp_disasm.h | build
+$(TEST_BIN): $(CORE_SRCS) test/test_mvp.c $(CORE_HDRS) | build
 	$(CC) $(CFLAGS) $(CORE_SRCS) test/test_mvp.c -o $@ $(LDFLAGS)
 
-test: $(TEST_BIN) $(CLI_BIN)
+test: $(TEST_BIN) $(CLI_BIN) $(NATIVE_SO)
 	./$(TEST_BIN)
 
-cli-smoke: $(CLI_BIN)
+cli-smoke: $(CLI_BIN) $(NATIVE_SO)
 	@echo "=== CLI: 01_arith_tut.app ==="
 	./$(CLI_BIN) verify fixtures/01_arith_tut.app
 	./$(CLI_BIN) run fixtures/01_arith_tut.app
@@ -59,10 +64,16 @@ cli-smoke: $(CLI_BIN)
 	./$(CLI_BIN) run --lib fixtures/11_nbl_math.nbl fixtures/11_nbl_caller.app
 	@echo "=== CLI: 12_gc_stress.app (64 KiB GC cap) ==="
 	./$(CLI_BIN) verify fixtures/12_gc_stress.app
-	./$(CLI_BIN) run --max-arena 65536 fixtures/12_gc_stress.app
-	@echo "=== CLI: 13_block3_native_guard.app (expected exit 20 E_UNSUPPORTED_MVP) ==="
-	./$(CLI_BIN) verify --abi-only fixtures/13_block3_native_guard.app
-	@./$(CLI_BIN) run fixtures/13_block3_native_guard.app; ec=$$?; echo "exit_code=$$ec"; test $$ec -eq 20
+	./$(CLI_BIN) run --max-mem 65536 fixtures/12_gc_stress.app
+	@echo "=== CLI: 13_block3_native_guard.app (promoted to Block 3 positive + default-DENY check) ==="
+	./$(CLI_BIN) verify fixtures/13_block3_native_guard.app
+	@./$(CLI_BIN) run fixtures/13_block3_native_guard.app; ec=$$?; echo "default_deny_exit_code=$$ec"; test $$ec -eq 12
+	@SHA=$$(sha256sum $(NATIVE_SO) | awk '{print $$1}'); \
+	  ./$(CLI_BIN) run --native demo=$(NATIVE_SO):$$SHA fixtures/13_block3_native_guard.app
+	@echo "=== CLI: 14_e2e_session.app (.nbl + C native libnopen_std_native.so E2E demo) ==="
+	./$(CLI_BIN) verify --lib fixtures/11_nbl_math.nbl fixtures/14_e2e_session.app
+	@SHA=$$(sha256sum $(NATIVE_SO) | awk '{print $$1}'); \
+	  ./$(CLI_BIN) run --lib fixtures/11_nbl_math.nbl --native demo=$(NATIVE_SO):$$SHA --max-mem 1048576 --max-steps 100000 fixtures/14_e2e_session.app
 
 clean:
 	rm -rf build

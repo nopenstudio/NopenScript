@@ -1099,8 +1099,8 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
         case NP_OP_CALL_IMPORT:
         case NP_OP_CALL_REF:
         case NP_OP_CALL_INNER:
+        case NP_OP_HOST_REF:
             return true;
-        case NP_OP_HOST_REF: /* Block 3 native host ref guard */
         default:
             return false;
     }
@@ -1116,15 +1116,6 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                              uint64_t max_steps,
                              napp_verified_t *out_ver,
                              mvp_diag_t *diag) {
-    /* Block 3 guard: reject native (NPM2, provider_kind == 2) imports before execution */
-    for (uint32_t i = 0; i < pkg->import_count; i++) {
-        if (pkg->imports[i].provider_kind == 2u) {
-            set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, 0, 0,
-                           "Native NPM2 import rejected in Block 2 (Block 3 guard)");
-            return false;
-        }
-    }
-
     /* Track if any synchronous block or child closure accesses outer locals of an ancestor function */
     bool *func_has_outer_block_access = (bool *)calloc(pkg->func_count > 0u ? pkg->func_count : 1u, sizeof(bool));
     if (!func_has_outer_block_access) {
@@ -1132,7 +1123,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         return false;
     }
 
-    /* 1. Check all functions and opcodes against Block 2 allowlist */
+    /* 1. Check all functions and opcodes against full ABI 1.1 Block 3 allowlist (53/53 opcodes) */
     for (uint32_t fi = 0; fi < pkg->func_count; fi++) {
         const napp_func_t *f = &pkg->funcs[fi];
         for (uint32_t lpc = 0; lpc < f->code_count; lpc++) {
@@ -1141,7 +1132,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
             if (!is_mvp_admitted_opcode(ins->op)) {
                 free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Opcode outside Block 2 allowlist (Block 3 native guard)");
+                               "Opcode outside ABI 1.1 allowlist");
                 return false;
             }
             if (ins->op == NP_OP_CONST) {
@@ -1353,6 +1344,9 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
                     break;
                 }
+                case NP_OP_HOST_REF:
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
                 case NP_OP_ENV_ENTER:
                     cur_edepth++;
                     break;
