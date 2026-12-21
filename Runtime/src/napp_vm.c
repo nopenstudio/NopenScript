@@ -1,16 +1,36 @@
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "napp_vm.h"
 
 #include <limits.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+typedef DWORD np_thread_id_t;
+#define np_thread_self() GetCurrentThreadId()
+#define np_thread_equal(a, b) ((a) == (b))
+#else
+#include <pthread.h>
+typedef pthread_t np_thread_id_t;
+#define np_thread_self() pthread_self()
+#define np_thread_equal(a, b) pthread_equal((a), (b))
+#endif
+
+#if defined(_MSC_VER)
+#define NP_THREAD_LOCAL __declspec(thread)
+#else
+#define NP_THREAD_LOCAL _Thread_local
+#endif
+
 /* Thread-local non-reentrancy guard (ABI 1.1 §6: native callback cannot re-enter VM). */
-static _Thread_local bool g_vm_in_native_call = false;
+static NP_THREAD_LOCAL bool g_vm_in_native_call = false;
 
 /* ---------------- Generation-Checked Mark/Sweep GC Handle Table ---------------- */
 
@@ -246,7 +266,7 @@ typedef struct vm_state_s vm_state_t;
 
 struct np_context {
     vm_state_t         *vm;
-    pthread_t           owner_thread;
+    np_thread_id_t      owner_thread;
     bool                active;
     uint64_t            inv_salt;
     uint64_t            borrow_frame_id;
@@ -340,7 +360,7 @@ static void vm_set_err(mvp_diag_t *diag, np_status abi, mvp_proto_diag_t proto,
     diag->func_index = fi;
     diag->pc = pc;
     diag->has_pc = true;
-    snprintf(diag->message, sizeof(diag->message), "%s", msg);
+    snprintf(diag->message, sizeof(diag->message), "%.255s", msg);
 }
 
 static inline bool vm_shadow_push_h(vm_state_t *vm, uint64_t h, hobj_kind_t k) {
@@ -2250,7 +2270,7 @@ static np_status native_latch_err(struct np_context *ctx, np_status st, mvp_prot
 
 static np_status native_guard(struct np_context *ctx) {
     if (!ctx || !ctx->active || !ctx->vm) return NP_E_PERMISSION;
-    if (!pthread_equal(pthread_self(), ctx->owner_thread)) {
+    if (!np_thread_equal(np_thread_self(), ctx->owner_thread)) {
         return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE,
                                 "Cross-thread native API callback use denied");
     }
@@ -2729,7 +2749,7 @@ static np_status NP_CALL napi_emit(np_context *ctx, np_token val_tok) {
 
 static np_status NP_CALL napi_fail(np_context *ctx, np_status st, const uint8_t *msg, uint64_t len) {
     if (!ctx || !ctx->active || !ctx->vm) return NP_E_PERMISSION;
-    if (!pthread_equal(pthread_self(), ctx->owner_thread)) {
+    if (!np_thread_equal(np_thread_self(), ctx->owner_thread)) {
         return native_latch_err(ctx, NP_E_PERMISSION, MVP_PROTO_NONE,
                                 "Cross-thread native fail() call denied");
     }
@@ -2935,7 +2955,7 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
     struct np_context ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.vm = vm;
-    ctx.owner_thread = pthread_self();
+    ctx.owner_thread = np_thread_self();
     ctx.active = true;
     ctx.inv_salt = ++vm->next_native_salt;
     if (ctx.inv_salt == 0ULL) ctx.inv_salt = ++vm->next_native_salt;

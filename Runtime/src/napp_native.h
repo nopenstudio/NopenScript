@@ -11,8 +11,10 @@
 
 #if defined(_WIN32)
 #define NP_CALL __cdecl
+#define NP_EXPORT __declspec(dllexport)
 #else
 #define NP_CALL
+#define NP_EXPORT __attribute__((visibility("default")))
 #endif
 
 typedef uint64_t np_token;

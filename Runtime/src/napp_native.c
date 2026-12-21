@@ -1,15 +1,23 @@
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "napp_native.h"
 
-#include <dlfcn.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 /* ---------------- Pure-C11 FIPS 180-4 SHA-256 ---------------- */
 
@@ -137,6 +145,48 @@ void napp_sha256_bytes(const uint8_t *data, size_t len, uint8_t out_digest[32]) 
     sha256_final(&ctx, out_digest);
 }
 
+#ifdef _WIN32
+static bool napp_sha256_win_handle(HANDLE h, uint8_t out_digest[32]) {
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER zero;
+    zero.QuadPart = 0;
+    if (!SetFilePointerEx(h, zero, NULL, FILE_BEGIN)) return false;
+    sha256_ctx_t ctx;
+    sha256_init(&ctx);
+    uint8_t buf[8192];
+    for (;;) {
+        DWORD got = 0u;
+        if (!ReadFile(h, buf, (DWORD)sizeof(buf), &got, NULL)) return false;
+        if (got == 0u) break;
+        sha256_update(&ctx, buf, (size_t)got);
+    }
+    if (!SetFilePointerEx(h, zero, NULL, FILE_BEGIN)) return false;
+    sha256_final(&ctx, out_digest);
+    return true;
+}
+
+bool napp_sha256_fd(int fd, uint8_t out_digest[32]) {
+    (void)fd;
+    (void)out_digest;
+    return false;
+}
+
+bool napp_sha256_file(const char *path, uint8_t out_digest[32]) {
+    if (!path) return false;
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0u) {
+        CloseHandle(h);
+        return false;
+    }
+    bool ok = napp_sha256_win_handle(h, out_digest);
+    CloseHandle(h);
+    return ok;
+}
+#else
 bool napp_sha256_fd(int fd, uint8_t out_digest[32]) {
     if (fd < 0) return false;
     if (lseek(fd, 0, SEEK_SET) != 0) return false;
@@ -170,6 +220,7 @@ bool napp_sha256_file(const char *path, uint8_t out_digest[32]) {
     close(fd);
     return ok;
 }
+#endif
 
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return (int)(c - '0');
@@ -585,7 +636,11 @@ void napp_native_registry_free(napp_native_registry_t *reg) {
             free(reg->providers[i].so_path);
             napp_npm2_free(&reg->providers[i].manifest);
             if (reg->providers[i].dl_handle) {
+#ifdef _WIN32
+                FreeLibrary((HMODULE)reg->providers[i].dl_handle);
+#else
                 dlclose(reg->providers[i].dl_handle);
+#endif
             }
         }
         free(reg->providers);
@@ -722,6 +777,67 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
         return false;
     }
 
+#ifdef _WIN32
+    /* Step 1: Open with FILE_FLAG_OPEN_REPARSE_POINT to reject symlinks/junctions */
+    HANDLE fh = CreateFileA(so_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (fh == INVALID_HANDLE_VALUE) {
+        set_native_err(diag, NP_E_LINK, 0u, false, "Failed to open native .dll file");
+        return false;
+    }
+    BY_HANDLE_FILE_INFORMATION finfo;
+    if (!GetFileInformationByHandle(fh, &finfo)) {
+        CloseHandle(fh);
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, "Failed inspecting native .dll file attributes");
+        return false;
+    }
+    if ((finfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0u) {
+        CloseHandle(fh);
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, "Symlink/reparse point rejected (TOCTOU guard)");
+        return false;
+    }
+    uint64_t fsize = ((uint64_t)finfo.nFileSizeHigh << 32) | (uint64_t)finfo.nFileSizeLow;
+    if ((finfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u ||
+        fsize == 0ULL || fsize > NAPP_MAX_FILE_BYTES) {
+        CloseHandle(fh);
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, "Native .dll is not a valid regular file");
+        return false;
+    }
+    uint8_t actual_digest[32];
+    if (!napp_sha256_win_handle(fh, actual_digest)) {
+        CloseHandle(fh);
+        set_native_err(diag, NP_E_LINK, 0u, false, "Failed reading native .dll for SHA-256 verification");
+        return false;
+    }
+    if (!napp_sha256_consttime_eq(actual_digest, expected_digest)) {
+        CloseHandle(fh);
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, "Native .dll SHA-256 allowlist mismatch (DENY)");
+        return false;
+    }
+    /* Keep handle open with FILE_SHARE_READ (no write/delete sharing) during LoadLibraryA */
+    HMODULE hmod = LoadLibraryA(so_path);
+    CloseHandle(fh);
+    if (!hmod) {
+        set_native_err(diag, NP_E_LINK, 0u, false, "LoadLibraryA failed for verified native .dll");
+        return false;
+    }
+    FARPROC proc = GetProcAddress(hmod, "nopen_native_v1");
+    if (!proc) {
+        FreeLibrary(hmod);
+        set_native_err(diag, NP_E_LINK, 0u, false, "Missing nopen_native_v1 entry symbol in native .dll");
+        return false;
+    }
+    nopen_native_v1_fn entry_fn = NULL;
+    memcpy(&entry_fn, &proc, sizeof(entry_fn));
+    const np_module_v1 *mod_desc = entry_fn();
+    void *handle = (void *)hmod;
+    if (!validate_and_insert_provider(reg, expected_provider_name, so_path, actual_digest,
+                                      handle, mod_desc, live_epoch_ptr, diag)) {
+        FreeLibrary(hmod);
+        return false;
+    }
+    return true;
+#else
     /* Step 1: Open strictly with O_NOFOLLOW to reject symlinks immediately */
     int fd = open(so_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) {
@@ -763,6 +879,12 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
     snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", fd);
     dlerror();
     void *handle = dlopen(fd_path, RTLD_NOW | RTLD_LOCAL);
+#ifdef __ANDROID__
+    if (!handle) {
+        dlerror();
+        handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+    }
+#endif
     close(fd);
     if (!handle) {
         set_native_err(diag, NP_E_LINK, 0u, false, "dlopen(/proc/self/fd) failed for verified native .so");
@@ -787,6 +909,7 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
         return false;
     }
     return true;
+#endif
 }
 
 bool napp_native_registry_register_static(napp_native_registry_t *reg,

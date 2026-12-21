@@ -20,6 +20,9 @@ internal static class Program
     private const string Usage = """
         Usage:
           nopen --version | --help
+          nopen new <project_name>
+          nopen build [project_dir | nopen.project.json]
+          nopen run [project_dir | nopen.project.json]
           nopen compile <source.ns> -o <output.app|output.nbl> [options]
           nopen validate|diagnostics|symbols|signatures|grant-requests|format <source.ns> [options]
           nopen inspect-library <file.nbl>
@@ -97,6 +100,13 @@ internal static class Program
                 Print(new { catalog.Module, catalog.Kind, catalog.Exports, catalog.Imports });
                 return 0;
             }
+            if (args.Length != 0 && args[0] == "new")
+                return ProjectCli.New(args);
+            if (args.Length != 0 && args[0] == "run")
+                return ProjectCli.RunCommand(args);
+            if (args.Length != 0 && args[0] == "build" &&
+                (args.Length == 1 || !string.Equals(Path.GetExtension(args[1]), ".xml", StringComparison.OrdinalIgnoreCase)))
+                return ProjectCli.BuildCommand(args);
             if (args.Length != 0 && (args[0] is "plan" or "build"))
                 return ProjectCommand(args);
             var options = Parse(args);

@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const compilerDll = resolve(process.argv[2] ?? 'Compiler/bin/Release/net10.0/Nopen.Compiler.dll');
-const runtimeBin = resolve(process.argv[3] ?? 'tools/runtime-mvp/build/napp_mvp');
-const nativeSo = resolve(process.argv[4] ?? 'tools/runtime-mvp/build/libnopen_std_native.so');
-const nativeManifest = resolve(process.argv[5] ?? 'tools/runtime-mvp/fixtures/std_native.npm2');
+const runtimeBin = resolve(process.argv[3] ?? 'Runtime/build/nopen-runtime');
+const nativeSo = resolve(process.argv[4] ?? 'Runtime/build/libnopen_std_native.so');
+const nativeManifest = resolve(process.argv[5] ?? 'Runtime/fixtures/std_native.npm2');
 
 const workDir = mkdtempSync(join(tmpdir(), 'nopen-e2e-v07-runtime-'));
 const nativeSha256 = createHash('sha256').update(readFileSync(nativeSo)).digest('hex');
