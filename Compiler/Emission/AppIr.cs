@@ -1,7 +1,19 @@
-using Nopen.Compiler.Binding;
 using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
+
+[Flags]
+public enum AbiRights : ushort
+{
+    None = 0, Access = 1, Read = 2, Transfer = 4, Configure = 8, Enter = 16,
+    Inner = 32, Call = 64, Bind = 128, Destroy = 256, Row = 512
+}
+
+public enum AbiCallConvention { Ordinary, External, Inner }
+
+public enum AbiArgumentMode { Value, Ref, Row }
+
+internal sealed record IrPrimitiveExport(string ExportName, string Kind, IReadOnlyList<IrType> Types);
 
 // The numeric values are ABI 1.1 R2 opcodes, not a second instruction set.
 internal enum IrOp : byte
@@ -40,11 +52,11 @@ internal sealed record IrType(uint Kind, string? Name = null, string? Module = n
     internal static readonly IrType List = new(7);
     internal static readonly IrType Command = new(6);
 }
-internal sealed record IrParameter(IrType Type, V6Rights Roles, V6ArgumentMode Mode);
-internal sealed record IrSignature(V6CallConvention Convention, IrParameter? Receiver,
+internal sealed record IrParameter(IrType Type, AbiRights Roles, AbiArgumentMode Mode);
+internal sealed record IrSignature(AbiCallConvention Convention, IrParameter? Receiver,
     IrParameter? Destination, IReadOnlyList<IrParameter> Explicit)
 {
-    internal static readonly IrSignature Empty = new(V6CallConvention.Ordinary, null, null, []);
+    internal static readonly IrSignature Empty = new(AbiCallConvention.Ordinary, null, null, []);
     // Signature identity on wire is structural, not a lexical declaration ID.
     internal string Key { get; } = System.Text.Json.JsonSerializer.Serialize(new
     {
@@ -53,12 +65,12 @@ internal sealed record IrSignature(V6CallConvention Convention, IrParameter? Rec
     internal IrParameter? Ordinal(uint ordinal)
     {
         if (ordinal == 0) return null;
-        if (Convention == V6CallConvention.External)
+        if (Convention == AbiCallConvention.External)
         {
             if (ordinal == 1) return Receiver;
             ordinal--;
         }
-        else if (Convention == V6CallConvention.Inner && Destination is not null)
+        else if (Convention == AbiCallConvention.Inner && Destination is not null)
         {
             if (ordinal == 1) return Destination;
             ordinal--;
@@ -87,10 +99,11 @@ internal sealed record IrImport(uint ProviderKind, string Provider, string Symbo
 internal sealed record IrExport(string Symbol, int Function);
 internal sealed record IrSource(string Name, int ByteLength);
 internal sealed record IrGlobal(string Name, IrType Type, IrConstant? Initial = null);
-internal sealed record IrPolicyRequest(string HostRoot, string Path, V6Rights RequestedMask, IrType NominalType);
+internal sealed record IrPolicyRequest(string HostRoot, string Path, AbiRights RequestedMask, IrType NominalType);
 internal sealed record AppIr(IReadOnlyList<IrFunction> Functions, IReadOnlyList<IrSource> Sources,
     int? Entry, IReadOnlyList<IrImport> Imports, IReadOnlyList<IrExport> Exports)
 {
+    internal const uint None = uint.MaxValue;
     private readonly int? globalCount;
     private readonly int? policyCount;
     internal IReadOnlyList<IrGlobal> Globals { get; init; } = [];

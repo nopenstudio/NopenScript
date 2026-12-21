@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using Nopen.Compiler.Binding;
 
 namespace Nopen.Compiler.Emission;
 
@@ -57,7 +56,7 @@ internal static class NativeCatalog
                 if (length != 0) throw Bad("Builtin NPM2 slot has a nominal name.");
                 type = new(kind);
             }
-            return new(type, (V6Rights)roles, (V6ArgumentMode)mode);
+            return new(type, (AbiRights)roles, (AbiArgumentMode)mode);
         }
         if (Read() != 0x324d504e || Read() != bytes.Length)
             throw Bad("Invalid NPM2 header.");
@@ -80,9 +79,9 @@ internal static class NativeCatalog
                 throw Bad("Invalid NPM2 signature.");
             var convention = flags switch
             {
-                0 => V6CallConvention.Ordinary,
-                6 => V6CallConvention.External,
-                _ => V6CallConvention.Inner
+                0 => AbiCallConvention.Ordinary,
+                6 => AbiCallConvention.External,
+                _ => AbiCallConvention.Inner
             };
             var receiver = flags == 0 ? null : Slot();
             var destination = flags == 11 ? Slot() : null;

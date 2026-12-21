@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Nopen.Compiler.Binding;
+using System.Text.Json.Serialization;
 using Nopen.Compiler.Emission;
 using Nopen.Compiler.Syntax;
 using Nopen.Compiler.V07;
@@ -12,8 +12,11 @@ namespace Nopen.Compiler;
 internal sealed class ProjectManifest
 {
     public string Name { get; set; } = "app";
-    public string Lang { get; set; } = "v0.7";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lang { get; set; }
     public string Entry { get; set; } = "src/main.ns";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Table { get; set; }
     public string LibsDir { get; set; } = "libs";
     public string AssetsDir { get; set; } = "assets";
     public string OutDir { get; set; } = "build";
@@ -29,7 +32,7 @@ internal sealed record BuiltProject(
 
 /// <summary>
 /// One-command NopenScript project CLI (`new`, `build`, `run`) using Nopen Editor-compatible
-/// `nopen.project.json`. Preserves legacy `plan/build <project.xml>` 100%.
+/// `nopen.project.json` and optional `.nst` operator replacement table.
 /// </summary>
 internal static class ProjectCli
 {
@@ -76,8 +79,9 @@ internal static class ProjectCli
         var manifest = new ProjectManifest
         {
             Name = projectName,
-            Lang = "v0.7",
+            Lang = null,
             Entry = "src/main.ns",
+            Table = "nopen.nst",
             LibsDir = "libs",
             AssetsDir = "assets",
             OutDir = "build",
@@ -85,8 +89,12 @@ internal static class ProjectCli
         };
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, PrettyJson) + "\n", new UTF8Encoding(false));
 
+        var tablePath = Path.Combine(targetDir, "nopen.nst");
+        if (!File.Exists(tablePath))
+            File.WriteAllText(tablePath, string.Empty, new UTF8Encoding(false));
+
         const string starterSource = """
-            // NopenScript v0.7 başlangıç projesi
+            // NopenScript başlangıç projesi
             oluştur |Topla|: Tam Sayı a, Tam Sayı b {
                 (a + b) tut.
             }
@@ -94,7 +102,7 @@ internal static class ProjectCli
             oluştur |Sayac|: 10.
             Toplam Puan: Topla(Sayac'ın değeri, 32).
             Toplam Puan tut.
-            "Merhaba NopenScript v0.7" tut.
+            "Merhaba NopenScript" tut.
             """;
         var entryPath = Path.Combine(targetDir, "src", "main.ns");
         File.WriteAllText(entryPath, starterSource.Replace("\r\n", "\n") + "\n", new UTF8Encoding(false));
@@ -104,7 +112,8 @@ internal static class ProjectCli
             project = projectName,
             directory = targetDir,
             manifest = manifestPath,
-            entry = entryPath
+            entry = entryPath,
+            table = tablePath
         }, CompactJson));
         return 0;
     }
@@ -126,7 +135,7 @@ internal static class ProjectCli
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 project = built.Manifest.Name,
-                lang = built.Manifest.Lang,
+                table = built.Manifest.Table,
                 app = built.AppPath,
                 bytes = appBytes.Length,
                 sha256 = Convert.ToHexString(SHA256.HashData(appBytes)).ToLowerInvariant(),
@@ -302,10 +311,9 @@ internal static class ProjectCli
             return (false, null, 1);
         }
 
-        var lang = NormalizeLang(manifest.Lang);
-        if (lang is null)
+        if (!IsSupportedManifestLang(manifest.Lang))
         {
-            Console.Error.WriteLine($"E_USAGE: Unsupported manifest lang '{manifest.Lang}'. Expected v0.7 or v6.0.");
+            Console.Error.WriteLine($"E_USAGE: Unsupported manifest lang '{manifest.Lang}'. Legacy v6.0 mode has been removed; all .ns sources use standard NopenScript.");
             return (false, null, 2);
         }
 
@@ -316,6 +324,36 @@ internal static class ProjectCli
         {
             Console.Error.WriteLine($"E_SECURITY: {pathError}");
             return (false, null, 1);
+        }
+
+        // Resolve optional .nst operator table with the exact same project-root & symlink security lock.
+        NstTable operatorTable = NstTable.Empty;
+        if (!string.IsNullOrWhiteSpace(manifest.Table))
+        {
+            if (!TryResolveProjectPath(projectDir, manifest.Table, "table", allowProjectRoot: false, out var tablePath, out var tablePathError))
+            {
+                Console.Error.WriteLine($"E_SECURITY: {tablePathError}");
+                return (false, null, 1);
+            }
+            if (Directory.Exists(tablePath))
+            {
+                Console.Error.WriteLine($"E_IO: Manifest table '{manifest.Table}' resolves to a directory, not a file.");
+                return (false, null, 1);
+            }
+            if (File.Exists(tablePath))
+            {
+                try
+                {
+                    operatorTable = NstTable.LoadFile(tablePath);
+                }
+                catch (SourceException e)
+                {
+                    var d = e.Diagnostic;
+                    var loc = $"{d.SourceName}:{d.Span.Start.Line}:{d.Span.Start.Column}";
+                    Console.Error.WriteLine($"{loc}: table {d.Code}: {d.Message}");
+                    return (false, null, 1);
+                }
+            }
         }
 
         if (!File.Exists(entryPath))
@@ -341,7 +379,7 @@ internal static class ProjectCli
         var libOutputs = new List<string>();
         var entryImports = new List<ImportSelection>();
 
-        // 1. Compile all .ns/.ns7 library files in libsDir -> outDir/<stem>.nbl
+        // 1. Compile all .ns library files in libsDir -> outDir/<stem>.nbl
         if (Directory.Exists(libsDir))
         {
             var realLibsDir = ResolveRealPath(libsDir);
@@ -352,7 +390,6 @@ internal static class ProjectCli
             }
 
             var libFiles = Directory.EnumerateFiles(realLibsDir, "*.ns", SearchOption.TopDirectoryOnly)
-                .Concat(Directory.EnumerateFiles(realLibsDir, "*.ns7", SearchOption.TopDirectoryOnly))
                 .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
                 .ToArray();
 
@@ -371,7 +408,17 @@ internal static class ProjectCli
                 var modName = SanitizeModuleName(stem);
                 var libBytes = File.ReadAllBytes(realLibFile);
                 var libSrc = SourceText.FromUtf8(libBytes, Path.GetFileName(libFile));
-                var libAst = V07Parser.Parse(libSrc);
+                V07Program libAst;
+                try
+                {
+                    libAst = V07Parser.Parse(libSrc, operatorTable);
+                }
+                catch (SourceException e)
+                {
+                    var d = e.Diagnostic;
+                    Console.Error.WriteLine($"{d.SourceName}:{d.Span.Start.Line}:{d.Span.Start.Column}: source {d.Code}: {d.Message}");
+                    return (false, null, 1);
+                }
                 var exportNames = libAst.Statements
                     .OfType<V07CallableDeclStmt>()
                     .Where(fn => !fn.IsInnerVerb)
@@ -382,7 +429,7 @@ internal static class ProjectCli
 
                 var exportSet = exportNames.Select(e => e.CanonicalName).ToHashSet(StringComparer.Ordinal);
                 var libProviders = CompilationProviders.Resolve(modName, libOutputs, [], entryImports);
-                var compiledLib = V07Compiler.Compile(libSrc, modName, libProviders, exportSet, optimize: true);
+                var compiledLib = V07Compiler.Compile(libSrc, modName, libProviders, exportSet, optimize: true, table: operatorTable);
                 PrintWarnings(compiledLib.Warnings);
                 if (compiledLib.Errors.Count != 0)
                 {
@@ -406,32 +453,50 @@ internal static class ProjectCli
 
         // 2. Inspect entry source for optional std_native (demo) imports & host policy refs
         var entryBytes = File.ReadAllBytes(entryPath);
-        var entrySrc = SourceText.FromUtf8(entryBytes, Path.GetFileName(entryPath));
+        SourceText entrySrc;
+        try
+        {
+            entrySrc = SourceText.FromUtf8(entryBytes, Path.GetFileName(entryPath));
+        }
+        catch (SourceException e)
+        {
+            var d = e.Diagnostic;
+            Console.Error.WriteLine($"{d.SourceName}:{d.Span.Start.Line}:{d.Span.Start.Column}: source {d.Code}: {d.Message}");
+            return (false, null, 1);
+        }
         var nativeManifests = new List<string>();
         var hostRefs = new List<HostRefSelection>();
         bool usesStdNative = false;
 
-        if (lang == "v0.7")
+        List<ImportSelection> usedNatives;
+        try
         {
-            var usedNatives = DetectStdNativeImports(entrySrc, entryImports);
-            if (usedNatives.Count > 0)
-            {
-                var npm2 = FindStdNativeManifest(projectDir);
-                if (npm2 is null)
-                {
-                    Console.Error.WriteLine("E_IO: Project uses std_native verbs, but std_native.npm2 was not found.");
-                    return (false, null, 1);
-                }
-                nativeManifests.Add(npm2);
-                entryImports.AddRange(usedNatives);
-                usesStdNative = true;
-            }
+            usedNatives = DetectStdNativeImports(entrySrc, entryImports, operatorTable);
+        }
+        catch (SourceException e)
+        {
+            var d = e.Diagnostic;
+            Console.Error.WriteLine($"{d.SourceName}:{d.Span.Start.Line}:{d.Span.Start.Column}: source {d.Code}: {d.Message}");
+            return (false, null, 1);
+        }
 
-            foreach (var pol in manifest.Policies ?? [])
+        if (usedNatives.Count > 0)
+        {
+            var npm2 = FindStdNativeManifest(projectDir);
+            if (npm2 is null)
             {
-                if (TryParseConsolePolicy(pol, out var hostRef))
-                    hostRefs.Add(hostRef);
+                Console.Error.WriteLine("E_IO: Project uses std_native verbs, but std_native.npm2 was not found.");
+                return (false, null, 1);
             }
+            nativeManifests.Add(npm2);
+            entryImports.AddRange(usedNatives);
+            usesStdNative = true;
+        }
+
+        foreach (var pol in manifest.Policies ?? [])
+        {
+            if (TryParseConsolePolicy(pol, out var hostRef))
+                hostRefs.Add(hostRef);
         }
 
         // 3. Compile entry source -> outDir/<projectModule>.app
@@ -445,41 +510,24 @@ internal static class ProjectCli
         var providers = CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,
             hostRefSelections: hostRefs);
 
-        if (lang == "v0.7")
+        var compiled = V07Compiler.Compile(entrySrc, appModule, providers, exports: null, optimize: true, table: operatorTable);
+        PrintWarnings(compiled.Warnings);
+        if (compiled.Errors.Count != 0)
         {
-            var compiled = V07Compiler.Compile(entrySrc, appModule, providers, exports: null, optimize: true);
-            PrintWarnings(compiled.Warnings);
-            if (compiled.Errors.Count != 0)
-            {
-                PrintErrors(compiled.Errors);
-                return (false, null, 1);
-            }
-            WriteAtomic(appPath, stream => AppEmitter.Write(stream, compiled.Program!, entrySrc, appModule));
+            PrintErrors(compiled.Errors);
+            return (false, null, 1);
         }
-        else
-        {
-            LexedSource? retained = null;
-            var bound = V6Binder.BindCompilation(entrySrc, providers.Project, providers.Hosts, t => retained = t);
-            if (bound.Diagnostics.Count != 0)
-            {
-                foreach (var d in bound.Diagnostics)
-                    Console.Error.WriteLine($"{entrySrc.Name}: {d.Stage} {d.Code}: {d.Message}");
-                return (false, null, 1);
-            }
-            var ir = AppLowering.Lower(bound, retained!, providers.Imports, exports: null, optimize: true,
-                providers.Globals, providers.Policies);
-            WriteAtomic(appPath, stream => AppEmitter.Write(stream, ir, entrySrc, appModule));
-        }
+        WriteAtomic(appPath, stream => AppEmitter.Write(stream, compiled.Program!, entrySrc, appModule));
 
         _ = quiet;
         return (true, new BuiltProject(projectDir, manifest, appPath, libOutputs, usesStdNative), 0);
     }
 
-    private static List<ImportSelection> DetectStdNativeImports(SourceText source, List<ImportSelection> existing)
+    private static List<ImportSelection> DetectStdNativeImports(SourceText source, List<ImportSelection> existing, NstTable operatorTable)
     {
         var result = new List<ImportSelection>();
         var existingLocals = existing.Select(i => i.Local.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
-        var tokens = V07Lexer.Lex(source);
+        var tokens = V07Lexer.Lex(source, operatorTable);
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         for (int i = 0; i < tokens.Length; i++)
@@ -510,7 +558,7 @@ internal static class ProjectCli
             uint mask = 7;
             if (parts.Length >= 3 && uint.TryParse(parts[2], out uint parsed) && parsed <= 1023)
                 mask = parsed;
-            hostRef = new HostRefSelection("Konsol", "sys", "konsol", (V6Rights)mask, new IrType(9, "konsol", "sys"));
+            hostRef = new HostRefSelection("Konsol", "sys", "konsol", (AbiRights)mask, new IrType(9, "konsol", "sys"));
             return true;
         }
         return false;
@@ -790,12 +838,16 @@ internal static class ProjectCli
         return normCand.StartsWith(prefix, comparison);
     }
 
-    private static string? NormalizeLang(string? raw) => (raw ?? "v0.7").Trim().ToLowerInvariant() switch
+    private static bool IsSupportedManifestLang(string? raw)
     {
-        "v0.7" or "0.7" => "v0.7",
-        "v6.0" or "6.0" => "v6.0",
-        _ => null
-    };
+        if (string.IsNullOrWhiteSpace(raw))
+            return true;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "v0.7" or "0.7" or "ns" or "standard" or "1.0" or "v1.0" => true,
+            _ => false
+        };
+    }
 
     private static string SanitizeModuleName(string raw)
     {

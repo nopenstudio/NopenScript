@@ -1,4 +1,3 @@
-using Nopen.Compiler.Binding;
 using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
@@ -185,14 +184,14 @@ internal static class IrVerifier
                     case IrOp.Parameter:
                         CheckRead(ins.Y);
                         var parameter = f.Signature.Ordinal(ins.X);
-                        if (parameter is null || (parameter.Roles & (V6Rights)ins.Y) != (V6Rights)ins.Y)
+                        if (parameter is null || (parameter.Roles & (AbiRights)ins.Y) != (AbiRights)ins.Y)
                             throw Error("Invalid parameter read.");
                         PushCell(Kind.Value); break;
                     case IrOp.ParameterRef:
-                        if (f.Signature.Ordinal(ins.X)?.Mode != V6ArgumentMode.Ref) throw Error("Invalid REF ordinal.");
+                        if (f.Signature.Ordinal(ins.X)?.Mode != AbiArgumentMode.Ref) throw Error("Invalid REF ordinal.");
                         PushCell(Kind.Value); break;
                     case IrOp.ParameterRow:
-                        if (f.Signature.Ordinal(ins.X)?.Mode != V6ArgumentMode.Row) throw Error("Invalid ROW ordinal.");
+                        if (f.Signature.Ordinal(ins.X)?.Mode != AbiArgumentMode.Row) throw Error("Invalid ROW ordinal.");
                         PushCell(Kind.Row); break;
                     case IrOp.List:
                     case IrOp.Group: PopValues(ins.X); PushCell(Kind.Value); break;
@@ -231,7 +230,7 @@ internal static class IrVerifier
                         Pop(Kind.Value); PushCell(Kind.Value); break;
                     case IrOp.PrepInner:
                         CheckSymbol();
-                        if (ins.Signature is not { Convention: V6CallConvention.Inner } prep)
+                        if (ins.Signature is not { Convention: AbiCallConvention.Inner } prep)
                             throw Error("Invalid inner preparation signature.");
                         Pop(Kind.Value);
                         stack = Push(stack, new(Kind.InnerOwner, prep.Key, ins.Symbol), ins.Span);
@@ -243,7 +242,7 @@ internal static class IrVerifier
                             PopArg(sig.Explicit[a]);
                         if (ins.Op == IrOp.CallInner)
                         {
-                            if (sig.Convention != V6CallConvention.Inner) throw Error("Inner call signature mismatch.");
+                            if (sig.Convention != AbiCallConvention.Inner) throw Error("Inner call signature mismatch.");
                             if (sig.Destination is { } dest) PopArg(dest);
                             if (stack == 0 || stacks[stack].Cell != new Cell(Kind.InnerOwner, sig.Key, ins.Symbol))
                                 throw Error("Inner call has no matching prepared owner.");
@@ -251,7 +250,7 @@ internal static class IrVerifier
                         }
                         else
                         {
-                            if (sig.Convention == V6CallConvention.Inner || sig.Destination is not null)
+                            if (sig.Convention == AbiCallConvention.Inner || sig.Destination is not null)
                                 throw Error("Invalid ordinary/external call signature.");
                             if (sig.Receiver is { } receiver) PopArg(receiver);
                             if (ins.Op == IrOp.CallImport)
@@ -297,7 +296,7 @@ internal static class IrVerifier
                     if (count > stacks[stack].Height) throw Error("Operand stack underflow.");
                     for (uint j = 0; j < count; j++) Pop(Kind.Value);
                 }
-                void PopArg(IrParameter p) => Pop(p.Mode == V6ArgumentMode.Row ? Kind.RowArg : Kind.Arg);
+                void PopArg(IrParameter p) => Pop(p.Mode == AbiArgumentMode.Row ? Kind.RowArg : Kind.Arg);
                 void CheckRead(uint role)
                 {
                     if (role is not (2 or 8)) throw Error("Invalid snapshot role.");
@@ -337,22 +336,22 @@ internal static class IrVerifier
     internal static void ValidateSignature(IrSignature s)
     {
         if (s.Explicit.Count > MaxLocals || !Enum.IsDefined(s.Convention) ||
-            (s.Convention == V6CallConvention.Ordinary && (s.Receiver is not null || s.Destination is not null)) ||
-            (s.Convention == V6CallConvention.External && (s.Receiver?.Mode != V6ArgumentMode.Ref || s.Destination is not null)) ||
-            (s.Convention == V6CallConvention.Inner && s.Receiver?.Mode != V6ArgumentMode.Ref) ||
-            s.Destination is { } d && (d.Mode != V6ArgumentMode.Ref || (d.Roles & V6Rights.Transfer) == 0))
+            (s.Convention == AbiCallConvention.Ordinary && (s.Receiver is not null || s.Destination is not null)) ||
+            (s.Convention == AbiCallConvention.External && (s.Receiver?.Mode != AbiArgumentMode.Ref || s.Destination is not null)) ||
+            (s.Convention == AbiCallConvention.Inner && s.Receiver?.Mode != AbiArgumentMode.Ref) ||
+            s.Destination is { } d && (d.Mode != AbiArgumentMode.Ref || (d.Roles & AbiRights.Transfer) == 0))
             throw new InvalidOperationException("Invalid ABI signature convention.");
         foreach (var p in s.Explicit.Concat(new[] { s.Receiver, s.Destination }.OfType<IrParameter>()))
         {
             if (p.Type.Kind is < 1 or > 9 || !Enum.IsDefined(p.Mode) ||
                 (p.Type.Kind == 9) != (p.Type.Name is not null && p.Type.Module is not null) ||
                 ((uint)p.Roles & ~1023u) != 0 ||
-                p.Mode == V6ArgumentMode.Value && (p.Type.Kind == 9 ||
-                    (p.Roles & ~(V6Rights.Read | V6Rights.Configure)) != 0) ||
-                p.Mode == V6ArgumentMode.Ref && (p.Type.Kind is not (6 or 9) || (p.Roles & V6Rights.Row) != 0) ||
-                p.Mode == V6ArgumentMode.Row && ((p.Roles & V6Rights.Row) == 0 ||
-                    (p.Roles & (V6Rights.Read | V6Rights.Configure)) == 0) ||
-                (p.Roles & V6Rights.Destroy) != 0 && (p.Roles & V6Rights.Configure) == 0)
+                p.Mode == AbiArgumentMode.Value && (p.Type.Kind == 9 ||
+                    (p.Roles & ~(AbiRights.Read | AbiRights.Configure)) != 0) ||
+                p.Mode == AbiArgumentMode.Ref && (p.Type.Kind is not (6 or 9) || (p.Roles & AbiRights.Row) != 0) ||
+                p.Mode == AbiArgumentMode.Row && ((p.Roles & AbiRights.Row) == 0 ||
+                    (p.Roles & (AbiRights.Read | AbiRights.Configure)) == 0) ||
+                (p.Roles & AbiRights.Destroy) != 0 && (p.Roles & AbiRights.Configure) == 0)
                 throw new InvalidOperationException("Invalid ABI signature parameter.");
         }
     }

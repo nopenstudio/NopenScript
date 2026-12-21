@@ -10,6 +10,7 @@ public enum V07TokenKind
     MacroName,
     KwOlustur,
     KwFiil,
+    KwSil,
     KwIse,
     KwDegil,
     KwTekrarla,

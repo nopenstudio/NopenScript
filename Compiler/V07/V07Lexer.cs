@@ -5,30 +5,34 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.V07;
 
 /// <summary>
-/// Single-pass UTF-8 scanner for NopenScript v0.7 natural Turkish frontend.
+/// Single-pass UTF-8 scanner for NopenScript.
 /// Normalizes attached curly apostrophe (’) to straight ('), forbids apostrophes
-/// inside macro names, and keeps character literals ('a') unambiguous.
+/// inside macro names, keeps character literals ('a') unambiguous, and applies
+/// optional N-way .nst operator replacement tables.
 /// </summary>
 public sealed class V07Lexer
 {
+    public const string UnicodeVersion = Unicode15.Version;
     private readonly SourceText source;
     private readonly string text;
+    private readonly NstTable table;
     private int cursor, bytes, line = 1, column = 1;
     private V07Token previous;
     private bool hasPrevious;
 
-    private V07Lexer(SourceText source)
+    private V07Lexer(SourceText source, NstTable? table)
     {
         this.source = source;
+        this.table = table ?? NstTable.Empty;
         text = source.Text;
         bytes = source.BomLength;
         cursor = bytes == 0 ? 0 : 1;
     }
 
-    public static ImmutableArray<V07Token> Lex(SourceText source)
+    public static ImmutableArray<V07Token> Lex(SourceText source, NstTable? table = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var lexer = new V07Lexer(source);
+        var lexer = new V07Lexer(source, table);
         var tokens = ImmutableArray.CreateBuilder<V07Token>();
         V07Token token;
         do
@@ -40,8 +44,30 @@ public sealed class V07Lexer
         return tokens.ToImmutable();
     }
 
-    public static bool IsReservedKeyword(string canonical) => canonical is
-        "oluştur" or "fiil" or "ise" or "değil" or "tekrarla" or "tut" or "ile" or "bu" or "doğru" or "yanlış";
+    public static bool TryResolveCoreKeyword(string canonical, out V07TokenKind kind)
+    {
+        kind = canonical switch
+        {
+            "oluştur" => V07TokenKind.KwOlustur,
+            "fiil" => V07TokenKind.KwFiil,
+            "sil" => V07TokenKind.KwSil,
+            "ise" => V07TokenKind.KwIse,
+            "değil" => V07TokenKind.KwDegil,
+            "tekrarla" => V07TokenKind.KwTekrarla,
+            "tut" => V07TokenKind.KwTut,
+            "ile" => V07TokenKind.KwIle,
+            "bu" => V07TokenKind.KwBu,
+            "doğru" => V07TokenKind.KwDogru,
+            "yanlış" => V07TokenKind.KwYanlis,
+            _ => V07TokenKind.Identifier
+        };
+        return kind != V07TokenKind.Identifier;
+    }
+
+    public static bool IsCoreKeyword(string canonical) => TryResolveCoreKeyword(canonical, out _);
+
+    public static bool IsReservedKeyword(string canonical, NstTable? table = null) =>
+        IsCoreKeyword(canonical) || (table is not null && table.ContainsAlias(canonical));
 
     private V07Token ReadNext()
     {
@@ -132,20 +158,8 @@ public sealed class V07Lexer
         var first = cursor;
         ReadWord();
         var canonical = Unicode15.Canonicalize(text[first..cursor]);
-        var kind = canonical switch
-        {
-            "oluştur" => V07TokenKind.KwOlustur,
-            "fiil" => V07TokenKind.KwFiil,
-            "ise" => V07TokenKind.KwIse,
-            "değil" => V07TokenKind.KwDegil,
-            "tekrarla" => V07TokenKind.KwTekrarla,
-            "tut" => V07TokenKind.KwTut,
-            "ile" => V07TokenKind.KwIle,
-            "bu" => V07TokenKind.KwBu,
-            "doğru" => V07TokenKind.KwDogru,
-            "yanlış" => V07TokenKind.KwYanlis,
-            _ => V07TokenKind.Identifier
-        };
+        if (!TryResolveCoreKeyword(canonical, out var kind) && !table.TryResolve(canonical, out kind))
+            kind = V07TokenKind.Identifier;
         return new(kind, new(start, Position), canonical, AdjacentToPrevious: adjacent);
     }
 
@@ -164,7 +178,7 @@ public sealed class V07Lexer
             var first = cursor;
             ReadWord();
             var word = Unicode15.Canonicalize(text[first..cursor]);
-            if (IsReservedKeyword(word))
+            if (IsReservedKeyword(word, table))
                 throw Error("E_TAG", $"Ayrılmış anahtar kelime ('{word}') değişken veya nesne adında kullanılamaz.", wordStart);
             if (canonical.Length != 0)
                 canonical.Append(' ');

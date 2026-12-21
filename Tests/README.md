@@ -1,8 +1,11 @@
-# Foundation smoke checks
+# NopenScript Verification Suites
 
-The checks are **build-only and CLI-only**. No source-language interpretation, bytecode execution, or GPU/kernel-related tests exist here.
+All suites target the unified `.ns` standard, ABI 1.1 bytecode, the `sil` operator, `.nst` operator replacement tables, and the C11 Runtime.
 
-- `bash Tests/smoke-compiler.sh`: builds a Release C# executable; verifies the exact `--version` response and rejects an unsupported option.
-- `bash Tests/smoke-runtime.sh`: CMake-configures and builds the C executable; CTest checks `--version` text and rejection of an unsupported option.
-
-The scripts can be run independently. CI runs them as separate jobs so a missing local .NET installation does not block C runtime tests.
+- `bash Tests/smoke-compiler.sh`: builds Release C# compiler, checks `--version`, and verifies rejection of unsupported options.
+- `dotnet run --project Tests/Lexer --configuration Release`: unit and conformance tests for UTF-8/BOM/Unicode 15 scanning, literals, `sil`, and `.nst` N-way / collision / negative validation.
+- `make -C Runtime CC=gcc clean all test cli-smoke`: builds and runs C11 Runtime unit tests (`test_mvp`, `test_embed`) and 14 CLI smoke fixtures under GCC ASan/UBSan.
+- `bash Tests/smoke-runtime.sh`: CMake/CTest build and smoke verification of `Runtime/`.
+- `node Tests/e2e-compiler-runtime.mjs`: live Compiler → C11 Runtime ABI 1.1 E2E suite (ROW ops, `sil`/DESTROY, trusted primitives, INNER/SELF/DESTINATION, CALL_STATIC, GLOBAL/POLICY, `.nbl` & `.npm2` native).
+- `node Tests/e2e-v07-runtime.mjs`: live unified `.ns` standard, `sil`, and `.nst` positive & negative E2E suite on the C11 Runtime.
+- `node Tests/e2e-cli-project.mjs`: one-command project CLI (`new`/`build`/`run`), `nopen.project.json`, `.nst` project integration, policy gating, and `E_SECURITY` path/symlink escape tests.

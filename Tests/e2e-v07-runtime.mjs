@@ -1,6 +1,6 @@
-// NS-COMPILER-1.0 Block B: NopenScript v0.7 Natural Turkish Frontend -> C11 Runtime (nopen-runtime) E2E Suite
-// Compiles genuine v0.7 .ns/.ns7 sources with Nopen.Compiler.dll --lang v0.7 into real .app/.nbl
-// packages and executes them directly on Runtime/build/nopen-runtime (ASan/UBSan C11 VM).
+// Unified NopenScript (.ns standard) + sil operator + .nst table -> C11 Runtime (nopen-runtime) E2E Suite
+// Compiles genuine .ns sources directly (no --lang, no .ns7) into real .app/.nbl packages
+// and executes them directly on Runtime/build/nopen-runtime (ASan/UBSan C11 VM).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,7 +13,7 @@ const runtimeBin = resolve(process.argv[3] ?? 'Runtime/build/nopen-runtime');
 const nativeSo = resolve(process.argv[4] ?? 'Runtime/build/libnopen_std_native.so');
 const nativeManifest = resolve(process.argv[5] ?? 'Runtime/fixtures/std_native.npm2');
 
-const workDir = mkdtempSync(join(tmpdir(), 'nopen-e2e-v07-runtime-'));
+const workDir = mkdtempSync(join(tmpdir(), 'nopen-e2e-standard-runtime-'));
 const nativeSha256 = createHash('sha256').update(readFileSync(nativeSo)).digest('hex');
 
 let passed = 0;
@@ -35,21 +35,21 @@ function runCompiler(cmd, sourcePath, extraArgs = []) {
   return p;
 }
 
-function compileV07(sourceName, sourceText, outName, extraArgs = [], { allowWarnings = false, useLangFlag = true } = {}) {
+function compileStandard(sourceName, sourceText, outName, extraArgs = [], { allowWarnings = false } = {}) {
   const srcPath = writeSource(sourceName, sourceText);
   const outPath = join(workDir, outName);
-  const args = ['-o', outPath, ...(useLangFlag ? ['--lang', 'v0.7'] : []), ...extraArgs];
+  const args = ['-o', outPath, ...extraArgs];
   const p = runCompiler('compile', srcPath, args);
-  assert.equal(p.status, 0, `v0.7 compile failed for ${sourceName}:\n${p.stderr}`);
+  assert.equal(p.status, 0, `compile failed for ${sourceName}:\n${p.stderr}`);
   if (!allowWarnings) {
     assert.equal(p.stderr, '', `Unexpected compiler stderr/warnings for ${sourceName}:\n${p.stderr}`);
   }
   const bytes = readFileSync(outPath);
   // Deterministic reproducibility check
   const twinPath = join(workDir, `twin_${outName}`);
-  const p2 = runCompiler('compile', srcPath, ['-o', twinPath, ...(useLangFlag ? ['--lang', 'v0.7'] : []), ...extraArgs]);
+  const p2 = runCompiler('compile', srcPath, ['-o', twinPath, ...extraArgs]);
   assert.equal(p2.status, 0, p2.stderr);
-  assert.deepEqual(readFileSync(twinPath), bytes, `Non-deterministic v0.7 output for ${outName}`);
+  assert.deepEqual(readFileSync(twinPath), bytes, `Non-deterministic output for ${outName}`);
   return { srcPath, outPath, bytes, stderr: p.stderr };
 }
 
@@ -101,7 +101,7 @@ function test(name, fn) {
 }
 
 try {
-  test('V07-01-HESAP-MAKINESI | Kalıcı Hesap, EkBakiye, Topla/Bol, Doğru/Yanlış, tekrarla, NPM2 yazdır', () => {
+  test('STD-01-HESAP-MAKINESI | Kalıcı Hesap, EkBakiye, Topla/Bol, Doğru/Yanlış, tekrarla, NPM2 yazdır', () => {
     const src = `
       // Kalıcı Hesap nesnesi ve tek değerli EkBakiye (tekrarla döngüsünde sıfırlanmaz)
       oluştur |Hesap|: {
@@ -157,7 +157,7 @@ try {
       }
     `;
 
-    const built = compileV07('hesap_makinesi.ns', src, 'hesap_makinesi.app', [
+    const built = compileStandard('hesap_makinesi.ns', src, 'hesap_makinesi.app', [
       '--module', 'hesapapp',
       '--optimize',
       '--native-manifest', nativeManifest,
@@ -167,7 +167,7 @@ try {
 
     const ops = parseCodeOps(built.bytes);
     assert.ok(ops.includes(0x40), 'Topla/Bol/Fark must emit CALL_STATIC (0x40)');
-    assert.ok(ops.includes(0x41), 'Konsol\'a ... yazdır must emit CALL_IMPORT (0x41)');
+    assert.ok(ops.includes(0x41), "Konsol'a ... yazdır must emit CALL_IMPORT (0x41)");
     assert.ok(ops.includes(0x0b), 'Konsol host ref must emit HOST_REF (0x0B)');
     assert.ok(ops.includes(0x32), 'tekrarla must emit REPEAT_MARK (0x32)');
     verifyPackage(built.outPath);
@@ -180,9 +180,14 @@ try {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[45, 25, 9, 0, 7, 4, 0x2a, [10, 20]]');
     assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:hesap_tamam"/);
+
+    // Verify removed --lang option is rejected with E_USAGE
+    const badLang = runCompiler('validate', built.srcPath, ['--lang', 'v6.0']);
+    assert.equal(badLang.status, 2, badLang.stderr);
+    assert.match(badLang.stderr, /E_USAGE/);
   });
 
-  test('V07-02-NOPEN-SHELL | Oturum iç fiilleri (fiil oluştur Yardim/Kapat), CALL_INNER, SELF, temiz döngü çıkışı', () => {
+  test('STD-02-NOPEN-SHELL | Oturum iç fiilleri (fiil oluştur Yardim/Kapat), CALL_INNER, SELF, temiz döngü çıkışı', () => {
     const src = `
       oluştur |Oturum|: {
         Acik: Doğru.
@@ -218,7 +223,7 @@ try {
       Konsol'a (Oturum'daki Son Mesaj) yazdır.
     `;
 
-    const built = compileV07('nopen_shell.ns', src, 'nopen_shell.app', [
+    const built = compileStandard('nopen_shell.ns', src, 'nopen_shell.app', [
       '--module', 'shellapp',
       '--native-manifest', nativeManifest,
       '--native-import', 'yazdır', 'demo', 'yazdır',
@@ -226,9 +231,9 @@ try {
     ]);
 
     const ops = parseCodeOps(built.bytes);
-    assert.ok(ops.includes(0x2b), 'Oturum\'u Yardim/Kapat must emit PREP_INNER (0x2B)');
-    assert.ok(ops.includes(0x43), 'Oturum\'u Yardim/Kapat must emit CALL_INNER (0x43)');
-    assert.ok(ops.includes(0x0d), 'bu\'daki inside inner verbs must emit SELF (0x0D)');
+    assert.ok(ops.includes(0x2b), "Oturum'u Yardim/Kapat must emit PREP_INNER (0x2B)");
+    assert.ok(ops.includes(0x43), "Oturum'u Yardim/Kapat must emit CALL_INNER (0x43)");
+    assert.ok(ops.includes(0x0d), "bu'daki inside inner verbs must emit SELF (0x0D)");
     assert.ok(ops.includes(0x32), 'loop block must emit REPEAT_MARK (0x32)');
     verifyPackage(built.outPath);
 
@@ -238,13 +243,11 @@ try {
       built.outPath,
     ]);
     assert.equal(run.status, 0, run.stderr);
-    // Iter 1: Adim==0 -> Oturum'u Yardim (Komut Sayisi=1, Acik=Doğru) -> tekrarla
-    // Iter 2: Adim==1 -> Oturum'u Kapat (Komut Sayisi=2, Acik=Yanlış) -> loop exits cleanly!
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[2, 0, "oturum_kapandi"]');
     assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:oturum_kapandi"/);
   });
 
-  test('V07-03-TURKCE-ADLAR-VE-YOK-ET | Boşluklu Türkçe adlar + Panel\'i yok et. + yıkım sonrası erişim reddi', () => {
+  test("STD-03-TURKCE-ADLAR-VE-SIL | Boşluklu Türkçe adlar + Panel'i sil. (DESTROY 0x15) + yıkım sonrası erişim reddi + eski yok et reddi", () => {
     const posSrc = `
       Toplam Puan: 10.
       Çalışma Ölçütü: 5.
@@ -253,21 +256,21 @@ try {
 
       oluştur |Panel|: 42.
       Panel'in değeri tut.
-      Panel'i yok et.
+      Panel'i sil.
 
       Toplam Puan tut.
       Kullanıcı Adı tut.
       Konsol'a Kullanıcı Adı yazdır.
     `;
 
-    const built = compileV07('turkce_yoket.ns', posSrc, 'turkce_yoket.app', [
+    const built = compileStandard('turkce_sil.ns', posSrc, 'turkce_sil.app', [
       '--module', 'turkceapp',
       '--native-manifest', nativeManifest,
       '--native-import', 'yazdır', 'demo', 'yazdır',
       '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
     ]);
     const ops = parseCodeOps(built.bytes);
-    assert.ok(ops.includes(0x15), 'Panel\'i yok et. must emit DESTROY (0x15)');
+    assert.ok(ops.includes(0x15), "Panel'i sil. must emit DESTROY (0x15)");
     verifyPackage(built.outPath);
 
     const run = runVm('run', [
@@ -279,32 +282,44 @@ try {
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[42, 15, "Öğrenci Şükrü"]');
     assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:Öğrenci Şükrü"/);
 
-    // Negative: accessing Panel after `Panel'i yok et.` -> runtime E_NULL (7), 0 side effects
+    // Negative A: accessing Panel after `Panel'i sil.` -> runtime E_NULL (7), 0 side effects
     const negSrc = `
       oluştur |Panel|: 42.
-      Panel'i yok et.
+      Panel'i sil.
       Panel'in değeri tut.
     `;
-    const negBuilt = compileV07('turkce_yoket_neg.ns', negSrc, 'turkce_yoket_neg.app', ['--module', 'turkceapp']);
+    const negBuilt = compileStandard('turkce_sil_neg.ns', negSrc, 'turkce_sil_neg.app', ['--module', 'turkceapp']);
     verifyPackage(negBuilt.outPath);
     const negRun = runVm('run', [negBuilt.outPath]);
     assert.equal(negRun.status, 12, negRun.stdout + negRun.stderr);
     assert.match(negRun.stderr, /abi=E_NULL\(7\)/);
     assert.equal(negRun.stdout, '');
 
-    // Negative: reserved keyword inside macro name rejected
-    const badKw = runCompiler('validate', writeSource('bad_kw.ns', 'oluştur |Toplam ise|.'), ['--lang', 'v0.7']);
-    assert.equal(badKw.status, 1, badKw.stderr);
-    assert.match(badKw.stderr, /E_TAG/);
+    // Negative B: legacy two-word `yok et` is removed and rejected
+    const oldYokEt = runCompiler('validate', writeSource('old_yoket.ns', "oluştur |Panel|: 42. Panel'i yok et."));
+    assert.equal(oldYokEt.status, 1, oldYokEt.stderr);
+    assert.match(oldYokEt.stderr, /E_UNRESOLVED/);
+
+    // Negative C: `sil` on pure data -> E_TYPE
+    const silPure = runCompiler('validate', writeSource('sil_pure.ns', "X: 5. X'i sil."));
+    assert.equal(silPure.status, 1, silPure.stderr);
+    assert.match(silPure.stderr, /E_TYPE/);
+
+    // Negative D: reserved keywords (`ise`, `sil`) inside macro name rejected
+    for (const bad of ['oluştur |Toplam ise|.', 'oluştur |sil|.']) {
+      const badKw = runCompiler('validate', writeSource('bad_kw.ns', bad));
+      assert.equal(badKw.status, 1, badKw.stderr);
+      assert.match(badKw.stderr, /E_TAG/);
+    }
   });
 
-  test('V07-04-SAF-VERI-UYARI-VE-NESNE-KORUMA | Saf veride uyarı (compile PASS) vs canlı NESNE matematik reddi', () => {
+  test('STD-04-SAF-VERI-UYARI-VE-NESNE-KORUMA | Saf veride uyarı (compile PASS) vs canlı NESNE matematik reddi', () => {
     const warnSrc = `
       Toplam Puan: 10.
       Toplam Puan: Toplam Puan'ın değeri + 5.
       Toplam Puan'ı tut.
     `;
-    const built = compileV07('saf_veri_uyari.ns', warnSrc, 'saf_veri_uyari.app', ['--module', 'warnapp'], {
+    const built = compileStandard('saf_veri_uyari.ns', warnSrc, 'saf_veri_uyari.app', ['--module', 'warnapp'], {
       allowWarnings: true,
     });
     assert.match(built.stderr, /warning W_PURE_DATA_ROLE: Saf veride güvenlik operatörü gerekmez\./);
@@ -314,8 +329,8 @@ try {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[15]');
 
-    // Also verify JSON diagnostics endpoint reports warning severity with exit code 0
-    const diag = runCompiler('diagnostics', built.srcPath, ['--lang', 'v0.7']);
+    // Verify JSON diagnostics endpoint reports warning severity with exit code 0
+    const diag = runCompiler('diagnostics', built.srcPath);
     assert.equal(diag.status, 0, diag.stderr);
     const items = JSON.parse(diag.stdout);
     assert.ok(items.length >= 2, `Expected warnings in diagnostics JSON, got: ${diag.stdout}`);
@@ -325,7 +340,7 @@ try {
     const badMath = runCompiler(
       'compile',
       writeSource('nesne_math_err.ns', 'oluştur |EkBakiye|: 100. Sonuc: EkBakiye + 5.'),
-      ['-o', join(workDir, 'nesne_math_err.app'), '--lang', 'v0.7']
+      ['-o', join(workDir, 'nesne_math_err.app')]
     );
     assert.equal(badMath.status, 1, badMath.stderr);
     assert.match(badMath.stderr, /E_TYPE/);
@@ -333,16 +348,15 @@ try {
     // Negative B: direct equality on live NESNE -> compile error E_TYPE
     const badEq = runCompiler(
       'validate',
-      writeSource('nesne_eq_err.ns', 'oluştur |EkBakiye|: 100. EkBakiye = 100 ise { 1 tut. }'),
-      ['--lang', 'v0.7']
+      writeSource('nesne_eq_err.ns', 'oluştur |EkBakiye|: 100. EkBakiye = 100 ise { 1 tut. }')
     );
     assert.equal(badEq.status, 1, badEq.stderr);
     assert.match(badEq.stderr, /E_TYPE/);
 
     // Positive contrast: live NESNE with 'nin değeri -> 0 warnings, PASS
-    const goodObj = compileV07(
+    const goodObj = compileStandard(
       'nesne_math_ok.ns',
-      'oluştur |EkBakiye|: 100. Sonuc: EkBakiye\'nin değeri + 5. Sonuc tut.',
+      "oluştur |EkBakiye|: 100. Sonuc: EkBakiye'nin değeri + 5. Sonuc tut.",
       'nesne_math_ok.app',
       ['--module', 'warnapp']
     );
@@ -351,28 +365,24 @@ try {
     assert.equal(extractLine(runGood.stdout, 'ROOT_OUTGOING:'), '[105]');
   });
 
-  test('V07-05-KESME-VE-NEGATIF | Değişken adında \' reddi, eğik ’ normalizasyonu PASS, \'a\' karakter sabiti PASS', () => {
-    // Negative 1: apostrophe inside macro declaration name
-    const negMacro = runCompiler('validate', writeSource('apos_macro.ns', "oluştur |Ali'nin Evi|."), ['--lang', 'v0.7']);
+  test("STD-05-KESME-VE-NEGATIF | Değişken adında ' reddi, eğik ’ normalizasyonu PASS, 'a' karakter sabiti PASS", () => {
+    const negMacro = runCompiler('validate', writeSource('apos_macro.ns', "oluştur |Ali'nin Evi|."));
     assert.equal(negMacro.status, 1, negMacro.stderr);
     assert.match(negMacro.stderr, /E_TAG/);
 
-    // Negative 2: apostrophe in variable name (invalid suffix)
-    const negVar = runCompiler('validate', writeSource('apos_var.ns', "Ali's: 5."), ['--lang', 'v0.7']);
+    const negVar = runCompiler('validate', writeSource('apos_var.ns', "Ali's: 5."));
     assert.equal(negVar.status, 1, negVar.stderr);
     assert.match(negVar.stderr, /E_PARSE/);
 
-    // Negative 3: bare genitive / curly apostrophe in variable name on LHS bind target
-    const negBind = runCompiler('validate', writeSource('apos_bind.ns', "Ali'nin: 5."), ['--lang', 'v0.7']);
+    const negBind = runCompiler('validate', writeSource('apos_bind.ns', "Ali'nin: 5."));
     assert.equal(negBind.status, 1, negBind.stderr);
     assert.match(negBind.stderr, /E_PARSE/);
 
-    const negBindMulti = runCompiler('validate', writeSource('apos_bind_multi.ns', "Ali’nin Evi: 5."), ['--lang', 'v0.7']);
+    const negBindMulti = runCompiler('validate', writeSource('apos_bind_multi.ns', "Ali’nin Evi: 5."));
     assert.equal(negBindMulti.status, 1, negBindMulti.stderr);
     assert.match(negBindMulti.stderr, /E_PARSE/);
 
-    // Negative 4: apostrophe in parameter name
-    const negParam = runCompiler('validate', writeSource('apos_param.ns', "oluştur |F|: Tam Sayı a'b { a tut. }"), ['--lang', 'v0.7']);
+    const negParam = runCompiler('validate', writeSource('apos_param.ns', "oluştur |F|: Tam Sayı a'b { a tut. }"));
     assert.equal(negParam.status, 1, negParam.stderr);
     assert.match(negParam.stderr, /E_PARSE/);
 
@@ -388,13 +398,13 @@ try {
       Oturum’u Artir.
       (Oturum’daki Puan + EkBakiye’nin değeri)’yi tut.
     `;
-    const curlyBuilt = compileV07('curly_apos.ns', curlySrc, 'curly_apos.app', ['--module', 'aposapp']);
+    const curlyBuilt = compileStandard('curly_apos.ns', curlySrc, 'curly_apos.app', ['--module', 'aposapp']);
     verifyPackage(curlyBuilt.outPath);
     const curlyRun = runVm('run', [curlyBuilt.outPath]);
     assert.equal(curlyRun.status, 0, curlyRun.stderr);
     assert.equal(extractLine(curlyRun.stdout, 'ROOT_OUTGOING:'), '[65]');
 
-    // Positive 2: character literals ('a', 'ç', 'x', 'z') do NOT collide with role apostrophes + .ns7 auto-detection
+    // Positive 2: character literals ('a', 'ç', 'x', 'z') do NOT collide with role apostrophes (.ns directly)
     const charSrc = `
       Harf: 'a'.
       Türkçe Harf: 'ç'.
@@ -406,17 +416,15 @@ try {
       Kutu'nun değeri tut.
       ('z')'yi tut.
     `;
-    const charBuilt = compileV07('char_literal.ns7', charSrc, 'char_literal.app', ['--module', 'charapp'], {
-      useLangFlag: false,
-    });
+    const charBuilt = compileStandard('char_literal.ns', charSrc, 'char_literal.app', ['--module', 'charapp']);
     verifyPackage(charBuilt.outPath);
     const charRun = runVm('run', [charBuilt.outPath]);
     assert.equal(charRun.status, 0, charRun.stderr);
     assert.equal(extractLine(charRun.stdout, 'ROOT_OUTGOING:'), '[U+0061, U+00E7, U+0078, U+007A]');
   });
 
-  test('V07-06-NBL-KUTUPHANE-VE-PARAMETRELI-IC-FIIL | v0.7 .nbl export/import + parametreli iç fiil çağrısı', () => {
-    const lib = compileV07(
+  test('STD-06-NBL-KUTUPHANE-VE-PARAMETRELI-IC-FIIL | .nbl export/import + parametreli iç fiil çağrısı', () => {
+    const lib = compileStandard(
       'mat_kutuphane.ns',
       'oluştur |Katla|: Tam Sayı sayi { (sayi * 2) tut. }',
       'mat_kutuphane.nbl',
@@ -424,7 +432,7 @@ try {
     );
     verifyPackage(lib.outPath);
 
-    const app = compileV07(
+    const app = compileStandard(
       'ekran_app.ns',
       `
         oluştur |Ekran|: {
@@ -456,7 +464,163 @@ try {
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[840, 1680]');
   });
 
-  console.log(`V07_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);
+  test('STD-07-NST-NWAY-AND-EMPTY | .nst N-yönlü eşleme (oluştur/create/yap, fiil/func, sil/destroy, tut/return, 200+ alias) + boş .nst', () => {
+    // 1. Empty .nst works cleanly in standard Turkish
+    const emptyTable = writeSource('empty.nst', '# yalnızca yorum\n\n   \n');
+    const emptyBuilt = compileStandard(
+      'empty_nst.ns',
+      "oluştur |Kutu|: 99. Kutu'nun değeri tut. Kutu'yu sil.",
+      'empty_nst.app',
+      ['--module', 'emptynst', '--table', emptyTable]
+    );
+    verifyPackage(emptyBuilt.outPath);
+    const emptyRun = runVm('run', [emptyBuilt.outPath]);
+    assert.equal(emptyRun.status, 0, emptyRun.stderr);
+    assert.equal(extractLine(emptyRun.stdout, 'ROOT_OUTGOING:'), '[99]');
+
+    // 2. N-way table with 200+ aliases for oluştur plus fiil/sil/ise/tekrarla/tut/değil/Doğru/Yanlış
+    const lines = [
+      '# N-yönlü .nst tablosu',
+      'oluştur create',
+      'oluştur yap',
+      'fiil func',
+      'sil destroy',
+      'tut return',
+      'ise if',
+      'değil not',
+      'tekrarla repeat',
+      'Doğru true',
+      'Yanlış false',
+    ];
+    for (let i = 0; i < 205; i++) lines.push(`oluştur maker${i}`);
+    const nwayTable = writeSource('nway.nst', lines.join('\n') + '\n');
+
+    const nwaySrc = `
+      oluştur |KutuA|: 10.
+      create |KutuB|: 20.
+      yap |KutuC|: 30.
+      maker204 |Panel|: {
+        Sayi: 0.
+        Acik: true.
+        fiil oluştur |ArtirTr|: {
+          bu'daki Sayi: bu'daki Sayi + 1.
+        }
+        func create |ArtirEn|: {
+          bu'daki Sayi: bu'daki Sayi + 2.
+        }
+        func yap |KapatMix|: {
+          bu'daki Acik: false.
+        }
+      }
+
+      {
+        Adim: Panel'daki Sayi.
+        Adim = 0 if {
+          Panel'i ArtirTr.
+        }
+        Adim = 1 ise {
+          Panel'i ArtirEn.
+        }
+        Adim = 3 if {
+          Panel'i KapatMix.
+        }
+        Panel'daki Acik if repeat.
+      }
+
+      Panel'daki Acik not if {
+        Toplam: KutuA'nın değeri + KutuB'nin değeri + KutuC'nin değeri + Panel'daki Sayi.
+        Toplam return.
+        KutuA'yı sil.
+        KutuB'yi destroy.
+        "ok" tut.
+      }
+    `;
+
+    const nwayBuilt = compileStandard('nway_test.ns', nwaySrc, 'nway_test.app', [
+      '--module', 'nwayapp',
+      '--table', nwayTable,
+    ]);
+    const ops = parseCodeOps(nwayBuilt.bytes);
+    assert.ok(ops.includes(0x15), 'both sil and destroy must emit DESTROY (0x15)');
+    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'inner verbs via fiil oluştur / func create / func yap must emit PREP_INNER/CALL_INNER');
+    verifyPackage(nwayBuilt.outPath);
+
+    const nwayRun = runVm('run', [nwayBuilt.outPath]);
+    assert.equal(nwayRun.status, 0, nwayRun.stderr);
+    // KutuA(10) + KutuB(20) + KutuC(30) + Panel.Sayi(3) = 63
+    assert.equal(extractLine(nwayRun.stdout, 'ROOT_OUTGOING:'), '[63, "ok"]');
+
+    // Verify destroy alias actually destroys live object at runtime -> E_NULL (7)
+    const destroyAfter = compileStandard(
+      'nway_destroy_neg.ns',
+      "create |Kutu|: 5. Kutu'yu destroy. Kutu'nun değeri return.",
+      'nway_destroy_neg.app',
+      ['--module', 'nwayapp', '--table', nwayTable]
+    );
+    const negRun = runVm('run', [destroyAfter.outPath]);
+    assert.equal(negRun.status, 12, negRun.stdout + negRun.stderr);
+    assert.match(negRun.stderr, /abi=E_NULL\(7\)/);
+  });
+
+  test('STD-08-NST-NEGATIF | Çakışma ("İki aynı operatör adı bulunamaz"), yasak karakter, 3 sütun, bilinmeyen operatör, ayrılmış kelime reddi', () => {
+    const okSrc = writeSource('simple.ns', '1 tut.');
+
+    // 1. Duplicate binder in same table
+    const dupTable = writeSource('dup.nst', 'oluştur create\nsil create\n');
+    let res = runCompiler('validate', okSrc, ['--table', dupTable]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.ok(res.stderr.includes('İki aynı operatör adı bulunamaz'), res.stderr);
+
+    // 2. Binder colliding with canonical operator name
+    const canonColTable = writeSource('canon_col.nst', 'oluştur tut\n');
+    res = runCompiler('validate', okSrc, ['--table', canonColTable]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.ok(res.stderr.includes('İki aynı operatör adı bulunamaz'), res.stderr);
+
+    // 3. Forbidden apostrophe (straight & curly)
+    const aposTable1 = writeSource('apos1.nst', "oluştur don't\n");
+    res = runCompiler('validate', okSrc, ['--table', aposTable1]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /E_TABLE/);
+
+    const aposTable2 = writeSource('apos2.nst', 'oluştur don’t\n');
+    res = runCompiler('validate', okSrc, ['--table', aposTable2]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /E_TABLE/);
+
+    // 4. 3 columns & 1 column
+    const threeCols = writeSource('three.nst', 'oluştur create extra\n');
+    res = runCompiler('validate', okSrc, ['--table', threeCols]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /E_TABLE/);
+
+    const oneCol = writeSource('one.nst', 'oluştur\n');
+    res = runCompiler('validate', okSrc, ['--table', oneCol]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /E_TABLE/);
+
+    // 5. Unknown canonical operator
+    const unknownOp = writeSource('unknown.nst', 'bilinmeyen alias\n');
+    res = runCompiler('validate', okSrc, ['--table', unknownOp]);
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /E_TABLE/);
+
+    // 6. .nst binder cannot be used as variable or live object name
+    const validTable = writeSource('valid.nst', 'oluştur create\ntut return\nsil destroy\n');
+    const binderAsVar = runCompiler('validate', writeSource('binder_var.ns', 'create: 10.'), ['--table', validTable]);
+    assert.equal(binderAsVar.status, 1, binderAsVar.stderr);
+    assert.match(binderAsVar.stderr, /E_PARSE/);
+
+    const binderAsVar2 = runCompiler('validate', writeSource('binder_var2.ns', 'return: 10.'), ['--table', validTable]);
+    assert.equal(binderAsVar2.status, 1, binderAsVar2.stderr);
+    assert.match(binderAsVar2.stderr, /E_PARSE/);
+
+    const binderAsObj = runCompiler('validate', writeSource('binder_obj.ns', 'oluştur |destroy|: 10.'), ['--table', validTable]);
+    assert.equal(binderAsObj.status, 1, binderAsObj.stderr);
+    assert.match(binderAsObj.stderr, /E_TAG/);
+  });
+
+  console.log(`STD_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);
   if (failed !== 0) process.exit(1);
 } finally {
   rmSync(workDir, { recursive: true, force: true });

@@ -1,47 +1,52 @@
-# Nopen Script — Foundation decisions (NS-001)
+# NopenScript — Dil Sözleşmesi ve Mimari Temel (NS-STANDARD-NST)
 
-Status: **architecture foundation, no executable language implementation**. This document records approved directions without inventing unfinished syntax or runtime semantics.
+Durum: **Tek standart `.ns` sözleşmesi (ABI 1.1 + `.nst` N-yönlü operatör tablosu)**. Eski v6.0 ön yüz modu, `--lang` sürüm dallanması ve `.ns7` uzantı ayrımı kaldırılmıştır; tüm `.ns` dosyaları doğrudan ve varsayılan olarak bu standartla derlenir.
 
-## Confirmed decisions
+## 1. Bileşen Sınırı
 
-### Component boundary
-- **Nopen Compiler is written in C#**. Its responsibility is to analyze and compile source files. It does **not** interpret source programs.
-- **Nopen Runtime is written in C**. It will execute *compiled operations* and must not parse/interpret Turkish source syntax.
-- The Compiler will resolve source operator symbols and aliases defined using `.no` operator files. The Runtime will dispatch **numeric operation codes**. A C `switch/case` structure is the planned basic opcode-dispatch mechanism. **Neither opcode definitions nor an executor are implemented in NS-001.**
-- `.ns` is the source file extension, `.no` denotes operator files, and `Project.xml` is the project configuration filename. File schemas are not specified here.
-- The designated compilation output names are `.app`, `.nbl` (Nopen Bytecode Library) and `.hardapp` (native machine-code target). **Their internal formats, ABI, and implementation details remain unapproved.**
+- **Nopen Compiler (`Compiler/`, C# / .NET 10):** `.ns` kaynak kodunu ve isteğe bağlı `.nst` operatör tablosunu çözümler, doğrular ve ABI 1.1 ikili paketlerini (`.app`, `.nbl`) üretir. Kaynak kodu yorumlamaz.
+- **Nopen Runtime (`Runtime/`, C11):** Yalnızca doğrulanmış ABI 1.1 sayısal işlem kodlarını (`.app`, `.nbl`, `.npm2`) yürütür; Türkçe kaynak sözdizimi ayrıştırmaz.
+- **Tek kaynak uzantısı:** `.ns`. Operatör değiştirme tablosu uzantısı: `.nst`. Proje manifesti: `nopen.project.json`.
 
-### Values and operations
-- **Every variable is a list.** A newly created variable starts as an **empty list**.
-- Seven data types are planned: **Ondalıklı Sayı**, **Tam Sayı**, **Byte**, **Yazı**, **Karakter**, **Komut**, **Liste**. This list does not prescribe a concrete memory representation or conversion policy.
-- Adding an empty list produces an **error**. Whether execution terminates depends on error-handling rules yet to be established.
-- When adding two lists that **both contain exactly one element**, the operation is defined according to the element types. If **either list has multiple elements**, addition concatenates the lists. This does not define conversion rules or the behavior of every possible element-type pair.
-- Temporary operation results reside on a **stack**; unretained results are cleaned up when appropriate. The exact lifetime and ownership rules are not finalized.
+## 2. Üç Temel Kavram: Nesne – Veri – Operatör
 
-### Recognized operators and notation
-| Source form | Approved intent |
-| --- | --- |
-| `&` | variable creation |
-| `:` | assignment |
-| `=` | exact value equality |
-| `;` | terminates data of type **Komut** |
-| `>>`, `<<` | operators for element-bearing lists / function calls |
-| `ile` | alias that may be used for the `>>` / `<<` family, resolved by Compiler |
-| `tut` | exists; detailed semantics not yet approved |
+### 2.1. Veri (Saf Veri)
+- Doğrudan `:` ile bağlanan değer odaklı değişkenlerdir (`Toplam Puan: 42.`, `Devam: Doğru.`, `Kullanıcı Adı: "Ali".`).
+- Boşluklu çok kelimeli Türkçe isimler desteklenir. Değişken, nesne ve parametre adlarında kesme işareti (`'` / `’`) kesinlikle yasaktır.
+- Saf veride gereksiz rol eki kullanımı derlemeyi durdurmaz; `W_PURE_DATA_ROLE` (`Saf veride güvenlik operatörü gerekmez.`) uyarısı üretir.
 
-This table does **not** establish precedence, associativity, tokenization, grammar, operand rules, or instruction encoding.
+### 2.2. Nesne (Canlı NESNE)
+- `oluştur |Ad|.`, `oluştur |Ad|: <değer>.` veya `oluştur |Ad|: { ... }` ile oluşturulan kalıcı, durumlu varlıklardır (`tekrarla.` döngülerinde `IS_INIT`/`HAS_CHILD` korumasıyla yeniden sıfırlanmaz).
+- İç fiiller canlı nesne gövdesi içinde `fiil oluştur |Ad|: ... { ... }` ile tanımlanır (`PREP_INNER` / `CALL_INNER` / `SELF`).
+- Canlı nesneler doğrudan matematik/eşitlik işlemine sokulamaz (`E_TYPE`); kesme işaretiyle ayrılan 5 rol ekiyle erişilir:
+  - **Okuma (Read):** `'ın/'in/'un/'ün/'nın/'nin/'nun/'nün değeri`
+  - **Giriş (Enter):** `'daki/'deki/'taki/'teki/'ndaki/'ndeki <Alan>`
+  - **Aktarım (Transfer):** `'a/'e/'ya/'ye`
+  - **Yapılandırma (Configure):** `'ı/'i/'u/'ü/'yı/'yi/'yu/'yü/'nı/'ni/'nu/'nü`
+  - **İçerik/Kaynak (Inner):** `'dan/'den/'tan/'ten/'ndan/'nden`
+  - Eğik kesme işareti (`’`) otomatik olarak düz kesmeye (`'`) normalize edilir; karakter sabitleri (`'a'`) ile çakışmaz.
+- **Yıkım (`sil`):** Canlı nesneler tek kelimeli **`sil`** operatörü ile yok edilir (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`). Yıkım sonrası erişim C11 Runtime'da `E_NULL (7)` hatasıyla reddedilir. Eski iki kelimeli `yok et` yazımı kaldırılmıştır.
 
-## Open architectural questions (not to implement yet)
+### 2.3. Operatör (Çekirdek Tek Kelimeli Anahtar Kelimeler)
+- Lexer'daki tek kelimeli çekirdek operatörler:
+  `oluştur`, `fiil`, `sil`, `ise`, `tekrarla`, `tut`, `değil`, `Doğru`, `Yanlış` (ayrıca bağlaç/öz-alıcı çekirdek kelimeleri `ile`, `bu`).
+- `fiil oluştur` ayrı birleşik bir operatör değildir; iki tekil operatörün (`fiil` + `oluştur`) yan yana çalışmasıdır. Bu sayede `.nst` tablosunda ayrı ayrı yeniden adlandırılabilir (`func create`, `func yap`, `fiil create` vb.).
 
-1. Exact grammar and parsing of operators, including `>>`, `<<`, `ile`, `;` and the relationship between a `Komut` value and a callable function.
-2. The detailed behavior of `tut`; equality edge cases; precedence; scope and assignment rules.
-3. Valid type-pair addition operations and coercion, overflow, precision, character and byte rules; nested-list concatenation details.
-4. Error representation, error handling/recovery, and when errors terminate execution.
-5. Concrete list/value representation and stack ownership, retained-result rules, cleanup, and memory safety.
-6. Numeric opcode assignments, bytecode format, module interface, dispatch semantics, and compiler/runtime compatibility.
-7. Internal formats and portability contracts for `.app`, `.nbl`, `.hardapp`; platform-specific native ABI and artifact packaging.
-8. Schemas for `.no` and `Project.xml`, how aliases are defined and loaded, and any project/build dependency rules.
+## 3. `.nst` (Nopen Script Table — N-Yönlü Operatör Değiştirme Tablosu)
 
-## NS-001 scope boundaries
+- **Dosya biçimi:** Düz metin UTF-8 (`.nst`). Boş satırlar ve `#` ile başlayan yorum satırları yok sayılır.
+- **Satır sözdizimi:** Her geçerli satır tam olarak 2 alan içerir: `<kanonik_operatör> <bağlayıcı>` (ör. `oluştur create`).
+- **Katı doğrulama:**
+  - Operatör ve bağlayıcı adları boşluk, `\n` veya kesme işareti (`'` / `’`) içeremez; 2'den az veya fazla sütun içeren satırlar `E_TABLE` derleme hatasıdır.
+  - Bilinmeyen bir kanonik operatör yazılırsa `E_TABLE` derleme hatası verilir.
+- **N-yönlü eşleme:** Orijinal Türkçe kanonik operatör her zaman geçerli kalır. Aynı operatöre sınırsız sayıda (2, 10, 200+) farklı bağlayıcı tanımlanabilir; tümü Lexer aşamasında kanonik operatör token'ına iner.
+- **Çakışma kuralı:** Aynı bağlayıcı adı tabloda birden fazla kez kullanılırsa veya mevcut herhangi bir kanonik operatör adıyla çakışırsa derleyici tam olarak **`İki aynı operatör adı bulunamaz`** hata mesajıyla durur.
+- **Ayrılmış kelime kuralı:** `.nst` ile tanımlanan her bağlayıcı o derlemede ayrılmış anahtar kelime sayılır; değişken, nesne, alan veya parametre adı olarak kullanılamaz.
 
-This PR creates only compilable **CLI scaffolds**, version commands, documentation, smoke tests, and CI. It does **not** add a lexer, parser, interpreter, virtual machine, bytecode executor, or example language execution. The version string `0.0.0-foundation` is a CLI scaffold marker rather than an approved language specification version.
+## 4. Proje ve Güvenlik Sözleşmesi (`nopen.project.json`)
+
+- `nopen new <proje_adı>` komutu `nopen.project.json`, `src/main.ns`, boş bir `nopen.nst` ve `libs/`, `assets/`, `build/` klasörlerini oluşturur.
+- `nopen.project.json` içinde `"table": "nopen.nst"` isteğe bağlıdır; dosya boşsa veya yoksa standart Türkçe çalışır. Eski manifestlerdeki `"lang": "v0.7"` alanı hata vermeden açılır.
+- Tekil derleme komutunda `--table <dosya.nst>` bayrağı desteklenir.
+- **Yol güvenliği (`E_SECURITY`):** `entry`, `table`, `libsDir`, `assetsDir` ve `outDir` alanları proje kökü içinde göreceli yol olmak zorundadır; mutlak yollar, `..` traversal girişimleri ve proje dışına bakan symlink'ler `E_SECURITY` ile reddedilir.
+- Manifestteki host politikaları varsayılan olarak reddedilir (`E_PERMISSION`); yalnızca açık `--allow-manifest-policies` veya `--allow-policy <spec>` bayraklarıyla etkinleştirilir.
