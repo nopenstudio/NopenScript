@@ -1,0 +1,583 @@
+using System.Globalization;
+using Nopen.Compiler.Syntax;
+
+namespace Nopen.Compiler.Binding;
+
+internal static partial class V6StaticBinder
+{
+    private sealed partial class Analysis
+    {
+        private V6BoundNode Literal(SyntaxToken token)
+        {
+            var span = token.Span;
+            var raw = Raw(span);
+            var value = token.Kind switch
+            {
+                TokenKind.IntegerLiteral when long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var integer)
+                    => new V6BoundValue(V6ValueKind.Int, integer),
+                TokenKind.DecimalLiteral when double.TryParse(raw, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var dec) && double.IsFinite(dec)
+                    => new V6BoundValue(V6ValueKind.Decimal, dec),
+                TokenKind.ByteLiteral when byte.TryParse(raw.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var octet)
+                    => new V6BoundValue(V6ValueKind.Byte, octet),
+                TokenKind.CharacterLiteral => new V6BoundValue(V6ValueKind.Character, token.Literal!.Value.DecodedText),
+                TokenKind.TextLiteral => new V6BoundValue(V6ValueKind.Text, token.Literal!.Value.DecodedText),
+                _ => throw work.Error("binder", "E_RANGE", "Literal is outside its static type range.", span)
+            };
+            return new(V6BoundKind.Literal, span, value, []);
+        }
+
+        private V6BoundNode Negate(V6SyntaxCandidate whole, V6SyntaxCandidate op, V6SyntaxCandidate operand,
+            Scope scope, Frame? frame, int depth)
+        {
+            // The exceptional magnitude is admitted only down the single-child
+            // unary -> postfix -> primary -> literal chain of a direct operand.
+            var direct = operand;
+            foreach (var expected in new[] { "unary", "postfix", "primary", "literal" })
+            {
+                if (direct.Category != expected)
+                    break;
+                using var families = packed.Of(direct).GetEnumerator();
+                if (!families.MoveNext() || families.Current.Length != 1)
+                    break;
+                var only = families.Current[0];
+                if (families.MoveNext())
+                    break;
+                direct = only;
+            }
+            if (direct.Category == "INT" && Raw(direct.Span) == "9223372036854775808")
+                return new(V6BoundKind.Unary, whole.Span, new(V6ValueKind.Int, long.MinValue), [],
+                    "MINUS", op.Span);
+
+            var input = BindConstrained(operand, scope, frame, depth, candidate =>
+            {
+                if (candidate.Value.Kind != V6ValueKind.Unknown && !V6Arithmetic.Numeric(candidate.Value.Kind))
+                    throw work.Error("binder", "E_TYPE", "Negation requires a numeric singleton.", op.Span);
+            });
+            return Negated(whole.Span, op.Span, input);
+        }
+
+        private V6BoundNode Negated(SourceSpan whole, SourceSpan op, V6BoundNode input)
+        {
+            var value = V6Arithmetic.Evaluate("MINUS", input.Value, null, op, work);
+            return new V6BoundNode(V6BoundKind.Unary, whole, value, [input], "MINUS", op)
+            {
+                ScalarOnly = true, HasFlowEffects = input.HasFlowEffects,
+                Provenance = new(V6CarrierSafety.KnownSafe, whole, null, null)
+            };
+        }
+
+        private V6BoundNode FoldChain(V6SyntaxCandidate[] children, Scope scope, Frame? frame, int depth)
+        {
+            try { return FoldUniqueChain(children,scope,frame,depth); }
+            catch (V6BindFailure error) when (children.Length > 1 && error.Diagnostic.Code == "E_AMBIG")
+            {
+                return ConstrainBinary(children,scope,frame,depth);
+            }
+        }
+
+        private V6BoundNode ConstrainBinary(V6SyntaxCandidate[] parts, Scope scope, Frame? frame, int depth)
+        {
+            V6BoundNode? chosen = null;
+            foreach (var candidate in ChainAlternatives(parts,scope,frame,depth))
+            {
+                if (chosen is not null && Divergence(chosen,candidate) is { } difference)
+                    throw work.Error("binder","E_AMBIG","Distinct statically viable operands.",difference);
+                chosen ??= candidate;
+            }
+            return chosen ?? throw work.Error("binder","E_TYPE","No typed operand pair.",parts[1].Span);
+        }
+
+        private IReadOnlyList<V6BoundNode> ChainAlternatives(V6SyntaxCandidate[] parts,Scope scope,Frame? frame,int depth)
+        {
+            IReadOnlyList<V6BoundNode> preceding = OperandAlternatives(parts[0],scope,frame,depth).ToArray();
+            for (var i=1;i<parts.Length;i+=2)
+            {
+                var op = parts[i];
+                var rightSyntax = parts[i+1];
+                V6BoundNode[]? pure = null;
+                var next = new List<V6BoundNode>();
+                V6BindFailure? error = null;
+                foreach (var candidate in preceding)
+                {
+                    var left = Consume(candidate);
+                    var right = MayWrite(left)
+                        ? Following(left, () => OperandAlternatives(rightSyntax,scope,frame,depth).Select(Consume).ToArray())
+                        : pure ??= OperandAlternatives(rightSyntax,scope,frame,depth).Select(Consume).ToArray();
+                    foreach (var operand in right)
+                    {
+                        work.Charge(op.Span);
+                        try { next.Add(Binary(left,op,operand)); }
+                        catch (V6BindFailure failure) when (failure.Diagnostic.Code != "E_RESOURCE")
+                        {
+                            if (error is null || Compare(failure,error)<0)
+                                error=failure;
+                        }
+                    }
+                }
+                if (next.Count==0)
+                    throw error ?? work.Error("binder","E_TYPE","No typed operand pair.",op.Span);
+                preceding=next;
+            }
+            return preceding;
+        }
+
+        private IEnumerable<V6BoundNode> OperandAlternatives(V6SyntaxCandidate node, Scope scope, Frame? frame, int depth)
+        {
+            work.Charge(node.Span);
+            if (depth >= 192)
+                throw work.Error("binder","E_RESOURCE","Static operand nesting limit exceeded.",node.Span);
+            if (node.Surface is not null)
+            {
+                var terminal = TryBind(() => Node(node,scope,frame,depth));
+                if (terminal is not null)
+                    yield return terminal;
+                yield break;
+            }
+            foreach (var family in packed.Of(node))
+            {
+                if (node.Category == "group")
+                {
+                    foreach (var value in OperandAlternatives(family[1],scope,frame,depth+1))
+                        yield return Group(node.Span, value);
+                }
+                else if (node.Category == "unary" && family.Length == 2)
+                {
+                    foreach (var operand in OperandAlternatives(family[1], scope, frame, depth + 1))
+                    {
+                        var candidate = TryBind(() => Negated(node.Span, family[0].Span, Consume(operand)));
+                        if (candidate is not null)
+                            yield return candidate;
+                    }
+                }
+                else if (family.Length>1 && node.Category is "sum" or "product")
+                {
+                    foreach (var candidate in ChainAlternatives(family,scope,frame,depth+1))
+                        yield return candidate;
+                }
+                else if (family.Length == 1 && node.Category is "expression" or "equality" or "grouping" or "sum" or "product" or "unary" or "postfix" or "primary" or "operand")
+                {
+                    foreach (var alternative in OperandAlternatives(family[0],scope,frame,depth+1))
+                        yield return alternative;
+                }
+                else
+                {
+                    var selected = TryBind(() => Production(node,family,scope,frame,depth+1));
+                    if (selected is not null)
+                        yield return selected;
+                }
+            }
+        }
+
+        private V6BoundNode BindConstrained(V6SyntaxCandidate node,Scope scope,Frame? frame,int depth,
+            Action<V6BoundNode> require)
+        {
+            try
+            {
+                var result = Consume(Node(node,scope,frame,depth));
+                require(result);
+                return result;
+            }
+            catch (V6BindFailure error) when (error.Diagnostic.Code == "E_AMBIG")
+            {
+                V6BoundNode? selected = null;
+                V6BindFailure? rejected = null;
+                foreach (var possibility in OperandAlternatives(node,scope,frame,depth))
+                {
+                    var candidate = Consume(possibility);
+                    try { require(candidate); }
+                    catch (V6BindFailure failure) when (failure.Diagnostic.Code != "E_RESOURCE")
+                    {
+                        rejected ??= failure;
+                        continue;
+                    }
+                    if (selected is not null && Divergence(selected,candidate) is { } span)
+                        throw work.Error("binder","E_AMBIG","Distinct operands satisfy the static constraint.",span);
+                    selected ??= candidate;
+                }
+                return selected ?? throw rejected ?? error;
+            }
+        }
+
+        private static V6BoundNode? TryBind(Func<V6BoundNode> bind)
+        {
+            try { return bind(); }
+            catch (V6BindFailure failure) when (failure.Diagnostic.Code is not ("E_RESOURCE" or "E_AMBIG" or "E_BINDER_UNSUPPORTED"))
+            { return null; }
+        }
+
+        private V6BoundNode FoldUniqueChain(V6SyntaxCandidate[] children, Scope scope, Frame? frame, int depth)
+        {
+            var result = Node(children[0], scope, frame, depth);
+            List<string>? text = null;
+            int length = 0;
+            for (var index = 1; index < children.Length; index += 2)
+            {
+                var op = children[index];
+                // Value reads are part of operand evaluation, not delayed
+                // until after the right operand has executed its effects.
+                result = Consume(result);
+                var right = Following(result, () => Consume(Node(children[index + 1], scope, frame, depth)));
+                if (op.Category == "PLUS" && right.Value is { Kind:V6ValueKind.Text, Constant:string suffix } &&
+                    (text is not null || result.Value is { Kind:V6ValueKind.Text, Constant:string }))
+                {
+                    if (text is null)
+                    {
+                        var prefix = (string)result.Value.Constant!;
+                        text = [prefix];
+                        length = prefix.Length;
+                    }
+                    work.ChargeLength(op.Span,suffix.Length);
+                    if (suffix.Length > int.MaxValue - length)
+                        throw work.Error("binder","E_RESOURCE","Text constant exceeds supported length.",op.Span);
+                    length += suffix.Length;
+                    text.Add(suffix);
+                    result = new(V6BoundKind.Binary,new(result.Span.Start,right.Span.End),
+                        new(V6ValueKind.Text),[result,right],op.Category,op.Span)
+                    { HasFlowEffects = result.HasFlowEffects || right.HasFlowEffects };
+                    continue;
+                }
+                Finish();
+                result = Binary(result,op,right);
+            }
+            Finish();
+            return result;
+
+            void Finish()
+            {
+                if (text is null)
+                    return;
+                work.ChargeLength(result.Span,length);
+                result = result with { Value = new(V6ValueKind.Text,string.Concat(text)) };
+                text = null;
+                length = 0;
+            }
+        }
+
+        private static V6BoundNode Group(SourceSpan span, V6BoundNode child) =>
+            new(V6BoundKind.Group, span, child.Value, [child], Route: child.Route,
+                Borrowed: child.Borrowed, ListCount: child.ListCount, BorrowFrameId: child.BorrowFrameId)
+            { Provenance = child.CarrierProof, AliasCeilings = child.AliasCeilings, HasFlowEffects = child.HasFlowEffects,
+                PayloadShape = child.PayloadShape, SelectionAlternatives = child.SelectionAlternatives,
+                SelectedCarrier = child.SelectedCarrier, OperationBinding = child.OperationBinding,
+                LocatorRoute = child.LocatorRoute, RequiresEscapeValidation = child.RequiresEscapeValidation,
+                ScalarOnly = child.ScalarOnly, AuthorityMask = child.AuthorityMask,
+                OwnerAuthorityMask = child.OwnerAuthorityMask, SelectionOwnerRoute = child.SelectionOwnerRoute };
+
+        private V6BoundNode Binary(V6BoundNode left, V6SyntaxCandidate op, V6BoundNode right)
+        {
+            var span = new SourceSpan(left.Span.Start, right.Span.End);
+            var kind = op.Category;
+            left = Consume(left);
+            right = Consume(right);
+            var children = new[] { left, right };
+            V6BoundNode Make(V6BoundValue value) => new(V6BoundKind.Binary, span, value, children, kind, op.Span)
+            { HasFlowEffects = left.HasFlowEffects || right.HasFlowEffects };
+             var a = left.Value;
+            var b = right.Value;
+            if (kind == "PLUS" && (a.Kind == V6ValueKind.List || b.Kind == V6ValueKind.List ||
+                a.Kind == V6ValueKind.Unknown && !left.ScalarOnly ||
+                b.Kind == V6ValueKind.Unknown && !right.ScalarOnly ||
+                left.SelectionAlternatives is not null || right.SelectionAlternatives is not null))
+            {
+                if (V6CarrierProjection.AdditionShape(Make(new(V6ValueKind.Unknown)), left, right, work) is { } relation)
+                    return relation;
+            }
+            // A known Command is noncomparable even when the other operand
+            // is dynamic. Nested live reference payloads are checked by B3
+            // after operand effects, not from an older B2 aggregate witness.
+            if (kind == "EQ" && a.Kind != V6ValueKind.Null && b.Kind != V6ValueKind.Null &&
+                (V6EqualityTypes.ContainsCommand(left, work, inspectReferences: false) ||
+                 V6EqualityTypes.ContainsCommand(right, work, inspectReferences: false)))
+                throw work.Error("binder", "E_TYPE", "Commands cannot be compared.", op.Span);
+            if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
+                return Make(new(kind == "EQ" ? V6ValueKind.Int : V6ValueKind.Unknown)) with
+                { ScalarOnly = true, Provenance = new(V6CarrierSafety.KnownSafe, span, null, null) };
+            if (a.Kind == V6ValueKind.Null || b.Kind == V6ValueKind.Null)
+                throw work.Error("binder", "E_NULL", "Cannot consume a null value.", op.Span);
+            if (kind == "EQ")
+                return Make(V6Arithmetic.EvaluateEquality(a, b, op.Span, work));
+            if (kind == "PLUS" && (a.Kind == V6ValueKind.List || b.Kind == V6ValueKind.List))
+            {
+                if (a.Kind == V6ValueKind.List && ListLength(left) == 0 ||
+                    b.Kind == V6ValueKind.List && ListLength(right) == 0)
+                    throw work.Error("binder", "E_EMPTY", "Cannot add an empty list.", op.Span);
+                if (a.Kind == V6ValueKind.List)
+                    a = SelectedElement(left,1)?.Value ?? a.Items?.FirstOrDefault() ?? new(V6ValueKind.Unknown);
+                if (b.Kind == V6ValueKind.List)
+                    b = SelectedElement(right,1)?.Value ?? b.Items?.FirstOrDefault() ?? new(V6ValueKind.Unknown);
+                if (a.Kind == V6ValueKind.Unknown || b.Kind == V6ValueKind.Unknown)
+                    return Make(new(V6ValueKind.Unknown)) with
+                    { ScalarOnly = true, Provenance = new(V6CarrierSafety.KnownSafe, span, null, null) };
+            }
+            return Make(V6Arithmetic.Evaluate(kind, a, b, op.Span, work));
+        }
+
+        private V6BoundNode Consume(V6BoundNode reference)
+        {
+            if (reference.Kind == V6BoundKind.Read || reference.Requested == V6Rights.Read)
+                return reference;
+            var carrier = ReferenceCarrier(reference);
+            if (carrier?.Kind != V6BoundKind.Reference || carrier.Route is not { } route)
+            {
+                // Distinct successful reference leaves are checked on their
+                // individual evaluated routes by the capture transfer. No
+                // synthetic single route or union of grants is manufactured.
+                if (reference.SelectionAlternatives is not { } alternatives)
+                    return reference;
+                work.Charge(reference.Span, alternatives.Count);
+                if (!alternatives.Any(option => ReferenceCarrier(option) is { Kind: V6BoundKind.Reference }))
+                    return reference;
+                return reference with
+                {
+                    Kind = V6BoundKind.Read, Children = [reference], Route = null, Coordinates = null,
+                    SelectedCarrier = null, SelectionAlternatives = null, PayloadShape = null,
+                    OperationBinding = null, AliasCeilings = null, Borrowed = false,
+                    Value = new(V6ValueKind.Unknown), ListCount = null, Requested = V6Rights.Read,
+                    Required = V6Rights.Read, Request = null, EvaluatedReferenceInput = true,
+                    Provenance = V6CarrierProof.ForValue(new(V6ValueKind.Unknown), reference.Span)
+                };
+            }
+            var captured = carrier.OperationBinding;
+            var current = OperationFact(route, reference.Span);
+            var binding = captured is null ? current :
+                current?.Storage == captured.Storage ? current :
+                captured.PayloadEpoch == flowState.PayloadEpoch && !flowState.Mutated.Contains(captured.Storage)
+                    ? captured : captured with { PayloadValid = false, Value = new(V6ValueKind.Unknown), Shape = null };
+            var value = binding?.Value ?? ReadValue(route, V6ValueKind.Unknown, reference.Span);
+            var shape = binding?.Shape;
+            var evaluated = reference.Kind != V6BoundKind.Reference;
+            return reference with
+            {
+                Kind = V6BoundKind.Read, Value = value, Borrowed = false, Route = route,
+                Children = evaluated ? [reference] : reference.Children,
+                Coordinates = evaluated ? null : reference.Coordinates,
+                SelectedCarrier = null, SelectionAlternatives = null,
+                EvaluatedReferenceInput = evaluated, AliasCeilings = carrier.AliasCeilings,
+                PayloadShape = shape, OperationBinding = binding,
+                ListCount = shape?.ListCount ?? value.Items?.Count,
+                Provenance = PayloadProof(value, shape, reference.Span, route),
+                Request = new V6PermissionRequest(route,V6Rights.Read,V6Rights.Read,reference.Span,Borrowed:carrier.Borrowed)
+                { SourceCeilings = carrier.AliasCeilings, AuthorityMask = carrier.AuthorityMask },
+                AuthorityMask = V6CarrierProof.IsScalar(value.Kind) ? (V6Rights)1023 :
+                    shape?.AuthorityMask ?? binding?.AuthorityMask ?? carrier.AuthorityMask,
+            };
+        }
+
+        private void RequireBoolean(V6BoundNode value, SourceSpan span) =>
+            V6Arithmetic.ValidateCondition(value.Value, span, work);
+
+        private V6BoundNode Parameter(V6SyntaxCandidate node, V6SyntaxCandidate[] children, Scope scope, Frame? frame)
+        {
+            if (frame is null)
+                throw work.Error("binder", "E_CONTEXT", "Parameters require a callable frame.", children[0].Span);
+            var raw = Raw(children[0].Span);
+            if (!int.TryParse(raw.AsSpan(0, raw.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal) ||
+                ordinal < 1 || ordinal > frame.Signature.Parameters.Count)
+                throw work.Error("binder", "E_INDEX", "Parameter ordinal is outside the signature.", children[0].Span);
+            var role = children[1].Surface!;
+            var parameter = frame.Signature.Parameters[ordinal - 1];
+            var kind = V6SyntaxContext.CanonicalSpelling(parameter.TypeText) switch
+            {
+                "tam sayı" => V6ValueKind.Int, "ondalıklı sayı" => V6ValueKind.Decimal, "yazı" => V6ValueKind.Text,
+                "byte" => V6ValueKind.Byte, "karakter" => V6ValueKind.Character, "liste" => V6ValueKind.List,
+                "komut" => V6ValueKind.Command, _ => V6ValueKind.Unknown,
+            };
+            if (role.Role == SuffixRole.Transfer)
+            {
+                work.ChargeLength(node.Span, frame.Signature.Id.Length);
+                var slot = FormattableString.Invariant($"{frame.Signature.Id}:parameter:{ordinal}");
+                var route = new V6Route(scope.Id, slot, slot, ["parametre"]);
+                return new V6BoundNode(V6BoundKind.Parameter, node.Span, new(V6ValueKind.Reference), [], role.Role.ToString(),
+                    role.RoleSpan, Route:route, Requested:V6Rights.Transfer, Ordinal:ordinal, Borrowed:true,
+                    NominalType:parameter.TypeText,
+                    Request:new(route,V6Rights.Transfer,V6Rights.Transfer,role.RoleSpan ?? node.Span,Borrowed:true))
+                { Provenance = V6CarrierProof.ForReference(role.RoleSpan ?? node.Span, route, true, frame.BorrowFrameId) };
+            }
+            return new(V6BoundKind.Parameter, node.Span, new(kind), [], role.Role?.ToString(), role.RoleSpan,
+                Requested:role.Role == SuffixRole.Read ? V6Rights.Read : V6Rights.Configure, Ordinal:ordinal,
+                NominalType:parameter.TypeText);
+        }
+
+        private V6BoundNode Select(V6BoundNode basis, V6SyntaxCandidate selector, Scope scope, Frame? frame, int depth)
+        {
+            V6BoundNode? selected = null;
+            V6BindFailure? failure = null;
+            foreach (var family in packed.Of(selector))
+            {
+                V6BoundNode candidate;
+                try { candidate = SelectFamily(basis, selector, family, scope, frame, depth); }
+                catch (V6BindFailure error) when (error.Diagnostic.Code is not ("E_RESOURCE" or "E_AMBIG" or "E_BINDER_UNSUPPORTED"))
+                {
+                    if (failure is null || Compare(error, failure) < 0)
+                        failure = error;
+                    continue;
+                }
+                if (selected is not null && Divergence(selected,candidate) is { } different)
+                    throw work.Error("binder", "E_AMBIG", "Distinct complete selector alternatives.", different);
+                selected ??= candidate;
+            }
+            return selected ?? throw failure ?? work.Error("binder", "E_INDEX", "Selector has no complete coordinate derivation.", selector.Span);
+        }
+
+        private V6BoundNode SelectFamily(V6BoundNode basis, V6SyntaxCandidate selector,
+            V6SyntaxCandidate[] family, Scope scope, Frame? frame, int depth)
+        {
+            var axes = Following(basis, () => BindOrdered(
+                family.Where(static child => child.Category is "SUBDIGITS" or "expression"), Coordinate));
+            var coordinates = new List<V6BoundNode>(axes.Length + 1) { basis };
+            coordinates.AddRange(axes);
+
+            V6BoundNode Coordinate(V6SyntaxCandidate child)
+            {
+                if (child.Category != "SUBDIGITS")
+                    return BindConstrained(child,scope,frame,depth,CheckCoordinate);
+                var raw = Raw(child.Span);
+                long index = 0;
+                foreach (var digit in raw)
+                {
+                    if (index > (long.MaxValue - (digit - '₀')) / 10)
+                        throw work.Error("binder", "E_INDEX", "Coordinate is outside the integer range.", child.Span);
+                    index = index * 10 + (digit - '₀');
+                }
+                var coordinate = new V6BoundNode(V6BoundKind.Literal, child.Span, new(V6ValueKind.Int, index), []);
+                CheckCoordinate(coordinate);
+                return coordinate;
+            }
+            work.Charge(selector.Span, coordinates.Count);
+            var span = new SourceSpan(basis.Span.Start, selector.Span.End);
+            IReadOnlyList<V6BoundNode> alternatives = basis.SelectionAlternatives ??
+                new[] { basis.SelectedCarrier ?? basis };
+             if (basis.SelectionAlternatives is null &&
+                basis.Kind is V6BoundKind.Reference or V6BoundKind.Group &&
+                ReferenceCarrier(basis)?.Route is { } route)
+            {
+                var evaluated = ReferenceCarrier(basis)!.OperationBinding;
+                var value = evaluated?.Value ?? ReadValue(route, V6ValueKind.Unknown, selector.Span);
+                // Coordinate effects may mutate the evaluated entity, but a
+                // slot rebind never substitutes its new occupant for that entity.
+                var effects = axes.Any(static axis => axis.HasFlowEffects);
+                var shape = effects ? null : evaluated?.Shape ?? ReadShape(route, selector.Span);
+                if (effects)
+                    value = new(V6ValueKind.Unknown);
+                alternatives = new[] { shape ?? V6CarrierProjection.Snapshot(value, basis.Span, route, work,
+                    evaluated?.AuthorityMask ?? basis.AuthorityMask) };
+            }
+            foreach (var coordinate in axes)
+            {
+                alternatives = V6CarrierProjection.ProjectAxis(alternatives, coordinate, work);
+            }
+            // A null leaf is a failed selection, not a successful safe alternative.
+            work.Charge(span, alternatives.Count);
+            if (alternatives.Any(static option => option.Value.Kind == V6ValueKind.Null))
+            {
+                work.Charge(span, alternatives.Count);
+                alternatives = alternatives.Where(static option => option.Value.Kind != V6ValueKind.Null).ToArray();
+                if (alternatives.Count == 0)
+                    throw work.Error("binder", "E_NULL", "The selected value is null.", axes[^1].Span);
+             }
+            work.Charge(span, alternatives.Count);
+            // Identity is conditional on successful selection, independent
+            // of whether an index or its bounds are statically known.
+            var carrier = CommonCarrier(alternatives, span);
+            var resultValue = alternatives[0].Value;
+            if (alternatives.Count > 1)
+            {
+                // Do not fold a value from a genuinely ambiguous successful selection.
+                var kind = resultValue.Kind;
+                foreach (var option in alternatives)
+                    if (option.Value.Kind != kind)
+                    {
+                        kind = V6ValueKind.Unknown;
+                        break;
+                    }
+                resultValue = new(kind);
+            }
+            var locator = basis.LocatorRoute ?? basis.Route ?? basis.CarrierProof.Route;
+            var proof = carrier?.CarrierProof ?? V6CarrierProof.ForChoice(alternatives, span, locator, work);
+            if (proof.Safety == V6CarrierSafety.Unknown && proof.Route is null && locator is not null)
+                proof = proof with { Route = locator };
+            return new V6BoundNode(V6BoundKind.Selection, span,
+                resultValue, coordinates, Route: ReferenceCarrier(carrier)?.Route ??
+                    (resultValue.Kind is V6ValueKind.Reference or V6ValueKind.Command ? null : basis.Route),
+                Borrowed: carrier?.Borrowed == true,
+                BorrowFrameId: carrier?.BorrowFrameId ?? basis.BorrowFrameId,
+                SelectedCarrier: carrier, RequiresEscapeValidation: proof.Safety == V6CarrierSafety.Unknown,
+                Coordinates: new V6Coordinates(basis.Coordinates,coordinates),
+                OperandSpan: new(basis.OperandSpan?.Start ?? basis.Span.Start, selector.Span.End),
+                SelectorSpan: new(basis.SelectorSpan?.Start ?? selector.Span.Start, selector.Span.End),
+                TerminalNameSpan: basis.TerminalNameSpan,
+                ListCount: carrier?.ListCount ?? resultValue.Items?.Count)
+            {
+                HasFlowEffects = coordinates.Any(static input => input.HasFlowEffects),
+                LocatorRoute = locator,
+                AliasCeilings = carrier?.AliasCeilings ?? basis.AliasCeilings,
+                OperationBinding = carrier?.OperationBinding ?? basis.OperationBinding,
+                SelectionAlternatives = alternatives,
+                AuthorityMask = carrier?.AuthorityMask ?? CommonMask(alternatives, span),
+                OwnerAuthorityMask = basis.OwnerAuthorityMask &
+                    (ReferenceCarrier(basis) is { } owner ? owner.AuthorityMask : (V6Rights)1023),
+                SelectionOwnerRoute = basis.SelectionOwnerRoute ?? ReferenceCarrier(basis)?.Route,
+                Provenance = proof
+            };
+        }
+
+        private void CheckCoordinate(V6BoundNode coordinate)
+        {
+            if (coordinate.Value.Kind is not (V6ValueKind.Int or V6ValueKind.Unknown))
+                throw work.Error("binder", "E_TYPE", "Coordinate must be an integer singleton.", coordinate.Span);
+            if (coordinate.Value.Constant is long index && index <= 0)
+                throw work.Error("binder", "E_INDEX", "Coordinates are one-based.", coordinate.Span);
+        }
+
+        private V6Rights CommonMask(IReadOnlyList<V6BoundNode> alternatives, SourceSpan span)
+        {
+            work.Charge(span, alternatives.Count);
+            var mask = alternatives[0].AuthorityMask;
+            foreach (var alternative in alternatives)
+                if (alternative.AuthorityMask != mask)
+                    return (V6Rights)1023; // alternatives retain their own masks
+            return mask;
+        }
+
+        private V6BoundNode? CommonCarrier(IReadOnlyList<V6BoundNode> alternatives, SourceSpan span)
+        {
+            var first = alternatives[0];
+            if (alternatives.Count == 1)
+                return first;
+            var reference = ReferenceCarrier(first);
+            if (reference?.Route is not { } route || reference.OperationBinding is not { } binding)
+                return null;
+            foreach (var option in alternatives)
+            {
+                work.Charge(span);
+                var other = ReferenceCarrier(option);
+                if (other?.OperationBinding is not { } fact || binding.Storage != fact.Storage ||
+                    !RoutesEqual(route, other.Route, span) || reference.Borrowed != other.Borrowed ||
+                    reference.BorrowFrameId != other.BorrowFrameId ||
+                    reference.AuthorityMask != other.AuthorityMask ||
+                    !CeilingsEqual(reference.AliasCeilings, other.AliasCeilings, span))
+                    return null;
+            }
+            return first;
+        }
+
+        private V6BoundNode? ReferenceCarrier(V6BoundNode? node)
+        {
+            while (node is not null)
+            {
+                work.Charge(node.Span);
+                if (node.Kind == V6BoundKind.Read || node.Requested == V6Rights.Read)
+                    return null;
+                if (node.Kind is V6BoundKind.Reference ||
+                    node.Kind == V6BoundKind.Parameter && node.Value.Kind == V6ValueKind.Reference)
+                    return node;
+                node = node.Kind == V6BoundKind.Group ? node.Children[0] : node.SelectedCarrier;
+            }
+            return null;
+        }
+
+        private int? ListLength(V6BoundNode value) => V6CarrierProjection.ListLength(value, work);
+        private V6BoundNode? SelectedElement(V6BoundNode? value, long? index) =>
+            V6CarrierProjection.SelectedElement(value, index, work);
+    }
+}

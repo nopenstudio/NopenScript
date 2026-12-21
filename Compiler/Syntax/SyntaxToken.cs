@@ -11,6 +11,8 @@ public enum TokenKind
     Plus, Minus, Star, Slash, Equals, ShiftRight, ShiftLeft,
 }
 
+public enum SourceDialect { V051, V60 }
+
 public enum LiteralKind { Integer, Decimal, Byte, Character, Text }
 
 /// <summary>Numeric spelling stays in the token span. Quoted scalars are decoded without using a terminator.</summary>
@@ -20,7 +22,10 @@ public readonly record struct SyntaxToken(
     TokenKind Kind, SourceSpan Span, string? CanonicalName = null, LiteralLexeme? Literal = null);
 
 /// <summary>Lexer input and immutable token sequence. A later parser owns syntax interpretation.</summary>
-public sealed record LexedSource(SourceText Source, ImmutableArray<SyntaxToken> Tokens);
+public sealed record LexedSource(SourceText Source, ImmutableArray<SyntaxToken> Tokens)
+{
+    public SourceDialect Dialect { get; init; }
+}
 
 public abstract record SyntaxNode
 {

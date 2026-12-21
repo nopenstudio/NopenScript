@@ -1,0 +1,298 @@
+{
+  "language": "6.0",
+  "status": "candidate",
+  "unicode": "15.0.0",
+  "grammar": "grammar.ebnf",
+  "grammarKind": "resolved-terminal-EBNF",
+  "canonicalization": [
+    "NFC",
+    "Turkish I/İ mapping",
+    "Unicode 15.0.0 simple lowercase",
+    "NFC"
+  ],
+  "placement": [
+    {
+      "id": "postfixJoined",
+      "layout": [
+        "operand",
+        "role"
+      ],
+      "separator": "none"
+    },
+    {
+      "id": "postfixSeparated",
+      "layout": [
+        "operand",
+        "role"
+      ],
+      "separator": "space-or-tab"
+    },
+    {
+      "id": "prefixJoined",
+      "layout": [
+        "role",
+        "operand"
+      ],
+      "separator": "none"
+    },
+    {
+      "id": "prefixSeparated",
+      "layout": [
+        "role",
+        "operand"
+      ],
+      "separator": "space-or-tab"
+    }
+  ],
+  "defaults": {
+    "canonicalRoleStyle": "postfixSeparated",
+    "namedFourForms": true,
+    "ordinalOrder": [
+      "ORD",
+      "role-bearing Parametre"
+    ],
+    "nonNameForms": [
+      "postfixJoined"
+    ],
+    "apostropheSeparator": false,
+    "engineKeywords": []
+  },
+  "families": {
+    "Read": {
+      "spellings": [
+        "ın",
+        "in",
+        "un",
+        "ün",
+        "nın",
+        "nin",
+        "nun",
+        "nün"
+      ],
+      "terminals": [
+        "READ",
+        "R_READ",
+        "PARAM_READ"
+      ],
+      "mask": 2,
+      "operand": [
+        "named",
+        "selected",
+        "parameter",
+        "literal-postfix",
+        "group-postfix",
+        "list-postfix"
+      ]
+    },
+    "Transfer": {
+      "spellings": [
+        "a",
+        "e",
+        "ya",
+        "ye"
+      ],
+      "terminals": [
+        "TRANSFER",
+        "R_TRANSFER",
+        "PARAM_TRANSFER"
+      ],
+      "mask": 4,
+      "operand": [
+        "named",
+        "selected",
+        "parameter",
+        "literal-postfix",
+        "group-postfix",
+        "list-postfix"
+      ]
+    },
+    "Configure": {
+      "spellings": [
+        "ı",
+        "i",
+        "u",
+        "ü",
+        "yı",
+        "yi",
+        "yu",
+        "yü",
+        "nı",
+        "ni",
+        "nu",
+        "nü"
+      ],
+      "terminals": [
+        "CONFIGURE",
+        "R_CONFIGURE",
+        "PARAM_CONFIGURE"
+      ],
+      "mask": 8,
+      "operand": [
+        "named",
+        "selected",
+        "parameter",
+        "literal-postfix",
+        "group-postfix",
+        "list-postfix"
+      ]
+    },
+    "Inner": {
+      "spellings": [
+        "dan",
+        "den",
+        "tan",
+        "ten",
+        "ndan",
+        "nden"
+      ],
+      "terminals": [
+        "INNER"
+      ],
+      "mask": 32,
+      "operand": [
+        "named-owner"
+      ]
+    },
+    "Enter": {
+      "spellings": [
+        "daki",
+        "deki",
+        "taki",
+        "teki",
+        "ndaki",
+        "ndeki"
+      ],
+      "terminals": [
+        "ENTER"
+      ],
+      "mask": 16,
+      "operand": [
+        "named-scope",
+        "bound-self"
+      ]
+    },
+    "Explicit": {
+      "spellings": [
+        "mek",
+        "mak"
+      ],
+      "terminals": [
+        "EXPLICIT"
+      ],
+      "mask": 64,
+      "operand": [
+        "named-zero-explicit-callable"
+      ]
+    }
+  },
+  "terminals": {
+    "punctuation": {
+      "LS": "[",
+      "RS": "]",
+      "LB": "{",
+      "RB": "}",
+      "LP": "(",
+      "RP": ")",
+      "SUB": "_",
+      "COLON": ":",
+      "DOT": ".",
+      "COMMA": ",",
+      "EQ": "=",
+      "LEFT": "<<",
+      "RIGHT": ">>",
+      "PLUS": "+",
+      "MINUS": "-",
+      "STAR": "*",
+      "SLASH": "/"
+    },
+    "keywords": {
+      "WITH": "ile",
+      "KEEP": "tut",
+      "IF": "ise",
+      "NOT": "değil",
+      "REPEAT": "tekrarla",
+      "CREATE": "oluştur",
+      "SELF": "bu"
+    },
+    "lexer": [
+      "MACRO",
+      "INT",
+      "DEC",
+      "BYTE",
+      "CHAR",
+      "TEXT",
+      "SUBDIGITS"
+    ],
+    "resolved": [
+      "NAME",
+      "TARGET",
+      "VERB",
+      "BARE",
+      "ORD",
+      "READ",
+      "R_READ",
+      "PARAM_READ",
+      "TRANSFER",
+      "R_TRANSFER",
+      "PARAM_TRANSFER",
+      "CONFIGURE",
+      "R_CONFIGURE",
+      "PARAM_CONFIGURE",
+      "INNER",
+      "ENTER",
+      "EXPLICIT"
+    ]
+  },
+  "precedence": [
+    "group",
+    "selector",
+    "unary",
+    "product",
+    "sum",
+    "WITH",
+    "EQ",
+    "NOT",
+    "statement"
+  ],
+  "collision": {
+    "code": "E_OPERATOR_CONFLICT",
+    "primarySpan": "expanded-name-declaration",
+    "relatedSpan": [
+      "base-name-declaration",
+      "visibility-introducer-if-any"
+    ],
+    "identityBasis": "visible canonical spelling in same syntactic lookup domain",
+    "permissionsParticipate": false
+  },
+  "aliases": {
+    "mode": "explicit-project",
+    "target": "registered core terminals in their existing contexts",
+    "roleAliases": false
+  },
+  "scopedSelectorProjection": {
+    "post": [
+      "ENTER*",
+      "NAME",
+      "selector+",
+      "role"
+    ],
+    "terminalChildPre": [
+      "ENTER+",
+      "role",
+      "NAME",
+      "selector+"
+    ],
+    "wholePathPre": [
+      "role",
+      "ENTER+",
+      "NAME",
+      "selector+"
+    ],
+    "contexts": [
+      "indexed-call",
+      "operand",
+      "Tut"
+    ],
+    "notes": "Prefix role covers complete selected child. Keep each Enter, terminal name, selector/coordinate and role source span separately. Never classify a selected Read role as READ on the bare base."
+  }
+}

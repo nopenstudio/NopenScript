@@ -1,0 +1,286 @@
+{
+  "language": "6.0",
+  "status": "candidate",
+  "schemaVersion": 1,
+  "wireABI": "1.1 R2",
+  "encoding": "JSON UTF-8",
+  "span": {
+    "required": [
+      "sourceId",
+      "start",
+      "end"
+    ],
+    "position": [
+      "byteOffset0",
+      "line1",
+      "scalarColumn1"
+    ],
+    "end": "exclusive"
+  },
+  "diagnostic": {
+    "required": [
+      "languageVersion",
+      "stage",
+      "code",
+      "severity",
+      "message",
+      "primarySpan",
+      "related",
+      "locator"
+    ],
+    "stages": [
+      "source",
+      "token",
+      "parser",
+      "declaration",
+      "binder",
+      "permission",
+      "emit",
+      "format",
+      "verify",
+      "link",
+      "runtime",
+      "native"
+    ],
+    "relatedItem": [
+      "label",
+      "span"
+    ],
+    "optional": [
+      "fixIts",
+      "module",
+      "expectedRoleMask",
+      "effectiveRoleMask",
+      "candidateSpans",
+      "packageRef"
+    ],
+    "fixIt": {
+      "fields": [
+        "span",
+        "replacementUtf8"
+      ],
+      "rule": "Only when reparsing preserves resolved meaning and permissions"
+    },
+    "reportOrder": {
+      "source": [
+        "sourceId",
+        "primarySpan.start.byteOffset",
+        "stagePrecedence",
+        "canonicalKey",
+        "code"
+      ],
+      "package": [
+        "packageRef",
+        "stagePrecedence",
+        "section",
+        "pc",
+        "canonicalKey",
+        "code"
+      ],
+      "crossKind": [
+        "source",
+        "package"
+      ],
+      "unknownFields": "after known fields within kind"
+    },
+    "primarySpan": {
+      "oneOf": [
+        "original-source-span",
+        "null"
+      ],
+      "required": true
+    },
+    "locator": {
+      "discriminator": "kind",
+      "variants": {
+        "source": {
+          "required": [
+            "kind",
+            "sourceId"
+          ],
+          "primarySpan": "non-null and same sourceId"
+        },
+        "package": {
+          "required": [
+            "kind",
+            "packageRef"
+          ],
+          "optional": [
+            "section",
+            "pc",
+            "byteOffset",
+            "providerRef"
+          ],
+          "primarySpan": "null; use source locator when real SOURCE/MAP provides a source span"
+        }
+      },
+      "note": "diagnostic.stage is actual producing stage for either variant"
+    },
+    "selectionOrder": [
+      "source",
+      "token",
+      "parser",
+      "declaration",
+      "binder",
+      "permission",
+      "emit",
+      "format",
+      "verify",
+      "link",
+      "runtime",
+      "native"
+    ]
+  },
+  "scope": {
+    "required": [
+      "moduleId",
+      "scopeId",
+      "parentScopeId",
+      "symbols"
+    ],
+    "symbols": [
+      "symbolId",
+      "canonicalName",
+      "rawName",
+      "path",
+      "kind",
+      "visibility",
+      "declarationSpan",
+      "signatureId"
+    ],
+    "path": "ordered canonical segments"
+  },
+  "signature": {
+    "fields": [
+      "signatureId",
+      "convention",
+      "receiver",
+      "destination",
+      "explicit",
+      "result",
+      "effectMask"
+    ],
+    "convention": [
+      "ordinary",
+      "external",
+      "inner"
+    ],
+    "slot": [
+      "ordinal",
+      "type",
+      "nominalModule",
+      "nominalName",
+      "mode",
+      "requiredRoles"
+    ],
+    "mode": [
+      "VALUE",
+      "REF",
+      "ROW"
+    ],
+    "ordinal": "one-based language ordinal, inner implicit SELF has none"
+  },
+  "permission": {
+    "requestFields": [
+      "path",
+      "identityKind",
+      "coordinateTuple",
+      "requestedMask",
+      "sourceRoleSpan"
+    ],
+    "grantFields": [
+      "policyId",
+      "path",
+      "identityConstraint",
+      "coordinateTuple",
+      "grantedMask",
+      "lifetime"
+    ],
+    "roleBits": {
+      "Access": 0,
+      "Read": 1,
+      "Transfer": 2,
+      "Configure": 3,
+      "Enter": 4,
+      "Inner": 5,
+      "Call": 6,
+      "Bind": 7,
+      "Destroy": 8,
+      "Row": 9
+    },
+    "rule": "Requests do not grant rights. Host policy, exact path/entity and borrow ceiling intersect.",
+    "fixture": {
+      "required": [
+        "bindings",
+        "tuplePolicies",
+        "callContext"
+      ],
+      "binding": [
+        "path",
+        "entityId",
+        "type",
+        "pathMask",
+        "entityMask",
+        "hostMask",
+        "inheritedCeiling",
+        "lifetime"
+      ],
+      "tuplePolicy": [
+        "path",
+        "entityId",
+        "coordinateTuple",
+        "mask"
+      ],
+      "callContext": [
+        "callerFrame",
+        "calleeFrame",
+        "borrow"
+      ],
+      "defaultMissingRole": "deny",
+      "rule": "Each mask is explicit. Missing bits deny; missing tuple denies ROW. No inherited, callable or tuple grant inferred from a declaration or signature.",
+      "callContextNull": "Allowed only for a non-call observation."
+    }
+  },
+  "cli": {
+    "operations": [
+      "compile",
+      "validate",
+      "format",
+      "diagnostics",
+      "symbols",
+      "signatures",
+      "grant-requests"
+    ],
+    "deterministicInputs": [
+      "language mode",
+      "source bytes",
+      "project manifest",
+      "provider manifests",
+      "grammar hash",
+      "operator catalogue hash",
+      "target profile"
+    ],
+    "implementation": "pending"
+  },
+  "testAdapter": {
+    "envelopeField": "targetStage",
+    "producerField": "diagnostic.stage",
+    "mappingProducerField": "producingStage",
+    "lifecycle": {
+      "targetStage": "lifecycle",
+      "producingStage": [
+        "runtime",
+        "native"
+      ],
+      "rule": "Lifecycle is not a diagnostic producer."
+    },
+    "binderPermission": {
+      "targetStage": "binder",
+      "producingStage": "permission"
+    },
+    "runtimePermission": {
+      "targetStage": "runtime",
+      "producingStage": "runtime"
+    }
+  }
+}

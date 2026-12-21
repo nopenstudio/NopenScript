@@ -1,0 +1,15 @@
+<nopen-project version="1" language="6.0" name="warehouse" aliases="inventory.nt">
+  <target name="quantity" module="quantity" entry="../quantity.ns" output="out/multi/quantity.nbl">
+    <export name="F"/>
+  </target>
+  <target name="stock" module="warehouse" entry="stock.ns" output="out/multi/stock.app">
+    <part path="common.ns"/>
+    <library name="quantity" product="quantity"/>
+    <import local="G" provider="quantity" symbol="F"/>
+  </target>
+  <target name="audit" module="warehouse" entry="audit-root.ns" output="out/multi/audit.app">
+    <part path="common.ns"/>
+    <library name="quantity" product="quantity"/>
+    <import local="G" provider="quantity" symbol="F"/>
+  </target>
+</nopen-project>

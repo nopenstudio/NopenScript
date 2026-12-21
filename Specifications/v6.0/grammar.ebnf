@@ -1,0 +1,41 @@
+program: declaration* statement*
+declaration: "CREATE" "MACRO" ("DOT" | "COLON" (body | signature body))
+signature: "LP" "RP" | type_ref ("COMMA" type_ref)*
+type_ref: "MACRO" | "NAME"
+body: "LB" program "RB"
+statement: bind | conditional | repetition | emit | command | body | expression "DOT"
+bind: "TARGET" "COLON" expression "DOT" | "SELF" "COLON" expression "DOT"
+conditional: expression "IF" "COLON"? (body | statement)
+repetition: "REPEAT" "DOT"
+emit: (expression role? | prefixed_named) "KEEP" "DOT"
+command: invoke "DOT" | "BARE" "DOT" | pipeline "DOT"
+pipeline: expression "RIGHT" "VERB" | "VERB" "LEFT" expression
+invoke: inner | external | combined | grouped | indexed
+inner: "ENTER"* "INNER" destination? arguments? "VERB"
+destination: "TRANSFER"
+external: ("ENTER"* ("TRANSFER" | "CONFIGURE") | parameter_access) arguments? "VERB"
+combined: "NAME" "WITH" operand "VERB"
+grouped: (postfix role | prefixed_named) "VERB"
+indexed: ("ENTER"* "NAME" selector+ role | "ENTER"* role "NAME" selector+ | role "ENTER"+ "NAME" selector+) "VERB"
+arguments: operand ("COMMA" operand)*
+operand: parameter_transfer | postfix role? | prefixed_named
+prefixed_named: role named_postfix | "ENTER"+ role "NAME" selector*
+named_postfix: ("ENTER"* "NAME" | "SELF") selector*
+parameter_access: parameter_transfer | parameter_value
+parameter_transfer: "ORD" "PARAM_TRANSFER"
+parameter_value: "ORD" ("PARAM_READ" | "PARAM_CONFIGURE")
+role: "R_TRANSFER" | "R_CONFIGURE" | "R_READ"
+expression: equality "NOT"?
+equality: grouping ("EQ" grouping)?
+grouping: sum ("WITH" sum)*
+sum: product (("PLUS" | "MINUS") product)*
+product: unary (("STAR" | "SLASH") unary)*
+unary: "MINUS" unary | postfix
+postfix: primary selector*
+selector: "SUB" expression ("COMMA" expression)* "SUB" | "SUBDIGITS"
+primary: literal | list_value | "NAME" | "SELF" | reference | read | parameter_value | "EXPLICIT" | group
+group: "LP" (expression | invoke | body) "RP"
+literal: "INT" | "DEC" | "BYTE" | "CHAR" | "TEXT"
+list_value: "LS" (expression ("COMMA" expression)*)? "RS"
+reference: "ENTER"+ "NAME"
+read: "ENTER"* "READ"

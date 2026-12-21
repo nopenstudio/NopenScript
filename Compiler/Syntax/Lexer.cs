@@ -10,20 +10,28 @@ public sealed class Lexer
     private readonly string text;
     private int cursor, bytes, line = 1, column = 1;
     private SyntaxToken previous;
+    private readonly SourceDialect dialect;
 
     public const string UnicodeVersion = Unicode15.Version;
 
-    public Lexer(SourceText source)
+    public Lexer(SourceText source) : this(source, SourceDialect.V051) { }
+
+    public Lexer(SourceText source, SourceDialect dialect)
     {
+        if (dialect is not (SourceDialect.V051 or SourceDialect.V60))
+            throw new ArgumentOutOfRangeException(nameof(dialect));
+        this.dialect = dialect;
         this.source = source;
         text = source.Text;
         bytes = source.BomLength;
         cursor = bytes == 0 ? 0 : 1;
     }
 
-    public static LexedSource Lex(SourceText source)
+    public static LexedSource Lex(SourceText source) => Lex(source, SourceDialect.V051);
+
+    public static LexedSource Lex(SourceText source, SourceDialect dialect)
     {
-        var lexer = new Lexer(source);
+        var lexer = new Lexer(source, dialect);
         var tokens = ImmutableArray.CreateBuilder<SyntaxToken>();
         SyntaxToken token;
         do
@@ -32,7 +40,7 @@ public sealed class Lexer
             tokens.Add(token);
         }
         while (token.Kind != TokenKind.EndOfFile);
-        return new(source, tokens.ToImmutable());
+        return new(source, tokens.ToImmutable()) { Dialect = dialect };
     }
 
     public SyntaxToken ReadNext()
@@ -61,7 +69,7 @@ public sealed class Lexer
 
         if (current == '|')
             return ReadMacroName(start);
-        if (current is '\'' or '’' && IsApostropheBoundary())
+        if (dialect == SourceDialect.V051 && current is ('\'' or '’') && IsApostropheBoundary())
         {
             Advance();
             if (cursor == text.Length || !Unicode15.IsLetter(CurrentRune))
@@ -234,7 +242,8 @@ public sealed class Lexer
         }
         Advance();
         if (quote == '\'' && scalarCount != 1)
-            throw Error("E_LITERAL", "A Character literal requires exactly one Unicode scalar.", start);
+            throw Error("E_LITERAL", dialect == SourceDialect.V60 && scalarCount == 0
+                ? "Empty Character literal." : "A Character literal requires exactly one Unicode scalar.", start);
         return quote == '\''
             ? Literal(TokenKind.CharacterLiteral, LiteralKind.Character, start, decoded)
             : Literal(TokenKind.TextLiteral, LiteralKind.Text, start, decoded);

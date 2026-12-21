@@ -1,0 +1,12 @@
+oluştur |Saha|: {
+    oluştur |Yılan|: {
+        oluştur |Baş|.
+        Baş: [7, 3].
+    }
+}
+Ilk: Saha daki Yılan daki Baş in.
+Yeni: ((Ilk_1_ ile Ilk_2_)ın Adim)_1_.
+Yeni in tut.
+Son: ((Yeni_1_ ile Yeni_2_)ın Adim)_1_.
+((Son_1_)ın Sinir)_1_ ise "Oyun bitti" tut.
+Son in tut.

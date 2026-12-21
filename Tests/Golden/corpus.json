@@ -1240,6 +1240,39 @@
     },
     {
       "id": "PAR.OLD-BLOCK",
+      "stage": "token",
+      "gate": "NS-006-A",
+      "status": "pending",
+      "refs": [
+        "language:1",
+        "language:6",
+        "language:7"
+      ],
+      "input": {
+        "utf8": "Konsol'a {\"merhaba dünya\"yı tut}\"un 1ini yaz.",
+        "sourceId": "case.ns"
+      },
+      "expected": {
+        "diagnostic": {
+          "code": "E_LITERAL",
+          "span": {
+            "sourceId": "case.ns",
+            "start": [
+              34,
+              1,
+              33
+            ],
+            "end": [
+              47,
+              1,
+              46
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "PAR.OLD-BLOCK-BALANCED",
       "stage": "parser",
       "gate": "NS-007-parser",
       "status": "pending",
@@ -1248,7 +1281,7 @@
         "language:7"
       ],
       "input": {
-        "utf8": "Konsol'a {\"merhaba dünya\"yı tut}\"un 1ini yaz.",
+        "utf8": "Konsol'a {\"merhaba dünya\"yı tut.} yaz.",
         "sourceId": "case.ns"
       },
       "expected": {

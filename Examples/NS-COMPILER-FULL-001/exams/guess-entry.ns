@@ -1,0 +1,4 @@
+oluştur |Oyun|.
+Oyun: 7.
+((7 ile Oyun in)ın Kontrol)_1_ ise { "Doğru tahmin" tut. }
+((3 ile Oyun in)ın Kontrol)_1_ değil ise { "Tekrar dene" tut. }

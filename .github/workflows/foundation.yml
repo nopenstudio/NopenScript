@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/foundation-a0
+      - experiment/ns-compiler-1-001
   pull_request:
     branches:
       - main
@@ -21,15 +22,43 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check frozen v6.0 grammar
+        run: node scripts/generate_v6_grammar.mjs --check
       - name: Build and smoke Compiler
         run: bash Tests/smoke-compiler.sh
       - name: Run production lexer conformance
         run: dotnet run --project Tests/Lexer --configuration Release
+      - name: Run targeted lowering and Golden Binder regressions
+        run: |
+          bash Tests/compiler-lowering-targeted.sh
+          node Tests/Golden/v6-binder-komut-eq.mjs
+          node Tests/Golden/v6-binder-ordinary-arithmetic.mjs
+          node Tests/Golden/v6-binder-callable-priority.mjs
+          node Tests/Golden/v6-binder-consumer.mjs
 
-  runtime:
-    name: Runtime (C11)
+  runtime-and-e2e:
+    name: Runtime (C11 ASan/UBSan + CMake) & Live E2E
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and smoke Runtime
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build Compiler (Release)
+        run: dotnet build Compiler/Nopen.Compiler.csproj -c Release -nologo
+      - name: Build and test C11 Runtime (GCC ASan/UBSan + test_embed)
+        run: make -C Runtime CC=gcc clean all test cli-smoke
+      - name: Build and smoke C11 Runtime via CMake/CTest
         run: bash Tests/smoke-runtime.sh
+      - name: Run Block A Compiler -> C11 Runtime E2E (7/7)
+        run: node Tests/e2e-compiler-runtime.mjs
+      - name: Run Block B v0.7 Natural Turkish -> C11 Runtime E2E (6/6)
+        run: node Tests/e2e-v07-runtime.mjs
+      - name: Run Block C CLI Project E2E (new/build/run)
+        run: node Tests/e2e-cli-project.mjs

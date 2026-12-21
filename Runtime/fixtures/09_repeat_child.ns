@@ -1,0 +1,1 @@
+oluştur |Tur|. oluştur |Ekran|: { oluştur |Panel|. Panel: 10. } (Tur in = 2) ise { Tur: 3. } (Tur in = []) ise { Tur: 1. } (Tur in = 1) ise tekrarla. (Tur in = 1) ise { Tur: 2. } (Ekran daki Panel in + Tur in) tut.
