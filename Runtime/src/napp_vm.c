@@ -334,6 +334,7 @@ struct vm_state_s {
     uint64_t                      next_event_seq;
     uint64_t                      steps_executed;
     uint64_t                      max_steps;
+    atomic_bool                  *cancel_flag;
 
     rt_callee_log_t              *callee_logs;
     uint32_t                      callee_log_count;
@@ -3311,6 +3312,7 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
     vm.linked = linked;
     vm.ver_by_mod = ver_by_mod;
     vm.max_steps = (opts && opts->max_steps > 0ULL) ? opts->max_steps : NAPP_DEFAULT_MAX_STEPS;
+    vm.cancel_flag = opts ? opts->cancel_flag : NULL;
     vm.max_frames = (opts && opts->max_frames > 0u) ? opts->max_frames : 256u;
     if (vm.max_frames > NAPP_MAX_FRAMES) vm.max_frames = NAPP_MAX_FRAMES;
     vm.heap_bytes_limit = (opts && opts->max_arena_bytes > 0u)
@@ -3418,6 +3420,12 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
         uint32_t pc = fr->pc;
         const napp_package_t *pkg = linked->modules[mi];
         const napp_verified_t *ver = ver_by_mod[mi];
+
+        if (vm.cancel_flag && atomic_load_explicit(vm.cancel_flag, memory_order_acquire)) {
+            vm_set_err(diag, NP_E_STOP, MVP_PROTO_NONE, fi, pc,
+                       "Execution cancelled by host request");
+            goto abort_clean;
+        }
 
         if (vm.steps_executed >= vm.max_steps) {
             vm_set_err(diag, NP_E_STOP, MVP_PROTO_TIMEOUT, fi, pc,

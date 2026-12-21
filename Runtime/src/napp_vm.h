@@ -4,6 +4,8 @@
 #include "napp_native.h"
 #include "napp_verifier.h"
 
+#include <stdatomic.h>
+
 #define NAPP_DEFAULT_MAX_STEPS       1000000ULL
 #define NAPP_DEFAULT_MAX_ARENA_BYTES (1024ULL * 1024ULL) /* 1 MiB bounded GC heap */
 
@@ -31,6 +33,7 @@ typedef struct {
     const napp_host_policy_grant_t *policy_grants;
     uint32_t                        policy_grant_count;
     const napp_native_registry_t   *native_registry; /* NULL = default DENY all native imports */
+    atomic_bool                    *cancel_flag;     /* optional thread-safe external cancel flag */
 } napp_vm_opts_t;
 
 /* Host-owned deep snapshot of a published Value (safe after VM heap is freed). */

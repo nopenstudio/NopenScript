@@ -354,7 +354,8 @@ int main(int argc, char **argv) {
             256u,
             grant_count > 0u ? grants : NULL,
             grant_count,
-            native_reg.count > 0u ? &native_reg : NULL
+            native_reg.count > 0u ? &native_reg : NULL,
+            NULL
         };
         napp_vm_output_t out;
         if (!napp_vm_run_linked(&linked, ver_by_mod, &vm_opts, &out, &diag)) {

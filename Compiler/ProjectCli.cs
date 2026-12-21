@@ -55,9 +55,9 @@ internal static class ProjectCli
         }
         var targetDir = Path.GetFullPath(args[1]);
         var projectName = Path.GetFileName(targetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (string.IsNullOrWhiteSpace(projectName))
+        if (!ValidateProjectName(projectName, out var nameError))
         {
-            Console.Error.WriteLine("E_USAGE: Invalid project name.");
+            Console.Error.WriteLine($"E_USAGE: {nameError}");
             return 2;
         }
         var manifestPath = Path.Combine(targetDir, "nopen.project.json");
@@ -139,15 +139,79 @@ internal static class ProjectCli
 
     internal static int RunCommand(string[] args)
     {
-        if (args.Length > 2)
+        string? targetArg = null;
+        bool allowManifestPolicies = false;
+        var explicitPolicies = new List<string>();
+
+        for (int i = 1; i < args.Length; i++)
         {
-            Console.Error.WriteLine("E_USAGE: Usage: nopen run [project_dir | nopen.project.json]");
-            return 2;
+            switch (args[i])
+            {
+                case "--allow-manifest-policies":
+                    allowManifestPolicies = true;
+                    break;
+                case "--allow-policy":
+                    if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                    {
+                        Console.Error.WriteLine("E_USAGE: --allow-policy requires a policy specification.");
+                        return 2;
+                    }
+                    explicitPolicies.Add(args[++i].Trim());
+                    break;
+                default:
+                    if (args[i].StartsWith('-'))
+                    {
+                        Console.Error.WriteLine($"E_USAGE: Unknown option '{args[i]}'. Usage: nopen run [project_dir | nopen.project.json] [--allow-manifest-policies] [--allow-policy <spec>]...");
+                        return 2;
+                    }
+                    if (targetArg is not null)
+                    {
+                        Console.Error.WriteLine("E_USAGE: Usage: nopen run [project_dir | nopen.project.json] [--allow-manifest-policies] [--allow-policy <spec>]...");
+                        return 2;
+                    }
+                    targetArg = args[i];
+                    break;
+            }
         }
-        var target = args.Length == 2 ? args[1] : ".";
+
+        var target = targetArg ?? ".";
         var (ok, built, errorCode) = BuildInternal(target, quiet: true);
         if (!ok || built is null)
             return errorCode;
+
+        var manifestPolicies = (built.Manifest.Policies ?? [])
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .ToList();
+
+        var grantedPolicies = new List<string>();
+        if (manifestPolicies.Count > 0)
+        {
+            if (allowManifestPolicies)
+            {
+                grantedPolicies.AddRange(manifestPolicies);
+                foreach (var ep in explicitPolicies)
+                {
+                    if (!grantedPolicies.Contains(ep, StringComparer.Ordinal))
+                        grantedPolicies.Add(ep);
+                }
+            }
+            else if (explicitPolicies.Count > 0)
+            {
+                grantedPolicies.AddRange(explicitPolicies);
+            }
+            else
+            {
+                Console.Error.WriteLine(
+                    $"E_PERMISSION: Project manifest declares host policies [{string.Join(", ", manifestPolicies)}], " +
+                    "which are denied by default. Re-run with --allow-manifest-policies or explicit --allow-policy <spec> flags.");
+                return 1;
+            }
+        }
+        else
+        {
+            grantedPolicies.AddRange(explicitPolicies);
+        }
 
         var runtimeBin = FindRuntimeBinary(built.ProjectDir);
         if (runtimeBin is null)
@@ -184,11 +248,10 @@ internal static class ProjectCli
             psi.ArgumentList.Add($"demo={nativeLib}:{sha}");
         }
 
-        foreach (var pol in built.Manifest.Policies)
+        foreach (var pol in grantedPolicies)
         {
-            if (string.IsNullOrWhiteSpace(pol)) continue;
             psi.ArgumentList.Add("--allow-policy");
-            psi.ArgumentList.Add(pol.Trim());
+            psi.ArgumentList.Add(pol);
         }
 
         psi.ArgumentList.Add(built.AppPath);
@@ -225,7 +288,20 @@ internal static class ProjectCli
             return (false, null, 1);
         }
 
-        var projectDir = Path.GetDirectoryName(manifestPath)!;
+        var rawProjectDir = Path.GetFullPath(Path.GetDirectoryName(manifestPath)!);
+        var projectDir = ResolveRealPath(rawProjectDir);
+        if (projectDir is null || !Directory.Exists(projectDir))
+        {
+            Console.Error.WriteLine($"E_IO: Could not resolve project root directory for '{manifestPath}'.");
+            return (false, null, 1);
+        }
+
+        if (!ValidateProjectName(manifest.Name, out var nameError))
+        {
+            Console.Error.WriteLine($"E_SECURITY: {nameError}");
+            return (false, null, 1);
+        }
+
         var lang = NormalizeLang(manifest.Lang);
         if (lang is null)
         {
@@ -233,14 +309,32 @@ internal static class ProjectCli
             return (false, null, 2);
         }
 
-        var entryPath = Path.GetFullPath(Path.Combine(projectDir, manifest.Entry));
-        var libsDir = Path.GetFullPath(Path.Combine(projectDir, manifest.LibsDir));
-        var outDir = Path.GetFullPath(Path.Combine(projectDir, manifest.OutDir));
-        Directory.CreateDirectory(outDir);
+        if (!TryResolveProjectPath(projectDir, manifest.Entry, "entry", allowProjectRoot: false, out var entryPath, out var pathError) ||
+            !TryResolveProjectPath(projectDir, manifest.LibsDir, "libsDir", allowProjectRoot: true, out var libsDir, out pathError) ||
+            !TryResolveProjectPath(projectDir, manifest.AssetsDir, "assetsDir", allowProjectRoot: true, out _, out pathError) ||
+            !TryResolveProjectPath(projectDir, manifest.OutDir, "outDir", allowProjectRoot: true, out var outDir, out pathError))
+        {
+            Console.Error.WriteLine($"E_SECURITY: {pathError}");
+            return (false, null, 1);
+        }
 
         if (!File.Exists(entryPath))
         {
             Console.Error.WriteLine($"E_IO: Entry source file not found: '{entryPath}'.");
+            return (false, null, 1);
+        }
+
+        if (File.Exists(outDir))
+        {
+            Console.Error.WriteLine($"E_IO: Manifest outDir '{manifest.OutDir}' resolves to a file, not a directory.");
+            return (false, null, 1);
+        }
+
+        Directory.CreateDirectory(outDir);
+        var realOutDir = ResolveRealPath(outDir);
+        if (realOutDir is null || !IsWithinRoot(realOutDir, projectDir, allowEqual: true))
+        {
+            Console.Error.WriteLine($"E_SECURITY: Manifest outDir '{manifest.OutDir}' resolves outside project directory.");
             return (false, null, 1);
         }
 
@@ -250,16 +344,32 @@ internal static class ProjectCli
         // 1. Compile all .ns/.ns7 library files in libsDir -> outDir/<stem>.nbl
         if (Directory.Exists(libsDir))
         {
-            var libFiles = Directory.EnumerateFiles(libsDir, "*.ns", SearchOption.TopDirectoryOnly)
-                .Concat(Directory.EnumerateFiles(libsDir, "*.ns7", SearchOption.TopDirectoryOnly))
+            var realLibsDir = ResolveRealPath(libsDir);
+            if (realLibsDir is null || !IsWithinRoot(realLibsDir, projectDir, allowEqual: true))
+            {
+                Console.Error.WriteLine($"E_SECURITY: Manifest libsDir '{manifest.LibsDir}' resolves outside project directory.");
+                return (false, null, 1);
+            }
+
+            var libFiles = Directory.EnumerateFiles(realLibsDir, "*.ns", SearchOption.TopDirectoryOnly)
+                .Concat(Directory.EnumerateFiles(realLibsDir, "*.ns7", SearchOption.TopDirectoryOnly))
                 .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
                 .ToArray();
 
             foreach (var libFile in libFiles)
             {
+                var realLibFile = ResolveRealPath(libFile);
+                if (realLibFile is null ||
+                    !IsWithinRoot(realLibFile, realLibsDir, allowEqual: false) ||
+                    !IsWithinRoot(realLibFile, projectDir, allowEqual: false))
+                {
+                    Console.Error.WriteLine($"E_SECURITY: Library file '{libFile}' resolves outside project directory.");
+                    return (false, null, 1);
+                }
+
                 var stem = Path.GetFileNameWithoutExtension(libFile);
                 var modName = SanitizeModuleName(stem);
-                var libBytes = File.ReadAllBytes(libFile);
+                var libBytes = File.ReadAllBytes(realLibFile);
                 var libSrc = SourceText.FromUtf8(libBytes, Path.GetFileName(libFile));
                 var libAst = V07Parser.Parse(libSrc);
                 var exportNames = libAst.Statements
@@ -280,7 +390,12 @@ internal static class ProjectCli
                     return (false, null, 1);
                 }
 
-                var nblPath = Path.Combine(outDir, modName + ".nbl");
+                var nblPath = Path.Combine(realOutDir, modName + ".nbl");
+                if (!ValidateOutputFilePath(nblPath, realOutDir, projectDir, out var nblErr))
+                {
+                    Console.Error.WriteLine($"E_SECURITY: {nblErr}");
+                    return (false, null, 1);
+                }
                 WriteAtomic(nblPath, stream => AppEmitter.Write(stream, compiledLib.Program!, libSrc, modName));
                 libOutputs.Add(nblPath);
 
@@ -312,7 +427,7 @@ internal static class ProjectCli
                 usesStdNative = true;
             }
 
-            foreach (var pol in manifest.Policies)
+            foreach (var pol in manifest.Policies ?? [])
             {
                 if (TryParseConsolePolicy(pol, out var hostRef))
                     hostRefs.Add(hostRef);
@@ -321,7 +436,12 @@ internal static class ProjectCli
 
         // 3. Compile entry source -> outDir/<projectModule>.app
         var appModule = SanitizeModuleName(manifest.Name);
-        var appPath = Path.Combine(outDir, appModule + ".app");
+        var appPath = Path.Combine(realOutDir, appModule + ".app");
+        if (!ValidateOutputFilePath(appPath, realOutDir, projectDir, out var appErr))
+        {
+            Console.Error.WriteLine($"E_SECURITY: {appErr}");
+            return (false, null, 1);
+        }
         var providers = CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,
             hostRefSelections: hostRefs);
 
@@ -402,6 +522,272 @@ internal static class ProjectCli
         if (File.Exists(full)) return full;
         if (Directory.Exists(full)) return Path.Combine(full, "nopen.project.json");
         return null;
+    }
+
+    private static bool ValidateProjectName(string? name, out string error)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            error = "Project name must not be empty.";
+            return false;
+        }
+        if (name != name.Trim())
+        {
+            error = $"Invalid project name '{name}': leading or trailing whitespace is not allowed.";
+            return false;
+        }
+        if (name == "." || name == ".." || name.Contains("..", StringComparison.Ordinal))
+        {
+            error = $"Invalid project name '{name}': parent directory segments ('..') are not allowed.";
+            return false;
+        }
+        if (name.Contains('/') || name.Contains('\\') || name.Contains(':') || name.Contains('\0'))
+        {
+            error = $"Invalid project name '{name}': path separators and drive/null characters are not allowed.";
+            return false;
+        }
+        var invalidChars = Path.GetInvalidFileNameChars();
+        foreach (var ch in name)
+        {
+            if (char.IsControl(ch) || Array.IndexOf(invalidChars, ch) >= 0)
+            {
+                error = $"Invalid project name '{name}': contains invalid filename character.";
+                return false;
+            }
+        }
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool TryResolveProjectPath(
+        string realProjectDir,
+        string? rawPath,
+        string fieldName,
+        bool allowProjectRoot,
+        out string resolvedPath,
+        out string error)
+    {
+        resolvedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            error = $"Manifest '{fieldName}' must not be empty.";
+            return false;
+        }
+        if (rawPath.Contains('\0'))
+        {
+            error = $"Manifest '{fieldName}' contains NUL byte.";
+            return false;
+        }
+        if (Path.IsPathRooted(rawPath) ||
+            rawPath.StartsWith('/') ||
+            rawPath.StartsWith('\\') ||
+            (rawPath.Length >= 2 && char.IsLetter(rawPath[0]) && rawPath[1] == ':'))
+        {
+            error = $"Manifest '{fieldName}' ('{rawPath}') must be a relative path inside the project directory.";
+            return false;
+        }
+
+        var normalizedRel = rawPath
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
+
+        var lexicalFull = Path.GetFullPath(Path.Combine(realProjectDir, normalizedRel));
+        if (!IsWithinRoot(lexicalFull, realProjectDir, allowEqual: allowProjectRoot))
+        {
+            error = $"Manifest '{fieldName}' ('{rawPath}') escapes project directory.";
+            return false;
+        }
+
+        var segments = normalizedRel.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var current = realProjectDir;
+        const int maxHops = 40;
+        int hops = 0;
+
+        foreach (var seg in segments)
+        {
+            if (seg == ".")
+                continue;
+            if (seg == "..")
+            {
+                current = Path.GetFullPath(Path.Combine(current, ".."));
+                if (!IsWithinRoot(current, realProjectDir, allowEqual: true))
+                {
+                    error = $"Manifest '{fieldName}' ('{rawPath}') escapes project directory via '..'.";
+                    return false;
+                }
+                continue;
+            }
+
+            var next = Path.Combine(current, seg);
+            if (TryGetLinkTarget(next, out var linkTarget))
+            {
+                if (++hops > maxHops)
+                {
+                    error = $"Manifest '{fieldName}' ('{rawPath}') contains a symlink loop.";
+                    return false;
+                }
+                var targetCandidate = (Path.IsPathRooted(linkTarget!) || linkTarget!.StartsWith('/') || linkTarget.StartsWith('\\'))
+                    ? Path.GetFullPath(linkTarget)
+                    : Path.GetFullPath(Path.Combine(current, linkTarget));
+                var realTarget = ResolveRealPath(targetCandidate, maxHops - hops);
+                if (realTarget is null || !IsWithinRoot(realTarget, realProjectDir, allowEqual: true))
+                {
+                    error = $"Manifest '{fieldName}' ('{rawPath}') resolves via symlink outside project directory.";
+                    return false;
+                }
+                current = realTarget;
+            }
+            else
+            {
+                current = next;
+            }
+        }
+
+        // Belt-and-suspenders check via .NET ResolveLinkTarget if the final entry already exists.
+        if (File.Exists(current))
+        {
+            var finalInfo = File.ResolveLinkTarget(current, returnFinalTarget: true);
+            if (finalInfo is not null)
+            {
+                var finalReal = ResolveRealPath(finalInfo.FullName);
+                if (finalReal is null || !IsWithinRoot(finalReal, realProjectDir, allowEqual: allowProjectRoot))
+                {
+                    error = $"Manifest '{fieldName}' ('{rawPath}') symlink target escapes project directory.";
+                    return false;
+                }
+                current = finalReal;
+            }
+        }
+        else if (Directory.Exists(current))
+        {
+            var finalInfo = Directory.ResolveLinkTarget(current, returnFinalTarget: true);
+            if (finalInfo is not null)
+            {
+                var finalReal = ResolveRealPath(finalInfo.FullName);
+                if (finalReal is null || !IsWithinRoot(finalReal, realProjectDir, allowEqual: allowProjectRoot))
+                {
+                    error = $"Manifest '{fieldName}' ('{rawPath}') symlink target escapes project directory.";
+                    return false;
+                }
+                current = finalReal;
+            }
+        }
+
+        var finalNormalized = Path.GetFullPath(current);
+        if (!IsWithinRoot(finalNormalized, realProjectDir, allowEqual: allowProjectRoot))
+        {
+            error = $"Manifest '{fieldName}' ('{rawPath}') escapes project directory.";
+            return false;
+        }
+
+        resolvedPath = finalNormalized;
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool ValidateOutputFilePath(string outputPath, string realOutDir, string realProjectDir, out string error)
+    {
+        if (TryGetLinkTarget(outputPath, out _))
+        {
+            error = $"Refusing to write output through symlink '{outputPath}'.";
+            return false;
+        }
+        var resolved = ResolveRealPath(outputPath);
+        if (resolved is null ||
+            !IsWithinRoot(resolved, realOutDir, allowEqual: false) ||
+            !IsWithinRoot(resolved, realProjectDir, allowEqual: false))
+        {
+            error = $"Output path '{outputPath}' resolves outside build directory.";
+            return false;
+        }
+        error = string.Empty;
+        return true;
+    }
+
+    private static string? ResolveRealPath(string path, int maxHops = 40)
+    {
+        if (maxHops < 0) return null;
+        var normalized = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(normalized);
+        if (string.IsNullOrEmpty(root)) return null;
+
+        var remainder = normalized[root.Length..];
+        var queue = new Queue<string>(
+            remainder.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                            StringSplitOptions.RemoveEmptyEntries));
+        var current = root;
+        int hops = 0;
+
+        while (queue.Count > 0)
+        {
+            var seg = queue.Dequeue();
+            if (seg == ".") continue;
+            if (seg == "..")
+            {
+                current = Path.GetFullPath(Path.Combine(current, ".."));
+                continue;
+            }
+            var next = Path.Combine(current, seg);
+            if (TryGetLinkTarget(next, out var linkTarget))
+            {
+                if (++hops > maxHops) return null;
+                var resolvedTarget = (Path.IsPathRooted(linkTarget!) || linkTarget!.StartsWith('/') || linkTarget.StartsWith('\\'))
+                    ? Path.GetFullPath(linkTarget)
+                    : Path.GetFullPath(Path.Combine(current, linkTarget));
+                var newRoot = Path.GetPathRoot(resolvedTarget);
+                if (string.IsNullOrEmpty(newRoot)) return null;
+                var newRem = resolvedTarget[newRoot.Length..];
+                var newQueue = new Queue<string>(
+                    newRem.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                                 StringSplitOptions.RemoveEmptyEntries));
+                while (queue.Count > 0) newQueue.Enqueue(queue.Dequeue());
+                current = newRoot;
+                queue = newQueue;
+            }
+            else
+            {
+                current = next;
+            }
+        }
+
+        return Path.GetFullPath(current);
+    }
+
+    private static bool TryGetLinkTarget(string path, out string? linkTarget)
+    {
+        linkTarget = null;
+        try
+        {
+            var fi = new FileInfo(path);
+            if (fi.LinkTarget is { } flt)
+            {
+                linkTarget = flt;
+                return true;
+            }
+            var di = new DirectoryInfo(path);
+            if (di.LinkTarget is { } dlt)
+            {
+                linkTarget = dlt;
+                return true;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+        return false;
+    }
+
+    private static bool IsWithinRoot(string candidatePath, string rootDir, bool allowEqual)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var normRoot = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normCand = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(normCand, normRoot, comparison))
+            return allowEqual;
+        var prefix = normRoot.Length == 0
+            ? Path.DirectorySeparatorChar.ToString()
+            : normRoot + Path.DirectorySeparatorChar;
+        return normCand.StartsWith(prefix, comparison);
     }
 
     private static string? NormalizeLang(string? raw) => (raw ?? "v0.7").Trim().ToLowerInvariant() switch

@@ -1,7 +1,7 @@
 // NS-COMPILER-1.0 Block C: One-Command Project CLI (`new`, `build`, `run`) + nopen.project.json E2E Suite
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -83,7 +83,7 @@ try {
     assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[42, "Merhaba NopenScript v0.7"]');
   });
 
-  test('CLI-02-LIBS-AND-NATIVE-HELPERS | libs/*.ns -> .nbl + demo.sayı_yazdır + demo.yazıya_çevir + Konsol\'a yazdır', () => {
+  test('CLI-02-LIBS-AND-POLICY-GATING | libs/*.ns + explicit manifest policy opt-in (--allow-manifest-policies / --allow-policy)', () => {
     const projDir = join(workDir, 'hesapproj');
     const created = runNopen(['new', 'hesapproj']);
     assert.equal(created.status, 0, created.stderr);
@@ -95,7 +95,7 @@ try {
       'utf8'
     );
 
-    // Enable console policy in nopen.project.json
+    // Declare console policy in nopen.project.json
     const manifestPath = join(projDir, 'nopen.project.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     manifest.policies = ['sys:konsol:7'];
@@ -122,10 +122,23 @@ try {
     assert.ok(buildInfo.libs[0].endsWith('matematik.nbl'), buildInfo.libs[0]);
     assert.equal(buildInfo.usesStdNative, true);
 
-    const ran = runNopen(['run'], projDir);
-    assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[36, "36"]');
-    assert.match(extractLine(ran.stdout, 'ROOT_INCOMING:'), /"LOG:36"/);
+    // Running without explicit policy opt-in MUST fail with E_PERMISSION
+    const denied = runNopen(['run'], projDir);
+    assert.notEqual(denied.status, 0, 'nopen run must not silently grant manifest policies');
+    assert.match(denied.stderr, /E_PERMISSION/);
+    assert.match(denied.stderr, /--allow-manifest-policies/);
+
+    // Explicit --allow-manifest-policies succeeds
+    const ranAll = runNopen(['run', '--allow-manifest-policies'], projDir);
+    assert.equal(ranAll.status, 0, ranAll.stderr);
+    assert.equal(extractLine(ranAll.stdout, 'ROOT_OUTGOING:'), '[36, "36"]');
+    assert.match(extractLine(ranAll.stdout, 'ROOT_INCOMING:'), /"LOG:36"/);
+
+    // Explicit individual --allow-policy succeeds
+    const ranOne = runNopen(['run', '--allow-policy', 'sys:konsol:7'], projDir);
+    assert.equal(ranOne.status, 0, ranOne.stderr);
+    assert.equal(extractLine(ranOne.stdout, 'ROOT_OUTGOING:'), '[36, "36"]');
+    assert.match(extractLine(ranOne.stdout, 'ROOT_INCOMING:'), /"LOG:36"/);
   });
 
   test('CLI-03-NEGATIVE-DUPLICATE-NEW | Refuses overwriting an existing nopen.project.json', () => {
@@ -133,6 +146,127 @@ try {
     assert.equal(dup.status, 1);
     assert.match(dup.stderr, /E_IO/);
   });
+
+  test('CLI-04-NEG-PATH-TRAVERSAL | Rejects outDir/entry/libsDir/assetsDir traversal, absolute paths, and unsafe name without touching victim files', () => {
+    const projDir = join(workDir, 'travproj');
+    assert.equal(runNopen(['new', 'travproj']).status, 0);
+
+    const victimDir = join(workDir, 'victim');
+    mkdirSync(victimDir, { recursive: true });
+    const victimApp = join(victimDir, 'travproj.app');
+    const sentinel = 'DO-NOT-OVERWRITE-SENTINEL';
+    writeFileSync(victimApp, sentinel, 'utf8');
+
+    const outsideSource = join(workDir, 'outside.ns');
+    writeFileSync(outsideSource, '999 tut.\n', 'utf8');
+
+    const manifestPath = join(projDir, 'nopen.project.json');
+    const baseManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+    // 1. outDir: "../victim"
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, outDir: '../victim' }, null, 2) + '\n', 'utf8');
+    let res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'outDir ../victim must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+    assert.equal(readFileSync(victimApp, 'utf8'), sentinel, 'victim file must not be modified');
+
+    // 2. Absolute outDir
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, outDir: victimDir }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'absolute outDir must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+    assert.equal(readFileSync(victimApp, 'utf8'), sentinel, 'victim file must not be modified');
+
+    // 3. entry: "../outside.ns"
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, entry: '../outside.ns' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'entry ../outside.ns must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    // 4. Absolute entry
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, entry: outsideSource }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'absolute entry must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    // 5. libsDir / assetsDir traversal
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, libsDir: '../victim' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'libsDir ../victim must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, assetsDir: '../victim' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'assetsDir ../victim must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+
+    // 6. name: "../evil" and path separators
+    const evilApp = join(workDir, 'evil.app');
+    writeFileSync(evilApp, sentinel, 'utf8');
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, name: '../evil' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'name ../evil must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+    assert.equal(readFileSync(evilApp, 'utf8'), sentinel, 'outside evil.app must not be modified');
+
+    writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, name: 'bad\\name' }, null, 2) + '\n', 'utf8');
+    res = runNopen(['build', projDir]);
+    assert.notEqual(res.status, 0, 'name with backslash must be rejected');
+    assert.match(res.stderr, /E_SECURITY/);
+  });
+
+  if (process.platform !== 'win32') {
+    test('CLI-05-NEG-SYMLINK-ESCAPE | Rejects outDir, entry, libs/, and output file symlinks pointing outside project', () => {
+      const projDir = join(workDir, 'symproj');
+      assert.equal(runNopen(['new', 'symproj']).status, 0);
+
+      const symVictimDir = join(workDir, 'sym_victim');
+      mkdirSync(symVictimDir, { recursive: true });
+      const symVictimApp = join(symVictimDir, 'symproj.app');
+      const sentinel = 'SYMLINK-VICTIM-UNCHANGED';
+      writeFileSync(symVictimApp, sentinel, 'utf8');
+
+      const outsideLib = join(workDir, 'outside_lib.ns');
+      writeFileSync(outsideLib, 'oluştur |Gizli|: Tam Sayı x { (x + 1) tut. }\n', 'utf8');
+      const outsideEntry = join(workDir, 'outside_entry.ns');
+      writeFileSync(outsideEntry, '123 tut.\n', 'utf8');
+
+      const manifestPath = join(projDir, 'nopen.project.json');
+      const baseManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+      // 1. Symlink outDir -> ../sym_victim
+      symlinkSync(symVictimDir, join(projDir, 'out_link'));
+      writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, outDir: 'out_link' }, null, 2) + '\n', 'utf8');
+      let res = runNopen(['build', projDir]);
+      assert.notEqual(res.status, 0, 'symlink outDir outside project must be rejected');
+      assert.match(res.stderr, /E_SECURITY/);
+      assert.equal(readFileSync(symVictimApp, 'utf8'), sentinel, 'symlink victim file must not be modified');
+
+      // 2. Symlink entry -> ../../outside_entry.ns
+      symlinkSync(outsideEntry, join(projDir, 'src', 'link_entry.ns'));
+      writeFileSync(manifestPath, JSON.stringify({ ...baseManifest, entry: 'src/link_entry.ns' }, null, 2) + '\n', 'utf8');
+      res = runNopen(['build', projDir]);
+      assert.notEqual(res.status, 0, 'symlink entry outside project must be rejected');
+      assert.match(res.stderr, /E_SECURITY/);
+
+      // 3. Symlink in libs/ -> ../../outside_lib.ns
+      writeFileSync(manifestPath, JSON.stringify(baseManifest, null, 2) + '\n', 'utf8');
+      const libLink = join(projDir, 'libs', 'escape.ns');
+      symlinkSync(outsideLib, libLink);
+      res = runNopen(['build', projDir]);
+      assert.notEqual(res.status, 0, 'symlink inside libs/ pointing outside project must be rejected');
+      assert.match(res.stderr, /E_SECURITY/);
+      rmSync(libLink);
+
+      // 4. Symlink output file build/symproj.app -> ../sym_victim/symproj.app
+      const outFileLink = join(projDir, 'build', 'symproj.app');
+      symlinkSync(symVictimApp, outFileLink);
+      res = runNopen(['build', projDir]);
+      assert.notEqual(res.status, 0, 'symlink output file must be rejected');
+      assert.match(res.stderr, /E_SECURITY/);
+      assert.equal(readFileSync(symVictimApp, 'utf8'), sentinel, 'symlink target must not be modified');
+    });
+  }
 
   console.log(`CLI_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);
   if (failed !== 0) process.exit(1);

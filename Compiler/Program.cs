@@ -22,7 +22,7 @@ internal static class Program
           nopen --version | --help
           nopen new <project_name>
           nopen build [project_dir | nopen.project.json]
-          nopen run [project_dir | nopen.project.json]
+          nopen run [project_dir | nopen.project.json] [--allow-manifest-policies] [--allow-policy <spec>]...
           nopen compile <source.ns> -o <output.app|output.nbl> [options]
           nopen validate|diagnostics|symbols|signatures|grant-requests|format <source.ns> [options]
           nopen inspect-library <file.nbl>

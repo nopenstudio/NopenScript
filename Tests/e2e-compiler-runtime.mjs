@@ -1,6 +1,6 @@
-// NS-COMPILER-1.0 Block A: Live C# Compiler -> C11 Runtime (napp_mvp) E2E Suite
+// NS-COMPILER-1.0 Block A: Live C# Compiler -> C11 Runtime (nopen-runtime) E2E Suite
 // Compiles genuine .ns sources with Nopen.Compiler.dll into real .nbl/.app packages
-// and executes them directly on tools/runtime-mvp/build/napp_mvp (ASan/UBSan C11 VM).
+// and executes them directly on Runtime/build/nopen-runtime (ASan/UBSan C11 VM).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -66,7 +66,7 @@ function verifyPackage(pkgPath, libs = []) {
   for (const lib of libs) args.push('--lib', lib);
   args.push(pkgPath);
   const p = runVm('verify', args);
-  assert.equal(p.status, 0, `napp_mvp verify failed for ${pkgPath}:\n${p.stderr}\n${p.stdout}`);
+  assert.equal(p.status, 0, `nopen-runtime verify failed for ${pkgPath}:\n${p.stderr}\n${p.stdout}`);
   assert.match(p.stdout, /^VERIFY_OK:.*mvp_admitted=true/m, p.stdout);
   return p.stdout;
 }

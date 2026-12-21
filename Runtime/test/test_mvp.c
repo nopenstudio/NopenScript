@@ -322,7 +322,7 @@ static bool run_synth_expect_ok_opts(const uint8_t *buf, size_t len,
 
 static bool run_synth_expect_ok(const uint8_t *buf, size_t len,
                                 napp_vm_output_t *out, mvp_diag_t *diag) {
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
     return run_synth_expect_ok_opts(buf, len, &vmopts, out, diag);
 }
 
@@ -361,7 +361,7 @@ static bool run_synth_expect_vm_err_opts(const uint8_t *buf, size_t len,
 static bool run_synth_expect_vm_err(const uint8_t *buf, size_t len,
                                     np_status expected_abi, bool check_pc, uint32_t expected_pc,
                                     mvp_diag_t *diag) {
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
     return run_synth_expect_vm_err_opts(buf, len, &vmopts, expected_abi, check_pc, expected_pc, NULL, diag);
 }
 
@@ -481,7 +481,7 @@ static bool load_std_native_reg(napp_native_registry_t *reg,
 static void run_positive_tests(void) {
     printf("\n=== POSITIVE TESTS (14 REAL UNMODIFIED CP27 FIXTURES) ===\n");
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
 
     /* POS-01: 01_arith_tut.app -> root outgoing [8] */
     {
@@ -755,7 +755,7 @@ static void run_positive_tests(void) {
     {
         napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out; mvp_diag_t diag;
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
-        napp_vm_opts_t tight_gc = { NAPP_DEFAULT_MAX_STEPS, 65536u, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t tight_gc = { NAPP_DEFAULT_MAX_STEPS, 65536u, 256u, NULL, 0u, NULL, NULL };
         bool ok = napp_load_file("fixtures/12_gc_stress.app", &pkg, &diag) &&
                   napp_verify_package(&pkg, &vopts, &ver, &diag) &&
                   napp_vm_run(&pkg, &ver, &tight_gc, &out, &diag);
@@ -782,7 +782,7 @@ static void run_positive_tests(void) {
         bool loaded = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
         bool reg_ok = verified && load_std_native_reg(&reg, NULL, &diag);
-        napp_vm_opts_t nopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+        napp_vm_opts_t nopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg, NULL };
         bool ran = reg_ok && napp_vm_run(&pkg, &ver, &nopts, &out, &diag);
         bool match = ran && out.completed &&
                      out.root_outgoing_count == 0u &&
@@ -819,7 +819,7 @@ static void run_positive_tests(void) {
         const napp_verified_t *vers[2] = { &app_ver, &lib_ver };
         ok = ok && napp_link_modules(&app_pkg, libs, 1u, &linked, &diag) &&
              load_std_native_reg(&reg, NULL, &diag);
-        napp_vm_opts_t e2e_opts = { 100000ULL, 1048576u, 256u, NULL, 0u, &reg };
+        napp_vm_opts_t e2e_opts = { 100000ULL, 1048576u, 256u, NULL, 0u, &reg, NULL };
         ok = ok && napp_vm_run_linked(&linked, vers, &e2e_opts, &out, &diag);
         bool match = ok && out.completed &&
                      out.root_outgoing_count == 3u &&
@@ -999,7 +999,7 @@ static void run_negative_tests(void) {
         bool ver_mut_ok = l_mut && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_mut);
         bool r_mut = ver_mut_ok && ver_mvp.proven_call_targets[16] == NAPP_NONE;
         if (ver_mut_ok) {
-            napp_vm_output_t out_m; napp_vm_opts_t vm_m = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+            napp_vm_output_t out_m; napp_vm_opts_t vm_m = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
             r_mut = r_mut && !napp_vm_run(&pkg, &ver_mvp, &vm_m, &out_m, &d_mut) &&
                     d_mut.abi_status == NP_E_NOT_CALLABLE && out_m.root_outgoing_count == 0u;
             napp_vm_output_free(&out_m);
@@ -1041,7 +1041,7 @@ static void run_negative_tests(void) {
         if (abi_hr) napp_verified_free(&ver_abi);
         bool ver_hr = abi_hr && napp_verify_package(&pkg, &vopts, &ver_mvp, &d_hr);
         napp_vm_output_t out_hr; memset(&out_hr, 0, sizeof(out_hr));
-        napp_vm_opts_t vm_hr = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t vm_hr = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
         bool r_hr = ver_hr && !napp_vm_run(&pkg, &ver_mvp, &vm_hr, &out_hr, &d_hr) &&
                     d_hr.abi_status == NP_E_PERMISSION && out_hr.steps_executed == 0ULL &&
                     out_hr.root_outgoing_count == 0u;
@@ -1089,7 +1089,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t vm_opts = { 2000ULL, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_STOP && diag.proto_diag == MVP_PROTO_TIMEOUT &&
                      !out.completed && out.root_outgoing_count == 0u && out.steps_executed == 2000ULL;
@@ -1110,7 +1110,7 @@ static void run_negative_tests(void) {
         memset(&ver, 0, sizeof(ver)); memset(&out, 0, sizeof(out));
         bool loaded = napp_load_bytes(m, len02, &pkg, &diag);
         bool verified = loaded && napp_verify_package(&pkg, &vopts, &ver, &diag);
-        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u, NULL, 0u, NULL };
+        napp_vm_opts_t vm_opts = { 100000ULL, 65536u, 32u, NULL, 0u, NULL, NULL };
         bool aborted = verified && !napp_vm_run(&pkg, &ver, &vm_opts, &out, &diag);
         bool match = aborted && diag.abi_status == NP_E_RESOURCE && diag.proto_diag == MVP_PROTO_OOM &&
                      !out.completed && out.root_outgoing_count == 0u;
@@ -1163,7 +1163,7 @@ static void run_sec006_tests(void) {
     }
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
     napp_verify_opts_t abi_only = { NAPP_DEFAULT_VERIFY_BUDGET, false };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
 
     /* SEC-1 */
     {
@@ -2617,7 +2617,7 @@ static void run_block2_unit_tests(void) {
         };
         size_t len = 0; uint8_t *buf = build_synth_pkg_ex(&sp, &len);
         napp_host_policy_grant_t grants[1] = { { "fs", "data/in", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_ENTER, NULL } };
-        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, NULL };
+        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, NULL, NULL };
         napp_vm_output_t out; mvp_diag_t diag;
         bool ok = buf && run_synth_expect_ok_opts(buf, len, &vm_ok, &out, &diag);
         bool match = ok && out.root_outgoing_count == 1u && out.root_outgoing[0].value.bits == 42ULL;
@@ -2641,7 +2641,7 @@ static void run_block2_negative_tests(void) {
         napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
         napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out_s, out_oom; mvp_diag_t d_s, d_oom;
         memset(&ver, 0, sizeof(ver)); memset(&out_s, 0, sizeof(out_s)); memset(&out_oom, 0, sizeof(out_oom));
-        napp_vm_opts_t cap16k = { NAPP_DEFAULT_MAX_STEPS, 16384u, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t cap16k = { NAPP_DEFAULT_MAX_STEPS, 16384u, 256u, NULL, 0u, NULL, NULL };
         bool r_stress = napp_load_file("fixtures/12_gc_stress.app", &pkg, &d_s) &&
                         napp_verify_package(&pkg, &vopts, &ver, &d_s) &&
                         napp_vm_run(&pkg, &ver, &cap16k, &out_s, &d_s) &&
@@ -2676,7 +2676,7 @@ static void run_block2_negative_tests(void) {
         };
         synth_func_t fn_oom = { 0u, 1u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, c_oom, 16u };
         size_t len = 0; uint8_t *buf = build_synth_app(strs, 1u, 0u, consts, 2u, &fn_oom, 1u, &len);
-        napp_vm_opts_t cap32k = { 200000ULL, 32768u, 64u, NULL, 0u, NULL };
+        napp_vm_opts_t cap32k = { 200000ULL, 32768u, 64u, NULL, 0u, NULL, NULL };
         bool r_oom = buf && run_synth_expect_vm_err_opts(buf, len, &cap32k, NP_E_RESOURCE, false, 0u, &out_oom, &d_oom) &&
                      d_oom.proto_diag == MVP_PROTO_OOM && out_oom.gc_collections > 0ULL && out_oom.root_outgoing_count == 0u;
         char detail[240];
@@ -3061,13 +3061,13 @@ static void run_block2_negative_tests(void) {
         memset(&out_def, 0, sizeof(out_def)); memset(&out_ins, 0, sizeof(out_ins));
 
         /* (a) Default-DENY (policy_grants = NULL) -> NP_E_PERMISSION, 0 steps, 0 output */
-        napp_vm_opts_t vm_def = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t vm_def = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
         bool r_def = buf && run_synth_expect_vm_err_opts(buf, len, &vm_def, NP_E_PERMISSION, false, 0u, &out_def, &d_def) &&
                      out_def.steps_executed == 0ULL && out_def.root_outgoing_count == 0u;
 
         /* (b) Insufficient host mask (ACCESS|READ vs requested ACCESS|READ|CONFIGURE) -> NP_E_PERMISSION, 0 steps, 0 output */
         napp_host_policy_grant_t partial[1] = { { "fs", "data/secret", NP_ROLE_ACCESS | NP_ROLE_READ, NULL } };
-        napp_vm_opts_t vm_ins = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, partial, 1u, NULL };
+        napp_vm_opts_t vm_ins = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, partial, 1u, NULL, NULL };
         bool r_ins = buf && run_synth_expect_vm_err_opts(buf, len, &vm_ins, NP_E_PERMISSION, false, 0u, &out_ins, &d_ins) &&
                      out_ins.steps_executed == 0ULL && out_ins.root_outgoing_count == 0u;
 
@@ -3203,7 +3203,7 @@ static np_status NP_CALL cb_test_reenter(np_context *ctx, const np_api_v1 *api, 
     memset(&pkg, 0, sizeof(pkg)); memset(&ver, 0, sizeof(ver));
     memset(&out, 0, sizeof(out)); memset(&diag, 0, sizeof(diag));
     napp_verify_opts_t vopts = { NAPP_DEFAULT_VERIFY_BUDGET, true };
-    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+    napp_vm_opts_t vmopts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
     if (napp_load_file("fixtures/01_arith_tut.app", &pkg, &diag) &&
         napp_verify_package(&pkg, &vopts, &ver, &diag)) {
         bool ok = napp_vm_run(&pkg, &ver, &vmopts, &out, &diag);
@@ -3375,7 +3375,7 @@ static void run_block3_unit_tests(void) {
         napp_host_policy_grant_t grants[1] = {
             { "sys", "konsol", NP_ROLE_ACCESS | NP_ROLE_READ | NP_ROLE_TRANSFER | NP_ROLE_CONFIGURE | NP_ROLE_ROW, NULL }
         };
-        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg };
+        napp_vm_opts_t vm_ok = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg, NULL };
         napp_vm_output_t out; memset(&out, 0, sizeof(out));
         bool ok = reg_ok && buf && run_synth_expect_ok_opts(buf, len, &vm_ok, &out, &diag);
         bool match = ok &&
@@ -3455,7 +3455,7 @@ static void run_block3_negative_tests(void) {
         napp_package_t pkg; napp_verified_t ver; napp_vm_output_t out_nat, out_pol; mvp_diag_t d_nat, d_pol;
         memset(&ver, 0, sizeof(ver)); memset(&out_nat, 0, sizeof(out_nat)); memset(&out_pol, 0, sizeof(out_pol));
         memset(&d_nat, 0, sizeof(d_nat)); memset(&d_pol, 0, sizeof(d_pol));
-        napp_vm_opts_t deny_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL };
+        napp_vm_opts_t deny_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, NULL, NULL };
         bool r_nat = napp_load_file("fixtures/13_block3_native_guard.app", &pkg, &d_nat) &&
                      napp_verify_package(&pkg, &vopts, &ver, &d_nat) &&
                      !napp_vm_run(&pkg, &ver, &deny_opts, &out_nat, &d_nat) &&
@@ -3548,7 +3548,7 @@ static void run_block3_negative_tests(void) {
         };
         size_t len_pol = 0; uint8_t *buf_pol = build_synth_pkg_ex(&sp_pol, &len_pol);
         napp_host_policy_grant_t grants[1] = { { "sys", "konsol", NP_ROLE_ACCESS | NP_ROLE_READ, &g_test_pol_epoch } };
-        napp_vm_opts_t vm1 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg1 };
+        napp_vm_opts_t vm1 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, grants, 1u, &reg1, NULL };
         napp_vm_output_t out1; memset(&out1, 0, sizeof(out1));
         bool r_pol_rev = reg1_ok && buf_pol &&
                          run_synth_expect_vm_err_opts(buf_pol, len_pol, &vm1, NP_E_PERMISSION, false, 0u, &out1, &d1) &&
@@ -3572,7 +3572,7 @@ static void run_block3_negative_tests(void) {
             &fn_nat, 1u, imp_nat, 1u, NULL, 0u, NULL, 0u, NULL, 0u
         };
         size_t len_nat = 0; uint8_t *buf_nat = build_synth_pkg_ex(&sp_nat, &len_nat);
-        napp_vm_opts_t vm2 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg2 };
+        napp_vm_opts_t vm2 = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg2, NULL };
         napp_vm_output_t out2; memset(&out2, 0, sizeof(out2));
         bool r_nat_rev = reg2_ok && buf_nat &&
                          run_synth_expect_vm_err_opts(buf_nat, len_nat, &vm2, NP_E_PERMISSION, false, 0u, &out2, &d2) &&
@@ -3623,7 +3623,7 @@ static void run_block3_negative_tests(void) {
             { NP_OP_END,         0, 0, 0u, 0u, 0u }
         };
         synth_func_ex_t fn = { 0u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 5u };
-        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg, NULL };
 
         synth_import_t imp_re[1] = { { 2u, 1u, 2u, 0u } };
         synth_pkg_spec_t sp_re = {
@@ -3697,7 +3697,7 @@ static void run_block3_negative_tests(void) {
             { NP_OP_END,         0, 0, 0u, 0u, 0u }
         };
         synth_func_ex_t fn = { 4u, 0u, 0u, 1u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 5u };
-        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg };
+        napp_vm_opts_t vm_opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg, NULL };
 
         synth_import_t imp_nan[1] = { { 2u, 3u, 1u, 0u } };
         synth_pkg_spec_t sp_nan = {

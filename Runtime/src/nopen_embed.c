@@ -6,6 +6,7 @@
 #include "napp_vm.h"
 
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,8 @@ struct nopen_runtime {
     uint32_t                grant_count;
 
     napp_native_registry_t  native_reg;
+
+    atomic_bool             cancel_requested;
 
     int                     last_status;
     char                    last_error[512];
@@ -154,6 +157,7 @@ NOPEN_EMBED_API nopen_runtime_t *nopen_embed_create(const nopen_embed_callbacks_
     rt->max_steps = NAPP_DEFAULT_MAX_STEPS;
     rt->max_arena_bytes = NAPP_DEFAULT_MAX_ARENA_BYTES;
     rt->max_frames = 256u;
+    atomic_init(&rt->cancel_requested, false);
     napp_native_registry_init(&rt->native_reg);
     embed_clear_error(rt);
     return rt;
@@ -369,12 +373,18 @@ NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt
     return true;
 }
 
+NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt) {
+    if (!rt) return;
+    atomic_store_explicit(&rt->cancel_requested, true, memory_order_release);
+}
+
 NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats) {
     if (!rt || !rt->has_app) {
         embed_report_msg(rt, NP_E_VERIFY, "No .app package loaded");
         return false;
     }
     embed_clear_error(rt);
+    atomic_store_explicit(&rt->cancel_requested, false, memory_order_release);
 
     const napp_package_t *lib_ptrs[EMBED_MAX_LIBS];
     const napp_verified_t *ver_by_mod[EMBED_MAX_LIBS + 1u];
@@ -405,7 +415,8 @@ NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *o
         rt->max_frames,
         rt->grant_count > 0u ? vm_grants : NULL,
         rt->grant_count,
-        rt->native_reg.count > 0u ? &rt->native_reg : NULL
+        rt->native_reg.count > 0u ? &rt->native_reg : NULL,
+        &rt->cancel_requested
     };
 
     nopen_std_native_set_io_hooks(rt->cb.on_stdout, rt->cb.on_stdin_line, rt->cb.user_data);
@@ -416,6 +427,16 @@ NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *o
     nopen_std_native_set_io_hooks(NULL, NULL, NULL);
 
     if (!ok) {
+        if (out_stats) {
+            out_stats->steps_executed = out.steps_executed;
+            out_stats->arena_bytes_used = out.arena_bytes_used;
+            out_stats->peak_heap_bytes = out.peak_heap_bytes;
+            out_stats->gc_collections = out.gc_collections;
+            out_stats->gc_bytes_reclaimed = out.gc_bytes_reclaimed;
+            out_stats->peak_frames = out.peak_frames;
+            out_stats->root_outgoing_count = 0u;
+            out_stats->root_incoming_count = 0u;
+        }
         embed_report_diag(rt, &diag);
         napp_vm_output_free(&out);
         napp_linked_free(&linked);

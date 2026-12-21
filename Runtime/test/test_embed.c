@@ -1,10 +1,23 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "nopen_embed.h"
 #include "napp_common.h"
 #include "napp_native.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <sched.h>
+#endif
 
 typedef struct {
     char   stdout_buf[4096];
@@ -21,6 +34,8 @@ typedef struct {
 
     const char *stdin_reply;
     int    stdin_calls;
+
+    atomic_bool *signal_on_stdout;
 } embed_capture_t;
 
 static void cb_stdout(void *ud, const uint8_t *utf8, size_t len) {
@@ -31,6 +46,9 @@ static void cb_stdout(void *ud, const uint8_t *utf8, size_t len) {
         c->stdout_len += len;
         c->stdout_buf[c->stdout_len++] = '\n';
         c->stdout_buf[c->stdout_len] = '\0';
+    }
+    if (c->signal_on_stdout) {
+        atomic_store_explicit(c->signal_on_stdout, true, memory_order_release);
     }
 }
 
@@ -276,6 +294,151 @@ static uint8_t *build_io_embed_app(size_t *out_len) {
     return out.buf;
 }
 
+/* Build canonical ABI 1.1 .app: signals stdout once via demo.sayıyazdır(1), then loops until cancelled. */
+static uint8_t *build_cancel_loop_app(size_t *out_len) {
+    /* Sorted STR table:
+     * 0: "cancel.ns"
+     * 1: "demo"
+     * 2: "main"
+     * 3: "sayıyazdır"
+     */
+    const char *strs[4] = { "cancel.ns", "demo", "main", "sayıyazdır" };
+    wbuf_t sec[13];
+    memset(sec, 0, sizeof(sec));
+    uint32_t cnt[13] = {0};
+    const uint32_t strides[13] = { 0, 16, 0, 16, 24, 40, 16, 8, 32, 24, 8, 12, 16 };
+
+    /* SEC 1 STR */
+    cnt[0] = 4;
+    for (int i = 0; i < 4; i++) {
+        uint32_t sl = (uint32_t)strlen(strs[i]);
+        wb_u32(&sec[0], sl);
+        wb_put(&sec[0], strs[i], sl);
+    }
+    /* SEC 2 TYPE: 0=INT(1), 1=RESULT(8) */
+    cnt[1] = 2;
+    wb_u32(&sec[1], 1); wb_u32(&sec[1], NAPP_NONE); wb_u32(&sec[1], NAPP_NONE); wb_u32(&sec[1], 0);
+    wb_u32(&sec[1], 8); wb_u32(&sec[1], NAPP_NONE); wb_u32(&sec[1], NAPP_NONE); wb_u32(&sec[1], 0);
+
+    /* SEC 3 CONST: 0=INT(1) */
+    cnt[2] = 1;
+    wb_u32(&sec[2], 1); wb_u32(&sec[2], 8);
+    wb_u64(&sec[2], 1ULL);
+
+    /* SEC 4 PARAM: 0=(INT, Read, VALUE) */
+    cnt[3] = 1;
+    wb_u32(&sec[3], 0); wb_u32(&sec[3], NP_ROLE_READ); wb_u32(&sec[3], NP_MODE_VALUE); wb_u32(&sec[3], 0);
+
+    /* SEC 5 SIG: 0=() -> Result, 1=(INT Read) -> Result */
+    cnt[4] = 2;
+    wb_u32(&sec[4], 0); wb_u32(&sec[4], 0); wb_u32(&sec[4], NAPP_NONE); wb_u32(&sec[4], NAPP_NONE); wb_u32(&sec[4], 1); wb_u32(&sec[4], 0);
+    wb_u32(&sec[4], 0); wb_u32(&sec[4], 1); wb_u32(&sec[4], NAPP_NONE); wb_u32(&sec[4], NAPP_NONE); wb_u32(&sec[4], 1); wb_u32(&sec[4], 0);
+
+    /* SEC 7 CODE (exact maxStack = 1):
+     * 0: CONST 0 (1)
+     * 1: MAKE_ARG Read
+     * 2: CALL_IMPORT 0 (sayıyazdır), sig=1 -> signals host thread that VM entered execution
+     * 3: DROP
+     * 4: CONST 0 (1)
+     * 5: BR_FALSE 7
+     * 6: JUMP 4
+     * 7: END
+     */
+    cnt[6] = 8;
+    wb_ins(&sec[6], NP_OP_CONST, 0, 0, 0);
+    wb_ins(&sec[6], NP_OP_MAKE_ARG, NP_ROLE_READ, 0, 0);
+    wb_ins(&sec[6], NP_OP_CALL_IMPORT, 0, 1, 0);
+    wb_ins(&sec[6], NP_OP_DROP, 0, 0, 0);
+    wb_ins(&sec[6], NP_OP_CONST, 0, 0, 0);
+    wb_ins(&sec[6], NP_OP_BR_FALSE, 7, 0, 0);
+    wb_ins(&sec[6], NP_OP_JUMP, 4, 0, 0);
+    wb_ins(&sec[6], NP_OP_END, 0, 0, 0);
+
+    /* SEC 6 FUNC: 0 = main (maxStack = 1) */
+    cnt[5] = 1;
+    wb_u32(&sec[5], 2); wb_u32(&sec[5], 0); wb_u32(&sec[5], 0); wb_u32(&sec[5], cnt[6]);
+    wb_u32(&sec[5], 0); wb_u32(&sec[5], 1); wb_u32(&sec[5], NP_FUNC_ROOT);
+    wb_u32(&sec[5], NAPP_NONE); wb_u32(&sec[5], NAPP_NONE); wb_u32(&sec[5], 0);
+
+    /* SEC 8 SOURCE: 0 = "cancel.ns", len=16 */
+    cnt[7] = 1;
+    wb_u32(&sec[7], 0); wb_u32(&sec[7], 16);
+
+    /* SEC 9 MAP: 1:1 per PC */
+    cnt[8] = cnt[6];
+    for (uint32_t pc = 0; pc < cnt[6]; pc++) {
+        wb_u32(&sec[8], pc); wb_u32(&sec[8], 0);
+        wb_u32(&sec[8], 0); wb_u32(&sec[8], 1);
+        wb_u32(&sec[8], 1); wb_u32(&sec[8], 1);
+        wb_u32(&sec[8], 1); wb_u32(&sec[8], 2);
+    }
+
+    /* SEC 10 IMPORT: 0 = (2, "demo", "sayıyazdır", sig=1) */
+    cnt[9] = 1;
+    wb_u32(&sec[9], 2); wb_u32(&sec[9], 1); wb_u32(&sec[9], 3);
+    wb_u32(&sec[9], 1); wb_u32(&sec[9], 0); wb_u32(&sec[9], 0);
+
+    uint64_t off[13];
+    uint64_t cur = 48ULL + 13ULL * 32ULL;
+    for (int i = 0; i < 13; i++) {
+        off[i] = cur;
+        cur += (uint64_t)sec[i].len;
+        if ((cur & 7ULL) != 0ULL) cur += 8ULL - (cur & 7ULL);
+    }
+
+    wbuf_t out = { NULL, 0u, 0u };
+    wb_put(&out, "NAPP", 4);
+    wb_u16(&out, 1); wb_u16(&out, 1);
+    wb_u32(&out, 48); wb_u32(&out, 13);
+    wb_u64(&out, cur);
+    wb_u32(&out, 0); /* entryFunc = 0 */
+    wb_u32(&out, 2); /* moduleName = "main" */
+    wb_u64(&out, 48);
+    wb_u32(&out, 0); wb_u32(&out, 0);
+
+    for (int i = 0; i < 13; i++) {
+        wb_u16(&out, (uint16_t)(i + 1));
+        wb_u16(&out, 0);
+        wb_u32(&out, cnt[i]);
+        wb_u64(&out, off[i]);
+        wb_u64(&out, (uint64_t)sec[i].len);
+        wb_u32(&out, strides[i]);
+        wb_u32(&out, 0);
+    }
+    for (int i = 0; i < 13; i++) {
+        if (sec[i].len > 0u) wb_put(&out, sec[i].buf, sec[i].len);
+        wb_align8(&out);
+        free(sec[i].buf);
+    }
+    *out_len = out.len;
+    return out.buf;
+}
+
+typedef struct {
+    nopen_runtime_t *rt;
+    atomic_bool      vm_started;
+} cancel_worker_ctx_t;
+
+#ifdef _WIN32
+static DWORD WINAPI cancel_worker_thread(LPVOID arg) {
+    cancel_worker_ctx_t *ctx = (cancel_worker_ctx_t *)arg;
+    while (!atomic_load_explicit(&ctx->vm_started, memory_order_acquire)) {
+        Sleep(1);
+    }
+    nopen_embed_request_cancel(ctx->rt);
+    return 0;
+}
+#else
+static void *cancel_worker_thread(void *arg) {
+    cancel_worker_ctx_t *ctx = (cancel_worker_ctx_t *)arg;
+    while (!atomic_load_explicit(&ctx->vm_started, memory_order_acquire)) {
+        sched_yield();
+    }
+    nopen_embed_request_cancel(ctx->rt);
+    return NULL;
+}
+#endif
+
 static int g_pass = 0;
 static int g_fail = 0;
 
@@ -392,6 +555,80 @@ int main(void) {
                   nopen_embed_run(rt, NULL) &&
                   cap.error_calls == 0;
         check("EMBED-04-LOAD-SO", ok, "External libnopen_std_native.so loaded with SHA-256 verification");
+        nopen_embed_destroy(rt);
+    }
+
+    /* EMBED-05: Thread-safe atomic cancellation from another thread + auto-reset on next run */
+    {
+        embed_capture_t cap;
+        memset(&cap, 0, sizeof(cap));
+        nopen_embed_callbacks_t cbs = { cb_stdout, cb_tut, cb_error, cb_stdin, &cap };
+        nopen_runtime_t *rt = nopen_embed_create(&cbs);
+
+        cancel_worker_ctx_t wctx;
+        wctx.rt = rt;
+        atomic_init(&wctx.vm_started, false);
+        cap.signal_on_stdout = &wctx.vm_started;
+
+        const uint64_t budget = 50000000ULL;
+        nopen_embed_set_limits(rt, budget, 0u, 0u);
+
+        size_t app_len = 0u;
+        uint8_t *app_bytes = build_cancel_loop_app(&app_len);
+        bool loaded = app_bytes != NULL &&
+                      nopen_embed_load_app_bytes(rt, app_bytes, app_len) &&
+                      nopen_embed_register_builtin_std_native(rt);
+        free(app_bytes);
+
+        bool thread_ok = false;
+#ifdef _WIN32
+        HANDLE th = loaded ? CreateThread(NULL, 0, cancel_worker_thread, &wctx, 0, NULL) : NULL;
+        thread_ok = th != NULL;
+#else
+        pthread_t th;
+        thread_ok = loaded && (pthread_create(&th, NULL, cancel_worker_thread, &wctx) == 0);
+#endif
+
+        nopen_embed_stats_t stats;
+        memset(&stats, 0, sizeof(stats));
+        bool ran = thread_ok && nopen_embed_run(rt, &stats);
+
+        if (thread_ok) {
+#ifdef _WIN32
+            WaitForSingleObject(th, INFINITE);
+            CloseHandle(th);
+#else
+            pthread_join(th, NULL);
+#endif
+        }
+
+        bool cancelled_ok = loaded && thread_ok && !ran &&
+                            cap.error_calls == 1 &&
+                            cap.last_err_status == (int)NP_E_STOP &&
+                            nopen_embed_last_status(rt) == (int)NP_E_STOP &&
+                            strstr(nopen_embed_last_error(rt), "cancelled") != NULL &&
+                            stats.steps_executed > 0ULL &&
+                            stats.steps_executed < budget &&
+                            cap.tut_count == 0;
+
+        /* Verify nopen_embed_run resets the cancel flag automatically on subsequent run */
+        memset(&cap, 0, sizeof(cap));
+        nopen_embed_stats_t stats2;
+        memset(&stats2, 0, sizeof(stats2));
+        bool reloaded = nopen_embed_load_app_file(rt, "fixtures/01_arith_tut.app");
+        bool ran2 = reloaded && nopen_embed_run(rt, &stats2);
+        bool reset_ok = reloaded && ran2 &&
+                        cap.error_calls == 0 &&
+                        cap.tut_count == 1 &&
+                        strcmp(cap.tut_items[0], "8") == 0;
+
+        if (!cancelled_ok || !reset_ok) {
+            fprintf(stderr, "  EMBED-05 debug: loaded=%d ran=%d status=%d err='%s' steps=%llu reset=%d\n",
+                    loaded, ran, nopen_embed_last_status(rt), nopen_embed_last_error(rt),
+                    (unsigned long long)stats.steps_executed, reset_ok);
+        }
+        check("EMBED-05-CANCEL", cancelled_ok && reset_ok,
+              "Cross-thread nopen_embed_request_cancel stops loop with NP_E_STOP and resets on next run");
         nopen_embed_destroy(rt);
     }
 

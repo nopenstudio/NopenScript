@@ -1,3 +1,14 @@
+/*
+ * NopenScript Embeddable Runtime C API
+ *
+ * Concurrency & I/O Hook Contract:
+ * - Built-in `std_native` I/O hooks (`on_stdout`, `on_stdin_line`) are wired via process-global
+ *   state while `nopen_embed_run()` is active. Hosts MUST NOT run multiple `nopen_embed_run()`
+ *   calls concurrently in the same process when using built-in `std_native` I/O hooks
+ *   (single-concurrent execution per process).
+ * - `nopen_embed_request_cancel(rt)` is thread-safe (atomic) and may be invoked from a separate
+ *   UI/control thread (e.g., Android Stop button) to cleanly cancel an active `nopen_embed_run()`.
+ */
 #ifndef NOPEN_EMBED_H
 #define NOPEN_EMBED_H
 
@@ -86,6 +97,9 @@ NOPEN_EMBED_API bool nopen_embed_load_native_so(nopen_runtime_t *rt,
 
 /* Register built-in in-process `demo` std native provider wired to on_stdout & on_stdin_line. */
 NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt);
+
+/* Thread-safe cancellation request for an active nopen_embed_run() call (reset when run starts). */
+NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt);
 
 /* Link, execute, and dispatch `on_stdout` / `on_tut` / `on_error` callbacks. */
 NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats);
