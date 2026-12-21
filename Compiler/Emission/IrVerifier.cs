@@ -69,6 +69,36 @@ internal static class IrVerifier
                 program.Functions[e.Function].Flags != 0 || program.Functions[e.Function].Parent is not null)
                 throw new InvalidOperationException("Invalid export.");
         foreach (var import in program.Imports) ValidateSignature(import.Signature);
+        if (program.Globals.Count != 0)
+        {
+            var seenGlobals = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in program.Globals)
+            {
+                if (!PackageCatalog.IsCanonicalName(g.Name) || !seenGlobals.Add(g.Name))
+                    throw new InvalidOperationException("Invalid or duplicate global name.");
+                ValidateType(g.Type);
+                if (g.Initial is { } init)
+                {
+                    ValidateConstant(init);
+                    if (g.Type.Kind != 9 && ConstantTag(init.Kind) != g.Type.Kind)
+                        throw new InvalidOperationException("Global initial constant disagrees with global type.");
+                }
+            }
+        }
+        if (program.Policies.Count != 0)
+        {
+            var seenPolicies = new HashSet<(string, string)>();
+            foreach (var p in program.Policies)
+            {
+                if (!PackageCatalog.IsCanonicalName(p.HostRoot) ||
+                    (p.Path.Length != 0 && !PackageCatalog.IsCanonicalName(p.Path, qualified: true)) ||
+                    ((uint)p.RequestedMask & ~1023u) != 0 ||
+                    p.NominalType.Kind != 9 || p.NominalType.Name is null || p.NominalType.Module is null ||
+                    !seenPolicies.Add((p.HostRoot, p.Path)))
+                    throw new InvalidOperationException("Invalid or duplicate policy request.");
+                ValidateType(p.NominalType);
+            }
+        }
 
         for (var fi = 0; fi < program.Functions.Count; fi++)
         {
@@ -118,6 +148,8 @@ internal static class IrVerifier
                         if (ins.X >= program.PolicyCount) throw Error("Invalid policy request.");
                         PushCell(Kind.Value); break;
                     case IrOp.Append: case IrOp.SetPayload:
+                        if (program.Entry is not null)
+                            throw Error("APPEND/SET_PAYLOAD are restricted to trusted .nbl libraries.");
                         Pop(Kind.Value); Pop(Kind.Value); break;
                     case IrOp.Drop: Pop(Kind.Value); break;
                     case IrOp.Dup: Pop(Kind.Value); PushCell(Kind.Value); PushCell(Kind.Value); break;
@@ -322,6 +354,60 @@ internal static class IrVerifier
                     (p.Roles & (V6Rights.Read | V6Rights.Configure)) == 0) ||
                 (p.Roles & V6Rights.Destroy) != 0 && (p.Roles & V6Rights.Configure) == 0)
                 throw new InvalidOperationException("Invalid ABI signature parameter.");
+        }
+    }
+
+    internal static uint ConstantTag(ConstantKind kind) => kind switch
+    {
+        ConstantKind.Null => 0u,
+        ConstantKind.Integer => 1u,
+        ConstantKind.Decimal => 2u,
+        ConstantKind.Byte => 3u,
+        ConstantKind.Character => 4u,
+        ConstantKind.Text => 5u,
+        ConstantKind.List => 7u,
+        _ => throw new InvalidOperationException("Invalid IR constant kind.")
+    };
+
+    private static void ValidateType(IrType type)
+    {
+        if (type.Kind is < 1 or > 9 ||
+            (type.Kind == 9) != (type.Name is not null && type.Module is not null))
+            throw new InvalidOperationException("Invalid ABI type record.");
+        if (type.Kind == 9 &&
+            (!PackageCatalog.IsCanonicalName(type.Name!) || !PackageCatalog.IsCanonicalName(type.Module!)))
+            throw new InvalidOperationException("Nominal ABI type must have canonical module and name.");
+    }
+
+    private static void ValidateConstant(IrConstant item)
+    {
+        switch (item.Kind)
+        {
+            case ConstantKind.Null:
+            case ConstantKind.Integer:
+                break;
+            case ConstantKind.Decimal:
+                if (!double.IsFinite(BitConverter.Int64BitsToDouble(item.Bits)))
+                    throw new InvalidOperationException("Nonfinite decimal constant.");
+                break;
+            case ConstantKind.Byte:
+                if ((ulong)item.Bits > 255UL)
+                    throw new InvalidOperationException("Byte constant out of range.");
+                break;
+            case ConstantKind.Character:
+                if ((ulong)item.Bits > 0x10FFFFUL || item.Bits is >= 0xD800 and <= 0xDFFF)
+                    throw new InvalidOperationException("Invalid Unicode scalar constant.");
+                break;
+            case ConstantKind.Text:
+                if (item.Text is null)
+                    throw new InvalidOperationException("Missing text constant payload.");
+                break;
+            case ConstantKind.List:
+                if (item.Items is { } items)
+                    foreach (var child in items) ValidateConstant(child);
+                break;
+            default:
+                throw new InvalidOperationException("Invalid IR constant kind.");
         }
     }
 }

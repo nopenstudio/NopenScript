@@ -5,16 +5,25 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.Emission;
 
 internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol);
+internal sealed record GlobalSelection(string Name, IrType Type, IrConstant? Initial);
+internal sealed record HostRefSelection(string Local, string HostRoot, string Path, V6Rights Mask, IrType NominalType);
+internal sealed record NominalTypeSelection(string Local, IrType NominalType);
 internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
 internal sealed record ProviderExpectation(uint Kind, string Name, string LogicalPath);
 internal sealed record CompilationProviders(V6DeclarationInput Project,
     IReadOnlyList<V6HostBinding> Hosts, IReadOnlyDictionary<string, IrImport> Imports, IReadOnlyList<ProviderStep> Plan)
 {
+    internal IReadOnlyDictionary<string, IrGlobal> Globals { get; init; } = new Dictionary<string, IrGlobal>(StringComparer.Ordinal);
+    internal IReadOnlyDictionary<string, IrPolicyRequest> Policies { get; init; } = new Dictionary<string, IrPolicyRequest>(StringComparer.Ordinal);
+
     // Explicit inputs are the complete build-time provider inventory. Reading
     // a package's IMPORT section never causes filesystem discovery.
     internal static CompilationProviders Resolve(string module, IReadOnlyList<string> libraries,
         IReadOnlyList<string> natives, IReadOnlyList<ImportSelection> selections,
-        IReadOnlyDictionary<string, ProviderExpectation>? expectedProviders = null)
+        IReadOnlyDictionary<string, ProviderExpectation>? expectedProviders = null,
+        IReadOnlyList<GlobalSelection>? globalSelections = null,
+        IReadOnlyList<HostRefSelection>? hostRefSelections = null,
+        IReadOnlyList<NominalTypeSelection>? nominalTypeSelections = null)
     {
         var catalog = new Dictionary<(uint Kind, string Name), ProviderCatalog>();
         foreach (var file in libraries) Register(PackageCatalog.ReadLibrary(file));
@@ -66,6 +75,8 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
         var surface = new List<V6ImportSurface>();
         var hosts = new List<V6HostBinding>();
         var imports = new Dictionary<string, IrImport>(StringComparer.Ordinal);
+        var globals = new Dictionary<string, IrGlobal>(StringComparer.Ordinal);
+        var policies = new Dictionary<string, IrPolicyRequest>(StringComparer.Ordinal);
         var localNames = new HashSet<string>(StringComparer.Ordinal);
         var targets = new HashSet<(uint Kind, string Provider, string Symbol)>();
         foreach (var selection in selections)
@@ -86,7 +97,61 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
                 [ToBindingSignature(signature, identity)]));
             imports.Add(identity, new(selection.Kind, provider, symbol, signature));
         }
-        return new(new(module, false, surface, []), hosts, imports, plan);
+        if (globalSelections is not null)
+        {
+            var seenGlobals = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in globalSelections)
+            {
+                var name = Canonical(g.Name, module);
+                if (!localNames.Add(name) || !seenGlobals.Add(name))
+                    throw Link(module, "Duplicate global or local binding name: " + name);
+                if (g.Initial is { } init && g.Type.Kind != 9 && IrVerifier.ConstantTag(init.Kind) != g.Type.Kind)
+                    throw Link(module, "Global initial constant disagrees with global type: " + name);
+                var identity = FormattableString.Invariant($"global:{name}");
+                var origin = V6DeclarationLocation.Package($"global:{module}:{name}");
+                surface.Add(new(name, V6DeclarationKind.Object, identity, [], origin));
+                var boundVal = g.Type.Kind == 9
+                    ? new V6BoundValue(V6ValueKind.Reference)
+                    : g.Initial is { } c ? ToBoundConstant(c) : new V6BoundValue(V6ValueKind.List, Items: []);
+                hosts.Add(new([name], identity, boundVal, g.Type.Name, [], false, g.Type.Module));
+                globals.Add(identity, new(name, g.Type, g.Initial));
+            }
+        }
+        if (hostRefSelections is not null)
+        {
+            var seenPolicies = new HashSet<(string Root, string Path)>();
+            foreach (var h in hostRefSelections)
+            {
+                var local = Canonical(h.Local, module);
+                var root = Canonical(h.HostRoot, module);
+                var path = h.Path.Length == 0 ? "" : CanonicalPath(h.Path, module);
+                if (h.NominalType.Kind != 9 || h.NominalType.Name is null || h.NominalType.Module is null ||
+                    ((uint)h.Mask & ~1023u) != 0)
+                    throw Link(module, "Invalid host-ref policy request: " + local);
+                if (!localNames.Add(local) || !seenPolicies.Add((root, path)))
+                    throw Link(module, "Duplicate host-ref local name or policy key: " + local);
+                var identity = FormattableString.Invariant($"policy:{root}:{path}");
+                var origin = V6DeclarationLocation.Package($"policy:{root}:{path}");
+                surface.Add(new(local, V6DeclarationKind.Object, identity, [], origin));
+                hosts.Add(new([local], identity, new(V6ValueKind.Reference), h.NominalType.Name, [], false, h.NominalType.Module));
+                policies.Add(identity, new(root, path, h.Mask, h.NominalType));
+            }
+        }
+        if (nominalTypeSelections is not null)
+        {
+            foreach (var nt in nominalTypeSelections)
+            {
+                var local = Canonical(nt.Local, module);
+                if (nt.NominalType.Kind != 9 || nt.NominalType.Name is null || nt.NominalType.Module is null)
+                    throw Link(module, "Invalid nominal type declaration: " + local);
+                if (!localNames.Add(local))
+                    throw Link(module, "Duplicate local nominal type name: " + local);
+                var identity = FormattableString.Invariant($"type:{nt.NominalType.Module}:{nt.NominalType.Name}");
+                var origin = V6DeclarationLocation.Package(identity);
+                surface.Add(new(local, V6DeclarationKind.NominalType, identity, [], origin));
+            }
+        }
+        return new(new(module, false, surface, []), hosts, imports, plan) { Globals = globals, Policies = policies };
 
         void Register(ProviderCatalog provider)
         {
@@ -122,6 +187,29 @@ internal sealed record CompilationProviders(V6DeclarationInput Project,
         catch (ArgumentException) { }
         throw Link(context, "Invalid canonical project identifier.");
     }
+
+    internal static string CanonicalPath(string raw, string context)
+    {
+        try
+        {
+            string key = V6SyntaxContext.CanonicalSpelling(raw);
+            if (PackageCatalog.IsCanonicalName(key, qualified: true)) return key;
+        }
+        catch (ArgumentException) { }
+        throw Link(context, "Invalid canonical host policy path.");
+    }
+
+    private static V6BoundValue ToBoundConstant(IrConstant item) => item.Kind switch
+    {
+        ConstantKind.Null => new(V6ValueKind.Null),
+        ConstantKind.Integer => new(V6ValueKind.Int, item.Bits),
+        ConstantKind.Decimal => new(V6ValueKind.Decimal, BitConverter.Int64BitsToDouble(item.Bits)),
+        ConstantKind.Byte => new(V6ValueKind.Byte, (byte)item.Bits),
+        ConstantKind.Character => new(V6ValueKind.Character, new System.Text.Rune((int)item.Bits).ToString()),
+        ConstantKind.Text => new(V6ValueKind.Text, item.Text),
+        ConstantKind.List => new(V6ValueKind.List, Items: (item.Items ?? []).Select(ToBoundConstant).ToArray()),
+        _ => new(V6ValueKind.Unknown)
+    };
 
     private static V6ManifestSignature ToBindingSignature(IrSignature signature, string id)
     {

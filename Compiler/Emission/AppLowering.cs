@@ -5,6 +5,8 @@ using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
 
+internal sealed record IrPrimitiveExport(string ExportName, string Kind, IReadOnlyList<IrType> Types);
+
 internal static class AppLowering
 {
     internal const uint None = uint.MaxValue;
@@ -13,13 +15,17 @@ internal static class AppLowering
 
     internal static AppIr Lower(V6BindingResult bound, LexedSource lexed,
         IReadOnlyDictionary<string, IrImport>? imports = null, IReadOnlySet<string>? exports = null,
-        bool optimize = false)
+        bool optimize = false,
+        IReadOnlyDictionary<string, IrGlobal>? globals = null,
+        IReadOnlyDictionary<string, IrPolicyRequest>? policies = null,
+        IReadOnlyList<IrPrimitiveExport>? primitives = null,
+        bool trustedLibrary = false)
     {
         if (bound.Root is not { Kind: V6BoundKind.Program } root || bound.Diagnostics.Count != 0 ||
             bound.Stage != "permission" || bound.Operations.Count == 0 ||
             !ReferenceEquals(bound.Operations[^1].Value, root) || bound.Declarations is not { } declarations)
             throw new InvalidOperationException("Lowering requires a successful integrated Binder result.");
-        return new Lowerer(bound, lexed, declarations, imports, exports, optimize).Run();
+        return new Lowerer(bound, lexed, declarations, imports, exports, optimize, globals, policies, primitives, trustedLibrary).Run();
     }
 
     private sealed class Layout(V6Scope scope)
@@ -39,6 +45,7 @@ internal static class AppLowering
         private readonly LexedSource lexed;
         private readonly string module;
         private readonly Dictionary<int, Layout> layouts = [];
+        private readonly Dictionary<int, int?> scopeParents = [];
         private readonly Dictionary<string, V6DeclaredSymbol> symbols = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> symbolScopes = new(StringComparer.Ordinal);
         private readonly Dictionary<SourceSpan, int> bodyScopes = [];
@@ -47,17 +54,34 @@ internal static class AppLowering
         private readonly Dictionary<int, CapturePlan> parameterCaptures = [];
         private readonly List<IrImport> imports = [];
         private readonly Dictionary<string, int> importIndices = new(StringComparer.Ordinal);
+        private readonly List<IrGlobal> globals = [];
+        private readonly Dictionary<string, int> globalIndices = new(StringComparer.Ordinal);
+        private readonly List<IrPolicyRequest> policies = [];
+        private readonly Dictionary<string, int> policyIndices = new(StringComparer.Ordinal);
+        private readonly IReadOnlyList<IrPrimitiveExport> primitives;
+        private readonly bool trustedLibrary;
+        private readonly HashSet<string> innerOwnerSymbols = new(StringComparer.Ordinal);
+        private readonly HashSet<string> reboundSymbols = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> staticCallableFunctions = new(StringComparer.Ordinal);
         private readonly IReadOnlySet<string>? exports;
+        private readonly bool optimize;
         private readonly bool optimizeFreshDeclarations;
         private int instructions;
 
         internal Lowerer(V6BindingResult bound, LexedSource lexed, V6DeclarationResult declarations,
-            IReadOnlyDictionary<string, IrImport>? imported, IReadOnlySet<string>? exports, bool optimize)
+            IReadOnlyDictionary<string, IrImport>? imported, IReadOnlySet<string>? exports, bool optimize,
+            IReadOnlyDictionary<string, IrGlobal>? declaredGlobals,
+            IReadOnlyDictionary<string, IrPolicyRequest>? declaredPolicies,
+            IReadOnlyList<IrPrimitiveExport>? declaredPrimitives,
+            bool trustedLibrary)
         {
             this.bound = bound;
             this.lexed = lexed;
             module = declarations.Scopes[0].ModuleId;
             this.exports = exports;
+            this.optimize = optimize;
+            primitives = declaredPrimitives ?? [];
+            this.trustedLibrary = trustedLibrary;
             // Conservative global proof: no frame may repeat in this bound program.
             // The optimization only applies to a fresh function-local prologue,
             // before any initializer capable of touching another slot.
@@ -68,16 +92,35 @@ internal static class AppLowering
                     importIndices.Add(pair.Key, imports.Count);
                     imports.Add(pair.Value);
                 }
+            if (declaredGlobals is not null)
+                foreach (var pair in declaredGlobals.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    globalIndices.Add(pair.Key, globals.Count);
+                    globals.Add(pair.Value);
+                }
+            if (declaredPolicies is not null)
+                foreach (var pair in declaredPolicies.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    policyIndices.Add(pair.Key, policies.Count);
+                    policies.Add(pair.Value);
+                }
+            foreach (var op in bound.Operations)
+                if (op.Value.Bind is { } bindOp)
+                    reboundSymbols.Add(bindOp.Target.SymbolId);
             foreach (var scope in declarations.Scopes)
             {
                 var layout = new Layout(scope);
                 layouts.Add(scope.ScopeId, layout);
+                scopeParents.Add(scope.ScopeId, scope.ParentScopeId);
                 if (scope.ParentScopeId is not null && scope.Span is { } span)
                     bodyScopes.TryAdd(span, scope.ScopeId);
                 foreach (var symbol in scope.Symbols)
                 {
                     symbols.Add(symbol.SymbolId, symbol);
                     symbolScopes.Add(symbol.SymbolId, scope.ScopeId);
+                    if (scope.OwnerSymbolId is { } ownerId && symbol.EntityId is null &&
+                        symbol.Kind == V6DeclarationKind.Callable)
+                        innerOwnerSymbols.Add(ownerId);
                     if (scope.OwnerSymbolId is null && symbol.EntityId is null &&
                         symbol.Kind is V6DeclarationKind.Object or V6DeclarationKind.Callable or V6DeclarationKind.BindSlot)
                         layout.Slots.Add(symbol.SymbolId, layout.Slots.Count);
@@ -100,6 +143,8 @@ internal static class AppLowering
             int? entry = 0;
             if (exports is null)
             {
+                if (primitives.Count != 0 || trustedLibrary)
+                    throw new EmissionException("E_EMIT_UNSUPPORTED", "Trusted primitives are restricted to .nbl libraries.", bound.Root!.Span);
                 functions.Add(new("main", IrSignature.Empty, layouts[0].Slots.Count, 1, null, null));
                 var context = new Context(0, [0]);
                 Program(bound.Operations.Count - 1, context);
@@ -110,7 +155,7 @@ internal static class AppLowering
                 entry = null;
                 var declared = new HashSet<string>(StringComparer.Ordinal);
                 // NNBL has no root initializer. Only top-level callable
-                // declarations can be published without inventing one.
+                // declarations (and explicit library primitives) can be published.
                 foreach (var id in Op(bound.Operations.Count - 1).Inputs)
                 {
                     var n = Node(id);
@@ -124,12 +169,99 @@ internal static class AppLowering
                     exportRecords.Add(new(name, function));
                     declared.Add(name);
                 }
+                foreach (var prim in primitives)
+                {
+                    var name = prim.ExportName;
+                    var zeroSpan = new SourceSpan(new(0, 1, 1), new(0, 1, 1));
+                    if (!exports.Contains(name))
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Every library primitive must be explicitly exported.", zeroSpan);
+                    if (!declared.Add(name))
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "Duplicate library primitive export: " + name, zeroSpan);
+                    var function = EmitPrimitive(prim, zeroSpan);
+                    exportRecords.Add(new(name, function));
+                }
                 if (declared.Count == 0 || !declared.SetEquals(exports))
                     throw new EmissionException("E_EMIT_UNSUPPORTED", "Library exports do not match rootless declarations.", bound.Root!.Span);
             }
-            var result = new AppIr(functions, [new(lexed.Source.Name, lexed.Source.ByteLength)], entry, imports, exportRecords);
+            var result = new AppIr(functions, [new(lexed.Source.Name, lexed.Source.ByteLength)], entry, imports, exportRecords)
+            {
+                Globals = globals,
+                Policies = policies,
+                IsTrustedLibrary = trustedLibrary
+            };
             IrVerifier.Verify(result);
             return result;
+        }
+
+        private int EmitPrimitive(IrPrimitiveExport prim, SourceSpan at)
+        {
+            if (functions.Count >= MaxRecords)
+                throw new EmissionException("E_RESOURCE", "Function count exceeds ABI limits.", at);
+            IrSignature sig;
+            List<IrInstruction> code;
+            switch (prim.Kind)
+            {
+                case "read_row" when prim.Types.Count == 1:
+                    sig = new(V6CallConvention.Ordinary, null, null,
+                        [new(prim.Types[0], V6Rights.Read | V6Rights.Row, V6ArgumentMode.Row)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ReadRow, at, (uint)V6Rights.Read), new(IrOp.Emit, at), new(IrOp.End, at)];
+                    break;
+                case "read_row_cfg" when prim.Types.Count == 1:
+                    sig = new(V6CallConvention.Ordinary, null, null,
+                        [new(prim.Types[0], V6Rights.Configure | V6Rights.Row, V6ArgumentMode.Row)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ReadRow, at, (uint)V6Rights.Configure), new(IrOp.Emit, at), new(IrOp.End, at)];
+                    break;
+                case "replace_row" when prim.Types.Count is 1 or 2:
+                {
+                    var rowType = prim.Types[0];
+                    var valType = prim.Types.Count == 2 ? prim.Types[1] : rowType;
+                    sig = new(V6CallConvention.Ordinary, null, null,
+                        [new(rowType, V6Rights.Configure | V6Rights.Row, V6ArgumentMode.Row),
+                         new(valType, V6Rights.Configure, V6ArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Configure), new(IrOp.Replace, at), new(IrOp.End, at)];
+                    break;
+                }
+                case "clear_row" when prim.Types.Count == 1:
+                    sig = new(V6CallConvention.Ordinary, null, null,
+                        [new(prim.Types[0], V6Rights.Configure | V6Rights.Row | V6Rights.Destroy, V6ArgumentMode.Row)]);
+                    code = [new(IrOp.ParameterRow, at, 1), new(IrOp.ClearRow, at), new(IrOp.End, at)];
+                    break;
+                case "destroy" when prim.Types.Count == 1:
+                    sig = new(V6CallConvention.Ordinary, null, null,
+                        [new(prim.Types[0], V6Rights.Configure | V6Rights.Destroy, V6ArgumentMode.Ref)]);
+                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Destroy, at), new(IrOp.End, at)];
+                    break;
+                case "append" when prim.Types.Count == 2:
+                    if (!trustedLibrary)
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "APPEND primitive requires --trusted-library on .nbl output.", at);
+                    sig = new(V6CallConvention.External,
+                        new(prim.Types[0], V6Rights.Transfer, V6ArgumentMode.Ref),
+                        null,
+                        [new(prim.Types[1], V6Rights.Read, V6ArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Read), new(IrOp.Append, at), new(IrOp.End, at)];
+                    break;
+                case "set_payload" when prim.Types.Count == 2:
+                    if (!trustedLibrary)
+                        throw new EmissionException("E_EMIT_UNSUPPORTED", "SET_PAYLOAD primitive requires --trusted-library on .nbl output.", at);
+                    sig = new(V6CallConvention.External,
+                        new(prim.Types[0], V6Rights.Configure, V6ArgumentMode.Ref),
+                        null,
+                        [new(prim.Types[1], V6Rights.Read, V6ArgumentMode.Value)]);
+                    code = [new(IrOp.ParameterRef, at, 1), new(IrOp.Parameter, at, 2, (uint)V6Rights.Read), new(IrOp.SetPayload, at), new(IrOp.End, at)];
+                    break;
+                default:
+                    throw new EmissionException("E_EMIT_UNSUPPORTED", $"Unsupported library primitive '{prim.Kind}'.", at);
+            }
+            var index = functions.Count;
+            var fn = new IrFunction(prim.ExportName, sig, 0, 0, null, null);
+            foreach (var ins in code)
+            {
+                if (++instructions > MaxRecords)
+                    throw new EmissionException("E_RESOURCE", "Instruction count exceeds ABI limits.", at);
+                fn.Code.Add(ins);
+            }
+            functions.Add(fn);
+            return index;
         }
 
         private V6SemanticOperation Op(int id) => bound.Operations[id];
@@ -249,10 +381,21 @@ internal static class AppLowering
             int? function = null;
             int capture = Code(c).Count;
             if (n.DeclaredSignatures is { Count: 1 } declared && op.Inputs.Count == 1)
-                function = Function(op.Inputs[0], c, symbol.CanonicalName, Signature(declared[0], at), 0, capture);
+            {
+                bool captureFree = optimize && !child && c.Function == 0 && c.ActiveScopes == 1 &&
+                    IsCaptureFreeCallable(op.Inputs[0]);
+                function = Function(op.Inputs[0], captureFree ? null : c, symbol.CanonicalName,
+                    Signature(declared[0], at), 0, captureFree ? null : capture);
+                if (captureFree && !reboundSymbols.Contains(route.SymbolId))
+                    staticCallableFunctions[route.SymbolId] = function.Value;
+            }
             else if (n.DeclaredSignatures is not null)
                 throw Unsupported(n);
-            var type = function is null ? IrType.List : IrType.Command;
+            var type = function is not null
+                ? IrType.Command
+                : innerOwnerSymbols.Contains(route.SymbolId)
+                    ? new IrType(9, symbol.CanonicalName, module)
+                    : IrType.List;
             Add(c, child
                 ? new(IrOp.NewChild, at, Z: function is int cf ? (uint)cf : None, Type: type, Symbol: symbol.CanonicalName)
                 : new(IrOp.New, at, Y: function is int lf ? (uint)lf : None, Type: type));
@@ -459,8 +602,49 @@ internal static class AppLowering
                 foreach (var child in Op(current).Inputs) pending.Push(child);
             }
         }
+        private bool IsDescendantScope(int scopeId, int rootScopeId)
+        {
+            for (int? current = scopeId; current is int id; current = scopeParents.GetValueOrDefault(id))
+                if (id == rootScopeId) return true;
+            return false;
+        }
+
+        private bool IsCaptureFreeCallable(int bodyId)
+        {
+            var body = Op(bodyId);
+            if (body.Value.Kind != V6BoundKind.Body || body.Inputs.Count != 1 ||
+                !bodyScopes.TryGetValue(body.Value.Span, out var callableScope))
+                return false;
+            var pending = new Stack<int>();
+            var seen = new HashSet<int>();
+            pending.Push(body.Inputs[0]);
+            while (pending.TryPop(out int current))
+            {
+                if (!seen.Add(current)) continue;
+                var node = Node(current);
+                if (!LocalOk(node.Route?.SymbolId) || !LocalOk(node.Bind?.Target.SymbolId) ||
+                    !LocalOk(node.SelectionOwnerRoute?.SymbolId))
+                    return false;
+                foreach (int child in Op(current).Inputs) pending.Push(child);
+            }
+            return true;
+
+            bool LocalOk(string? symbolId)
+            {
+                if (symbolId is null || !symbols.TryGetValue(symbolId, out var sym)) return true;
+                if (sym.EntityId is not null) return true;
+                return symbolScopes.TryGetValue(symbolId, out var sid) && IsDescendantScope(sid, callableScope);
+            }
+        }
+
         private void Place(V6Route route, Context c, SourceSpan at)
         {
+            if (symbols.TryGetValue(route.SymbolId, out var gs) && gs.EntityId is { } geid &&
+                globalIndices.TryGetValue(geid, out int gslot))
+            {
+                Add(c, new(IrOp.Global, at, (uint)gslot));
+                return;
+            }
             if (!symbols.TryGetValue(route.SymbolId, out var s) || s.EntityId is not null ||
                 symbolScopes[route.SymbolId] != route.ScopeId)
                 throw new EmissionException("E_EMIT_UNSUPPORTED", "No local storage for the selected route.", at);
@@ -506,6 +690,12 @@ internal static class AppLowering
             var route = n.Route ?? throw Unsupported(n);
             if (op.Inputs.Count == 0)
             {
+                if (symbols.TryGetValue(route.SymbolId, out var sym) && sym.EntityId is { } peid &&
+                    policyIndices.TryGetValue(peid, out int pslot))
+                {
+                    Add(c, new(IrOp.HostRef, n.TerminalNameSpan ?? at, (uint)pslot));
+                    return;
+                }
                 Place(route, c, n.TerminalNameSpan ?? at);
                 Add(c, new(IrOp.SlotRef, at));
                 return;
@@ -809,7 +999,8 @@ internal static class AppLowering
 
         private void Parameter(Context c, V6BoundNode n, int ordinal)
         {
-            var slot = functions[c.Function].Signature.Ordinal((uint)ordinal);
+            var fnSig = functions[c.Function].Signature;
+            var slot = fnSig.Ordinal((uint)ordinal);
             var at = n.OperatorSpan ?? n.Span;
             if (slot is null)
             {
@@ -822,8 +1013,19 @@ internal static class AppLowering
                 Add(c, new(IrOp.Read, at, (uint)V6Rights.Read));
                 return;
             }
+            if (fnSig.Convention == V6CallConvention.Inner && fnSig.Destination is not null &&
+                ordinal == 1 && n.Requested == V6Rights.Transfer)
+            {
+                Add(c, new(IrOp.Destination, at));
+                return;
+            }
             if (n.Requested == V6Rights.Transfer && slot.Mode == V6ArgumentMode.Ref)
                 Add(c, new(IrOp.ParameterRef, at, (uint)ordinal));
+            else if (n.Requested is V6Rights.Read or V6Rights.Configure && slot.Mode == V6ArgumentMode.Row)
+            {
+                Add(c, new(IrOp.ParameterRow, at, (uint)ordinal));
+                Add(c, new(IrOp.ReadRow, at, (uint)n.Requested));
+            }
             else if (n.Requested is V6Rights.Read or V6Rights.Configure)
                 Add(c, new(IrOp.Parameter, at, (uint)ordinal, (uint)n.Requested));
             else throw Unsupported(n);
@@ -843,6 +1045,8 @@ internal static class AppLowering
                     V6ValueKind.List => IrType.List, V6ValueKind.Result => IrType.Result,
                     V6ValueKind.Reference when p.NominalName is not null => new IrType(9,
                         V6SyntaxContext.CanonicalSpelling(p.NominalName), p.NominalModule ?? module),
+                    V6ValueKind.Reference when p.ExactOwnerSymbolId is { } ownerId &&
+                        symbols.TryGetValue(ownerId, out var ownerSym) => new IrType(9, ownerSym.CanonicalName, module),
                     _ => throw new EmissionException("E_EMIT_UNSUPPORTED", "Signature has no ABI type identity.", at)
                 };
                 return new(type, p.Required, p.Mode);
@@ -870,9 +1074,6 @@ internal static class AppLowering
                 throw Unsupported(n);
             if (call.Convention == V6CallConvention.Inner)
             {
-                // This path applies only to a signature that already has an
-                // ABI-representable receiver. Never invent a nominal identity
-                // for the Binder's source-only ExactOwnerSymbolId.
                 if (signature.Receiver is not { } ownerSlot || call.Receiver?.Route is not { } ownerRoute ||
                     !layouts.TryGetValue(call.Callable.ScopeId, out var ownerScope) ||
                     ownerScope.Scope.OwnerSymbolId != ownerRoute.SymbolId ||
@@ -907,9 +1108,13 @@ internal static class AppLowering
             }
             foreach (var parameter in signature.Explicit)
                 Argument(op.Inputs[offset++], c, parameter);
-            Add(c, imported
-                ? new(IrOp.CallImport, at, (uint)importIndex, Signature: signature)
-                : new(IrOp.CallRef, at, Signature: signature));
+            if (imported)
+                Add(c, new(IrOp.CallImport, at, (uint)importIndex, Signature: signature));
+            else if (staticCallableFunctions.TryGetValue(call.Callable.SymbolId, out int staticFunc) &&
+                functions[staticFunc].Parent is null && functions[staticFunc].Signature.Key == signature.Key)
+                Add(c, new(IrOp.CallStatic, at, (uint)staticFunc, Signature: signature));
+            else
+                Add(c, new(IrOp.CallRef, at, Signature: signature));
         }
 
         private void Argument(int id, Context c, IrParameter parameter)
@@ -925,6 +1130,14 @@ internal static class AppLowering
                 throw Unsupported(n);
             if (parameter.Mode == V6ArgumentMode.Row)
             {
+                if (n.Kind == V6BoundKind.Parameter && n.Ordinal is int rowOrd &&
+                    functions[c.Function].Signature.Ordinal((uint)rowOrd)?.Mode == V6ArgumentMode.Row)
+                {
+                    Add(c, new(IrOp.ParameterRow, at, (uint)rowOrd));
+                    Add(c, new(IrOp.MarkSpan, at));
+                    Add(c, new(IrOp.MakeRowArg, at, (uint)requested));
+                    return;
+                }
                 if (op.Selection is not { } selection || n.SelectionOwnerRoute is null)
                     throw Unsupported(n);
                 // A row target is one evaluated owner plus the complete tuple.
@@ -957,10 +1170,14 @@ internal static class AppLowering
                     n.SelectedCarrier is null && n.SelectionAlternatives?.Any(option =>
                         option.Value.Kind is V6ValueKind.Reference or V6ValueKind.Command or V6ValueKind.Unknown) == true)
                     throw Unsupported(n);
+                int unwrappedId = id;
+                while (Node(unwrappedId).Kind == V6BoundKind.Group && Op(unwrappedId).Inputs.Count == 1)
+                    unwrappedId = Op(unwrappedId).Inputs[0];
+                var unwrapped = Node(unwrappedId);
                 if (parameter.Mode == V6ArgumentMode.Value &&
-                    n.Kind is not (V6BoundKind.Read or V6BoundKind.Parameter) &&
-                    (n.Kind == V6BoundKind.Reference || n.Kind == V6BoundKind.Group && n.Route is not null ||
-                     n.Kind == V6BoundKind.Selection && n.SelectedCarrier is { Kind: V6BoundKind.Reference }))
+                    unwrapped.Kind is not (V6BoundKind.Read or V6BoundKind.Parameter) &&
+                    (unwrapped.Kind == V6BoundKind.Reference ||
+                     unwrapped.Kind == V6BoundKind.Selection && unwrapped.SelectedCarrier is { Kind: V6BoundKind.Reference }))
                 {
                     var role = (n.Request?.Required ?? requested) & (V6Rights.Read | V6Rights.Configure);
                     if (role is not (V6Rights.Read or V6Rights.Configure)) throw Unsupported(n);

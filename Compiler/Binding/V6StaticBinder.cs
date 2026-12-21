@@ -22,6 +22,7 @@ internal static partial class V6StaticBinder
         private readonly V6ProgramSyntax syntax;
         private readonly V6BindingWork work;
         private readonly bool deferUncertainCallDiagnostics;
+        private readonly string moduleId;
         private readonly V6PackedChildren packed;
         private readonly Dictionary<SourceSpan, Scope> bodies = [];
         private readonly Dictionary<int, Scope> scopes = [];
@@ -48,6 +49,7 @@ internal static partial class V6StaticBinder
             this.syntax = syntax;
             this.work = work;
             this.deferUncertainCallDiagnostics = deferUncertainCallDiagnostics;
+            moduleId = declarations.Scopes[0].ModuleId;
             packed = new(work);
             var declaredCallables = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in declarations.Scopes)
@@ -707,21 +709,23 @@ internal static partial class V6StaticBinder
         private V6Route? Receiver(V6DeclaredSymbol callable, V6DeclarationSignature signature, Scope scope)
         {
             work.ChargeLength(signature.Span, callable.SymbolId.Length);
-            if (!conventions.TryGetValue(callable.SymbolId, out var frame) || frame.Convention == V6CallConvention.Ordinary)
+            conventions.TryGetValue(callable.SymbolId, out var frame);
+            var convention = frame?.Convention ?? (scope.OwnerSymbolId is not null ? V6CallConvention.Inner : V6CallConvention.Ordinary);
+            if (convention == V6CallConvention.Ordinary)
                 return null;
-            if (frame.Convention == V6CallConvention.Inner)
+            if (convention == V6CallConvention.Inner)
             {
                 if (scope.OwnerSymbolId is not { } ownerId || scope.Parent is null)
                     throw work.Error("binder", "E_CONTEXT", "Inner callable requires a lexical object owner.", signature.Span);
                 work.ChargeLength(signature.Span, ownerId.Length);
                 var owner = symbolById[ownerId];
-                if (frame.ReceiverSymbolId is not null && frame.ReceiverSymbolId != ownerId)
+                if (frame?.ReceiverSymbolId is not null && frame.ReceiverSymbolId != ownerId)
                     throw new ArgumentException("An inner receiver must be its declared object owner.");
                 return Route(scope.Parent, owner, signature.Span);
             }
             if (signature.Parameters.Count == 0)
                 throw work.Error("binder", "E_ARITY", "An external signature requires a receiver slot.", signature.Span);
-            if (frame.ReceiverSymbolId is { } receiverId)
+            if (frame!.ReceiverSymbolId is { } receiverId)
             {
                 work.ChargeLength(signature.Span, receiverId.Length);
                 if (frame.BorrowFrameId is not { } borrowId)

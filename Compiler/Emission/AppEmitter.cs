@@ -27,8 +27,8 @@ internal static class AppEmitter
         if (sources.Count == 0 || sources.Count != program.Sources.Count ||
             sources.Where((s,i) => s.Name != program.Sources[i].Name ||
                 s.ByteLength != program.Sources[i].ByteLength).Any() ||
-            program.GlobalCount != 0 || program.PolicyCount != 0)
-            throw new InvalidOperationException("Writer source or unsupported section differs from lowered source.");
+            program.GlobalCount != program.Globals.Count || program.PolicyCount != program.Policies.Count)
+            throw new InvalidOperationException("Writer source or unmaterialized section differs from lowered source.");
         var starts = new int[functions.Count];
         long codeCount64 = 0;
         for (var i = 0; i < functions.Count; i++)
@@ -40,12 +40,26 @@ internal static class AppEmitter
         int codeCount = (int)codeCount64;
 
         var constants = new List<IrConstant>();
-        var indices = new Dictionary<IrConstant, int>();
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         var strings = new HashSet<string>(StringComparer.Ordinal) { moduleName };
         var typeSet = new HashSet<IrType> { IrType.Result };
         var signatures = new List<IrSignature>();
         var signatureIds = new Dictionary<string, uint>(StringComparer.Ordinal);
 
+        int RegisterConstant(IrConstant item)
+        {
+            var key = item.Key;
+            if (indices.TryGetValue(key, out int existing)) return existing;
+            if (item.Kind == ConstantKind.List && item.Items is { } children)
+                foreach (var child in children) RegisterConstant(child);
+            if (item.Kind == ConstantKind.Text && item.Text is { } text)
+                strings.Add(text);
+            int id = constants.Count;
+            if (id >= MaxRecords) throw Resource("Constant count exceeds ABI limits.", eof);
+            indices.Add(key, id);
+            constants.Add(item);
+            return id;
+        }
         void RegisterType(IrType type)
         {
             typeSet.Add(type);
@@ -76,11 +90,22 @@ internal static class AppEmitter
             {
                 if (instruction.Type is { } type) RegisterType(type);
                 if (instruction.Symbol is { } symbol) strings.Add(symbol);
-                if (instruction.Op != IrOp.Constant || !indices.TryAdd(instruction.Constant, constants.Count))
+                if (instruction.Op != IrOp.Constant)
                     continue;
-                constants.Add(instruction.Constant);
-                if (instruction.Constant.Text is { } text) strings.Add(text);
+                RegisterConstant(instruction.Constant);
             }
+        foreach (var g in program.Globals)
+        {
+            strings.Add(g.Name);
+            RegisterType(g.Type);
+            if (g.Initial is { } init) RegisterConstant(init);
+        }
+        foreach (var p in program.Policies)
+        {
+            strings.Add(p.HostRoot);
+            strings.Add(p.Path);
+            RegisterType(p.NominalType);
+        }
         // Provider signatures may introduce nominal strings, which must
         // participate in the same global canonical STR ordering.
         foreach (var import in program.Imports)
@@ -134,6 +159,30 @@ internal static class AppEmitter
         var exports = program.Exports.OrderBy(e => Str(e.Symbol)).ToArray();
         if (exports.Select(e => e.Symbol).Distinct(StringComparer.Ordinal).Count() != exports.Length)
             throw new InvalidOperationException("Duplicate canonical export.");
+        var globals = program.Globals.Select((item, index) => (Item: item, OldIndex: index))
+            .OrderBy(x => Str(x.Item.Name)).ToArray();
+        var globalIds = new int[globals.Length];
+        for (var i = 0; i < globals.Length; i++)
+        {
+            globalIds[globals[i].OldIndex] = i;
+            if (i > 0 && globals[i - 1].Item.Name == globals[i].Item.Name)
+                throw new InvalidOperationException("Duplicate canonical global.");
+            if (globals[i].Item.Initial is { } init && globals[i].Item.Type.Kind != 9 &&
+                IrVerifier.ConstantTag(init.Kind) != globals[i].Item.Type.Kind)
+                throw new InvalidOperationException("Global initial constant disagrees with global type.");
+        }
+        var policies = program.Policies.Select((item, index) => (Item: item, OldIndex: index))
+            .OrderBy(x => Str(x.Item.HostRoot)).ThenBy(x => Str(x.Item.Path)).ToArray();
+        var policyIds = new int[policies.Length];
+        for (var i = 0; i < policies.Length; i++)
+        {
+            policyIds[policies[i].OldIndex] = i;
+            if (i > 0 && policies[i - 1].Item.HostRoot == policies[i].Item.HostRoot &&
+                policies[i - 1].Item.Path == policies[i].Item.Path)
+                throw new InvalidOperationException("Duplicate canonical policy request.");
+            if (policies[i].Item.NominalType.Kind != 9 || ((uint)policies[i].Item.RequestedMask & ~1023u) != 0)
+                throw new InvalidOperationException("Invalid canonical policy request.");
+        }
         var parameters = new List<IrParameter>();
         var signatureRecords = new List<SignatureRecord>();
         uint AppendParameter(IrParameter? p)
@@ -168,9 +217,9 @@ internal static class AppEmitter
                 foreach (var type in types)
                     Fields(writer, type.Kind, Str(type.Name), Str(type.Module), 0);
             }),
-            new(constants.Count, 0, constants.Sum(item => 8L + ConstantSize(item.Kind)), writer =>
+            new(constants.Count, 0, constants.Sum(item => 8L + ConstantSize(item)), writer =>
             {
-                foreach (var item in constants) WriteConstant(writer, item, stringIndices);
+                foreach (var item in constants) WriteConstant(writer, item, stringIndices, indices);
             }),
             Fixed(parameters.Count, 16, writer =>
             {
@@ -202,7 +251,9 @@ internal static class AppEmitter
                         uint x = instruction.X, y = instruction.Y, z = instruction.Z;
                         switch (instruction.Op)
                         {
-                            case IrOp.Constant: x = (uint)indices[instruction.Constant]; break;
+                            case IrOp.Constant: x = (uint)indices[instruction.Constant.Key]; break;
+                            case IrOp.Global: x = (uint)globalIds[x]; break;
+                            case IrOp.HostRef: x = (uint)policyIds[x]; break;
                             case IrOp.New: x = typeIds[instruction.Type!]; break;
                             case IrOp.NewChild: x = Str(instruction.Symbol); y = typeIds[instruction.Type!]; break;
                             case IrOp.Child: case IrOp.HasChild: x = Str(instruction.Symbol); break;
@@ -240,8 +291,17 @@ internal static class AppEmitter
             {
                 foreach (var export in exports) Fields(writer, Str(export.Symbol), (uint)export.Function);
             }),
-            Fixed(0, 12), // GLOBAL: no globals are inferred from local lexical slots.
-            Fixed(0, 16) // POLICY_REQUEST: no host policies are invented.
+            Fixed(globals.Length, 12, writer =>
+            {
+                foreach (var (item, _) in globals)
+                    Fields(writer, Str(item.Name), typeIds[item.Type],
+                        item.Initial is { } init ? (uint)indices[init.Key] : None);
+            }),
+            Fixed(policies.Length, 16, writer =>
+            {
+                foreach (var (item, _) in policies)
+                    Fields(writer, Str(item.HostRoot), Str(item.Path), (uint)item.RequestedMask, typeIds[item.NominalType]);
+            })
         };
 
         var offsets = new long[SectionCount];
@@ -294,29 +354,26 @@ internal static class AppEmitter
             writer.Write(value);
     }
 
-    private static int ConstantSize(ConstantKind kind) => kind switch
+    private static long ConstantSize(IrConstant item) => item.Kind switch
     {
+        ConstantKind.Null => 0,
         ConstantKind.Integer or ConstantKind.Decimal => 8,
         ConstantKind.Byte => 1,
+        ConstantKind.List => 4L + 4L * (item.Items?.Count ?? 0),
         _ => 4
     };
 
-    private static void WriteConstant(BinaryWriter writer, IrConstant item, Dictionary<string, int> strings)
+    private static void WriteConstant(BinaryWriter writer, IrConstant item, Dictionary<string, int> strings,
+        Dictionary<string, int> constants)
     {
-        writer.Write(item.Kind switch
-        {
-            ConstantKind.Integer => (byte)1,
-            ConstantKind.Decimal => (byte)2,
-            ConstantKind.Byte => (byte)3,
-            ConstantKind.Character => (byte)4,
-            ConstantKind.Text => (byte)5,
-            _ => throw new InvalidOperationException("Invalid IR constant kind.")
-        });
+        writer.Write((byte)IrVerifier.ConstantTag(item.Kind));
         writer.Write((byte)0);
         writer.Write((ushort)0);
-        writer.Write(ConstantSize(item.Kind));
+        writer.Write(checked((uint)ConstantSize(item)));
         switch (item.Kind)
         {
+            case ConstantKind.Null:
+                break;
             case ConstantKind.Integer or ConstantKind.Decimal:
                 writer.Write(item.Bits);
                 break;
@@ -328,6 +385,12 @@ internal static class AppEmitter
                 break;
             case ConstantKind.Text:
                 writer.Write(strings[item.Text!]);
+                break;
+            case ConstantKind.List:
+                var items = item.Items ?? [];
+                writer.Write((uint)items.Count);
+                foreach (var child in items)
+                    writer.Write((uint)constants[child.Key]);
                 break;
         }
     }

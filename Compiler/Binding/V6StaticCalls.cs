@@ -754,6 +754,8 @@ internal static partial class V6StaticBinder
             {
                 if (parameter.Mode == V6ArgumentMode.Row)
                     requested |= V6Rights.Row | (parameter.Required & V6Rights.Destroy);
+                else if (parameter.Mode == V6ArgumentMode.Ref && (requested & V6Rights.Configure) != 0)
+                    requested |= parameter.Required & V6Rights.Destroy;
                 return operand with { Requested = requested, Request = request with
                     { Route = parameter.Mode == V6ArgumentMode.Row ? operand.SelectionOwnerRoute ?? request.Route : request.Route,
                         Requested = requested, Required = parameter.Required | request.Required,
@@ -822,23 +824,40 @@ internal static partial class V6StaticBinder
                     value.OperationBinding?.Value.Kind == V6ValueKind.Command);
             work.ChargeLength(value.Span, nominal.Length);
             work.ChargeLength(value.Span, slot.NominalModule?.Length ?? 0);
+            var expectedNominal = V6SyntaxContext.CanonicalSpelling(nominal);
             if (value.NominalType is { } sourceType)
             {
                 work.ChargeLength(value.Span, sourceType.Length);
-                return slot.NominalModule is null &&
-                    V6SyntaxContext.CanonicalSpelling(sourceType) == V6SyntaxContext.CanonicalSpelling(nominal);
+                var sourceKey = V6SyntaxContext.CanonicalSpelling(sourceType);
+                if (scopes.TryGetValue(0, out var rootScope) &&
+                    rootScope.Symbols.TryGetValue(sourceKey, out var nomSym) &&
+                    nomSym.Kind == V6DeclarationKind.NominalType &&
+                    nomSym.EntityId is { } eid && eid.StartsWith("type:", StringComparison.Ordinal))
+                {
+                    var parts = eid.Split(':');
+                    if (parts.Length == 3)
+                        return MatchesNominal(parts[2], parts[1]);
+                }
+                return MatchesNominal(sourceType, null);
             }
             if (hostBySymbol.TryGetValue(route.SymbolId, out var host) &&
                 IsOriginalHostBinding(route, host, value.OperationBinding))
-                return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
+                return MatchesNominal(host.NominalName, host.NominalModule);
             for (var ceiling = value.AliasCeilings; ceiling is not null; ceiling = ceiling.Previous)
             {
                 work.ChargeLength(value.Span, ceiling.Route.SymbolId.Length);
                 if (hostBySymbol.TryGetValue(ceiling.Route.SymbolId, out host) &&
                     value.OperationBinding?.Storage == new V6StorageIdentity(host.EntityId, 0))
-                    return host.NominalName == nominal && host.NominalModule == slot.NominalModule;
+                    return MatchesNominal(host.NominalName, host.NominalModule);
             }
             return false;
+
+            bool MatchesNominal(string? actualName, string? actualModule) =>
+                actualName is not null &&
+                V6SyntaxContext.CanonicalSpelling(actualName) == expectedNominal &&
+                (actualModule == slot.NominalModule ||
+                 slot.NominalModule is null && actualModule == moduleId ||
+                 actualModule is null && slot.NominalModule == moduleId);
         }
     }
 }

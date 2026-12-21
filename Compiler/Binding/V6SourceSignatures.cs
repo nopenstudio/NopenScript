@@ -18,13 +18,16 @@ internal static partial class V6StaticBinder
             if (sourceSignatures.TryGetValue(symbol.SymbolId,out var cached))
                 return cached;
             var built = new List<V6ManifestSignature>();
-            var convention = conventions.GetValueOrDefault(symbol.SymbolId)?.Convention ?? V6CallConvention.Ordinary;
+            var ownerScope = scopeBySymbol.GetValueOrDefault(symbol.SymbolId);
+            var convention = conventions.GetValueOrDefault(symbol.SymbolId)?.Convention
+                ?? (ownerScope?.OwnerSymbolId is not null ? V6CallConvention.Inner : V6CallConvention.Ordinary);
             foreach (var source in symbol.Signatures)
             {
                 work.Charge(source.Span, source.Parameters.Count + 1);
                 var effects = ParameterEffects(source);
-                var slots = source.Parameters.Select((parameter,i)=>SourceParameter(parameter,effects[i])).ToArray();
+                var slots = source.Parameters.Select((parameter,i)=>SourceParameter(ownerScope, parameter,effects[i])).ToArray();
                 V6ManifestParameter? receiver = null;
+                V6ManifestParameter? destination = null;
                 if (convention == V6CallConvention.External)
                 {
                     if (slots.Length == 0 || slots[0].Mode != V6ArgumentMode.Ref)
@@ -35,29 +38,50 @@ internal static partial class V6StaticBinder
                 else if (convention == V6CallConvention.Inner)
                 {
                     work.ChargeLength(source.Span,symbol.SymbolId.Length);
-                    var owner = scopeBySymbol.GetValueOrDefault(symbol.SymbolId);
-                    if (owner?.OwnerSymbolId is not { } ownerId)
+                    if (ownerScope?.OwnerSymbolId is not { } ownerId)
                         throw work.Error("binder","E_CONTEXT","Inner source callable has no declared owner.",source.Span);
                     receiver = new(V6ArgumentMode.Ref,V6ValueKind.Reference,V6Rights.Access,ExactOwnerSymbolId:ownerId);
+                    if (slots.Length > 0 && slots[0].Mode == V6ArgumentMode.Ref &&
+                        (slots[0].Required & V6Rights.Transfer) != 0)
+                    {
+                        destination = slots[0];
+                        slots = slots[1..];
+                    }
                 }
-                built.Add(new(source.Id,convention,receiver,null,slots));
+                built.Add(new(source.Id,convention,receiver,destination,slots));
             }
             return sourceSignatures[symbol.SymbolId] = built.ToArray();
         }
 
-        private V6ManifestParameter SourceParameter(V6SignatureParameter source,V6Rights required)
+        private V6ManifestParameter SourceParameter(Scope? scope, V6SignatureParameter source,V6Rights required)
         {
             work.ChargeLength(source.Span,source.TypeText.Length);
-            var kind = V6SyntaxContext.CanonicalSpelling(source.TypeText) switch
+            var canonical = V6SyntaxContext.CanonicalSpelling(source.TypeText);
+            var kind = canonical switch
             {
                 "tam sayı" => V6ValueKind.Int, "ondalıklı sayı" => V6ValueKind.Decimal,
                 "byte" => V6ValueKind.Byte, "karakter" => V6ValueKind.Character,
                 "yazı" => V6ValueKind.Text, "komut" => V6ValueKind.Command,
                 "liste" => V6ValueKind.List, _ => V6ValueKind.Reference,
             };
-            return kind == V6ValueKind.Reference
-                ? new(V6ArgumentMode.Ref,kind,required,source.TypeText)
-                : new(V6ArgumentMode.Value,kind,required);
+            if (kind != V6ValueKind.Reference)
+                return new(V6ArgumentMode.Value,kind,required);
+            string nominalName = source.TypeText;
+            string? nominalModule = null;
+            for (var current = scope; current is not null; current = current.Parent)
+                if (current.Symbols.TryGetValue(canonical, out var sym) &&
+                    sym.Kind == V6DeclarationKind.NominalType &&
+                    sym.EntityId is { } eid && eid.StartsWith("type:", StringComparison.Ordinal))
+                {
+                    var parts = eid.Split(':');
+                    if (parts.Length == 3)
+                    {
+                        nominalModule = parts[1];
+                        nominalName = parts[2];
+                    }
+                    break;
+                }
+            return new(V6ArgumentMode.Ref,kind,required,nominalName,nominalModule);
         }
 
         private V6Rights[] ParameterEffects(V6DeclarationSignature signature)

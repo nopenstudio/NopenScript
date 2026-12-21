@@ -32,9 +32,15 @@ internal static class Program
           --import <local> <provider> <symbol>
           --native-import <local> <provider> <symbol>
           --export <name>                     repeat, .nbl output only
+          --global <name>[:<type>[=<const>]]  explicit module global (SEC 12 GLOBAL)
+          --host-ref <local> <root> <path> <mask> <mod:type>
+                                              explicit host policy ref (SEC 13 POLICY_REQUEST)
+          --nominal-type <local> <mod:type>   explicit imported nominal type for signatures
+          --trusted-library                   .nbl only; allow APPEND/SET_PAYLOAD primitives
+          --primitive <export>=<kind>:<types> .nbl only; emit ABI 1.1 primitive export
           --nt-mode                          explicit source alias mode
           --alias <one-word-name> <core-terminal>
-          --optimize                         proven fresh-local declaration guard elision
+          --optimize                         proven fresh-local guard elision and capture-free CALL_STATIC
           --measure                          compile-only JSON timing/allocation/peak RSS and dependency order
           --canonical-roles                  format: include parameter and simple selector roles
         Project XML v1 and standalone .nt v1: see docs/PROJECT-V1.md.
@@ -51,10 +57,15 @@ internal static class Program
         internal bool Measure { get; set; }
         internal bool NtMode { get; set; }
         internal bool CanonicalRoles { get; set; }
+        internal bool TrustedLibrary { get; set; }
         internal List<string> Parts { get; } = [];
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
         internal List<ImportSelection> Imports { get; } = [];
+        internal List<GlobalSelection> Globals { get; } = [];
+        internal List<HostRefSelection> HostRefs { get; } = [];
+        internal List<NominalTypeSelection> NominalTypes { get; } = [];
+        internal List<IrPrimitiveExport> Primitives { get; } = [];
         internal List<string> Exports { get; } = [];
         internal List<(string Name,string Terminal)> Aliases { get; } = [];
         internal List<V6ProjectAlias> ProjectAliases { get; } = [];
@@ -284,6 +295,13 @@ internal static class Program
                 case "--import": result.Imports.Add(new(1, Next(), Next(), Next())); break;
                 case "--native-import": result.Imports.Add(new(2, Next(), Next(), Next())); break;
                 case "--export": result.Exports.Add(Next()); break;
+                case "--global": result.Globals.Add(ParseGlobal(Next())); break;
+                case "--host-ref": result.HostRefs.Add(ParseHostRef(Next(), Next(), Next(), Next(), Next())); break;
+                case "--nominal-type": result.NominalTypes.Add(ParseNominalType(Next(), Next())); break;
+                case "--trusted-library":
+                    if (result.TrustedLibrary) throw new UsageException("Duplicate --trusted-library option.");
+                    result.TrustedLibrary = true; break;
+                case "--primitive": result.Primitives.Add(ParsePrimitive(Next())); break;
                 case "--canonical-roles":
                     if (result.CanonicalRoles || result.Command != "format")
                         throw new UsageException("--canonical-roles is a format-only option.");
@@ -317,12 +335,15 @@ internal static class Program
                 throw new UsageException("Output must be .app or .nbl.");
             if (library != (result.Exports.Count != 0))
                 throw new UsageException(".nbl requires explicit exports; .app cannot export.");
+            if (!library && (result.TrustedLibrary || result.Primitives.Count != 0))
+                throw new UsageException("--trusted-library and --primitive are only valid for .nbl library outputs.");
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (result.Libraries.Concat(result.Natives).Concat(result.Parts).Append(result.Source).Any(p => string.Equals(p,result.Output,comparison)))
                 throw new UsageException("Output must be distinct from every input.");
         }
-        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize || result.Measure)
-            throw new UsageException("Output, exports, optimization and measurements are compile options.");
+        else if (result.Output is not null || result.Exports.Count != 0 || result.Optimize || result.Measure ||
+                 result.TrustedLibrary || result.Primitives.Count != 0)
+            throw new UsageException("Output, exports, trusted primitives, optimization and measurements are compile options.");
         return result;
     }
 
@@ -337,7 +358,7 @@ internal static class Program
             var sourceBytes = File.ReadAllBytes(options.Source);
             var source = SourceText.FromUtf8(sourceBytes, sourceName);
             var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports,
-                options.ExpectedProviders);
+                options.ExpectedProviders, options.Globals, options.HostRefs, options.NominalTypes);
             var aliases = new List<V6ProjectAlias>(options.ProjectAliases);
             foreach (var alias in options.Aliases)
             {
@@ -416,7 +437,8 @@ internal static class Program
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");
             var lexed = retained ?? throw new InvalidOperationException("Missing compilation tokens.");
-            var program = AppLowering.Lower(result, lexed, provider.Imports, exports, options.Optimize);
+            var program = AppLowering.Lower(result, lexed, provider.Imports, exports, options.Optimize,
+                provider.Globals, provider.Policies, options.Primitives, options.TrustedLibrary);
             if (assembly is not null) program = assembly.Relocate(program);
             measure?.Mark("lower-and-relocate");
             var output = options.Output!;
@@ -501,5 +523,123 @@ internal static class Program
     {
         var location=span is { } s?$"{sourceName}:{s.Start.Line}:{s.Start.Column}":sourceName;
         Console.Error.WriteLine($"{location}: {stage} {code}: {message}");
+    }
+
+    private static GlobalSelection ParseGlobal(string spec)
+    {
+        int eq = spec.IndexOf('=');
+        string left = eq >= 0 ? spec[..eq] : spec;
+        string? valueText = eq >= 0 ? spec[(eq + 1)..] : null;
+        int colon = left.IndexOf(':');
+        string name = colon >= 0 ? left[..colon] : left;
+        string typeSpec = colon >= 0 ? left[(colon + 1)..] : "list";
+        if (string.IsNullOrWhiteSpace(name))
+            throw new UsageException("Global name is required.");
+        var type = ParseIrType(typeSpec);
+        IrConstant? initial = valueText is null ? null : ParseGlobalConstant(type, valueText);
+        return new(name, type, initial);
+    }
+
+    private static HostRefSelection ParseHostRef(string local, string root, string path, string maskText, string nominalSpec)
+    {
+        if (!TryParseMask(maskText, out uint mask) || mask > 1023)
+            throw new UsageException("Host-ref mask must be an integer in 0..1023.");
+        var nominal = ParseIrType(nominalSpec);
+        if (nominal.Kind != 9)
+            throw new UsageException("Host-ref type must be a nominal module:name.");
+        return new(local, root, path, (V6Rights)mask, nominal);
+    }
+
+    private static NominalTypeSelection ParseNominalType(string local, string nominalSpec)
+    {
+        var nominal = ParseIrType(nominalSpec);
+        if (nominal.Kind != 9)
+            throw new UsageException("Nominal type must be a module:name.");
+        return new(local, nominal);
+    }
+
+    private static IrPrimitiveExport ParsePrimitive(string spec)
+    {
+        int eq = spec.IndexOf('=');
+        if (eq <= 0 || eq == spec.Length - 1)
+            throw new UsageException("Primitive must use format <export>=<kind>:<type[,type]>.");
+        string exportName = CompilationProviders.Canonical(spec[..eq], "<primitive>");
+        string rhs = spec[(eq + 1)..];
+        int colon = rhs.IndexOf(':');
+        if (colon <= 0 || colon == rhs.Length - 1)
+            throw new UsageException("Primitive must specify <kind>:<type[,type]>.");
+        string kind = rhs[..colon].Trim().ToLowerInvariant();
+        var types = rhs[(colon + 1)..].Split(',').Select(ParseIrType).ToArray();
+        return new(exportName, kind, types);
+    }
+
+    private static IrType ParseIrType(string raw)
+    {
+        string text = raw.Trim();
+        switch (text.ToLowerInvariant())
+        {
+            case "int": return new(1);
+            case "dec": return new(2);
+            case "byte": return new(3);
+            case "char": return new(4);
+            case "text": return new(5);
+            case "komut": case "command": return IrType.Command;
+            case "list": return IrType.List;
+            case "result": return IrType.Result;
+        }
+        int colon = text.IndexOf(':');
+        if (colon <= 0 || colon == text.Length - 1)
+            throw new UsageException("Unknown ABI type: " + raw);
+        string mod = CompilationProviders.Canonical(text[..colon], "<type>");
+        string name = CompilationProviders.Canonical(text[(colon + 1)..], "<type>");
+        return new(9, name, mod);
+    }
+
+    private static IrConstant ParseGlobalConstant(IrType type, string raw)
+    {
+        switch (type.Kind)
+        {
+            case 1:
+                if (!long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long iv))
+                    throw new UsageException("Invalid INT global constant: " + raw);
+                return new(ConstantKind.Integer, iv);
+            case 2:
+                if (!double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double dv) || !double.IsFinite(dv))
+                    throw new UsageException("Invalid DEC global constant: " + raw);
+                return new(ConstantKind.Decimal, BitConverter.DoubleToInt64Bits(dv));
+            case 3:
+                byte bv;
+                if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!byte.TryParse(raw.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out bv))
+                        throw new UsageException("Invalid BYTE global constant: " + raw);
+                }
+                else if (!byte.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out bv))
+                    throw new UsageException("Invalid BYTE global constant: " + raw);
+                return new(ConstantKind.Byte, bv);
+            case 4:
+                if (!Rune.TryGetRuneAt(raw, 0, out var rune) || rune.Utf16SequenceLength != raw.Length)
+                    throw new UsageException("Invalid CHAR global constant: " + raw);
+                return new(ConstantKind.Character, rune.Value);
+            case 5:
+                return new(ConstantKind.Text, Text: raw);
+            case 7:
+                if (raw == "[]") return new(ConstantKind.List, Items: []);
+                throw new UsageException("Only [] list constant is supported via --global.");
+            case 9:
+                if (raw == "[]") return new(ConstantKind.List, Items: []);
+                if (long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long niv))
+                    return new(ConstantKind.Integer, niv);
+                return new(ConstantKind.Text, Text: raw);
+            default:
+                throw new UsageException("Global type cannot carry an initial constant.");
+        }
+    }
+
+    private static bool TryParseMask(string raw, out uint mask)
+    {
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return uint.TryParse(raw.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out mask);
+        return uint.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out mask);
     }
 }

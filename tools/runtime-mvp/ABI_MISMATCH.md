@@ -71,6 +71,13 @@ These observations reflect open CP27 lowering coverage documented in Issue #39, 
 
 5. **Block 3 opcodes without CP27 `AppEmitter.cs` source emitters:** `HOST_REF (0x0B)` requires a nonempty `SEC 13 POLICY_REQUEST` (not yet emitted by CP27 `AppEmitter.cs`); `HOST_REF (0x0B)`, `O(1)` revocation epochs, transactional `np_api_v1` callbacks, and `MAKE_ROW_ARG` native `demo.row` dispatch are implemented in C11 Loader/Verifier/VM and verified via `BLK3-HOST-REF` and `B3NEG-*` in `test/test_mvp.c`.
 
+## NS-COMPILER-1.0 Block A Closure (`experiment/ns-compiler-1-001`)
+
+All 5 CP27 emitter/lowering coverage gaps above are closed in `Compiler/` and live-verified end-to-end against `tools/runtime-mvp/build/napp_mvp` in `Tests/e2e-compiler-runtime.mjs` (7/7 suites PASS):
+- **Closed:** `GLOBAL (0x05)` + `SEC 12 GLOBAL`, `HOST_REF (0x0B)` + `SEC 13 POLICY_REQUEST` (canonical sorting/uniqueness/type-const checks in `AppEmitter.cs` & `IrVerifier.cs`), `REPLACE (0x14)`, `DESTROY (0x15)`, `CLEAR_ROW (0x16)`, `READ_ROW (0x2A)`, `PARAM_ROW (0x29)`, `MAKE_ROW_ARG (0x27)`, `CALL_STATIC (0x40)` + capture-free `Parent=NONE` (`--optimize`), pure-NopenScript `PREP_INNER (0x2B)`/`CALL_INNER (0x43)`/`SELF (0x0D)`/`DESTINATION (0x0F)`, `.nbl` + `NPM2` `CALL_IMPORT (0x41)`, and trusted `.nbl`-only `APPEND (0x1D)`/`SET_PAYLOAD (0x1E)` (`--trusted-library`).
+- **Fixed compiler ABI bugs:** `AppIr.IrSignature.Ordinal` now maps ordinal 1 to `Destination` on `Inner` frames per ABI §8.3; `AppLowering.Argument` unwraps `V6BoundKind.Group` before emitting `READ` (preventing double `READ` on `(X in)ın F`).
+- **Remaining v6.0 syntax note (Block B):** Frozen v6.0 grammar has no inline source syntax for `GLOBAL`/`POLICY_REQUEST`/`ROW`-parameter declarations or native-inner child-closure manifest wiring (configured explicitly via `--global`/`--host-ref`/`--nominal-type`/`--primitive` until v0.7 frontend in Block B).
+
 ## Scope Boundary (No Universal ABI-Conformance Claim)
 
-This isolated candidate covers all 13 `NAPP`/`NNBL` wire sections, all 53 ABI 1.1 opcodes (49 core + 4 prose extensions), Mark/Sweep GC, `.nbl` linking, and C11 `NPM2` native loading/execution as verified across the 14 CP27 fixtures and 51/51 standalone tests. Production `Runtime/` promotion still requires independent ABI audit, SEC006 sign-off, and governance lift of `Runtime HOLD`.
+This isolated candidate covers all 13 `NAPP`/`NNBL` wire sections, all 53 ABI 1.1 opcodes (49 core + 4 prose extensions), Mark/Sweep GC, `.nbl` linking, and C11 `NPM2` native loading/execution as verified across the 14 CP27 fixtures, 51/51 standalone C11 tests, and live C# Compiler → C11 Runtime E2E suite. Production `Runtime/` promotion still requires independent ABI audit, SEC006 sign-off, and governance lift of `Runtime HOLD`.

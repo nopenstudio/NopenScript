@@ -18,8 +18,22 @@ internal enum IrOp : byte
     Jump = 0x30, BranchFalse = 0x31, Repeat = 0x32, Emit = 0x33, End = 0x34,
     CallStatic = 0x40, CallImport = 0x41, CallRef = 0x42, CallInner = 0x43
 }
-internal enum ConstantKind { Integer, Decimal, Byte, Character, Text }
-internal readonly record struct IrConstant(ConstantKind Kind, long Bits = 0, string? Text = null);
+internal enum ConstantKind { Null, Integer, Decimal, Byte, Character, Text, List }
+internal readonly record struct IrConstant(ConstantKind Kind, long Bits = 0, string? Text = null,
+    IReadOnlyList<IrConstant>? Items = null)
+{
+    internal string Key => Kind switch
+    {
+        ConstantKind.Null => "0",
+        ConstantKind.Integer => $"1:{Bits}",
+        ConstantKind.Decimal => $"2:{Bits}",
+        ConstantKind.Byte => $"3:{Bits & 0xff}",
+        ConstantKind.Character => $"4:{Bits}",
+        ConstantKind.Text => $"5:{Text?.Length ?? 0}:{Text}",
+        ConstantKind.List => $"7:[{string.Join(',', (Items ?? []).Select(i => i.Key))}]",
+        _ => throw new InvalidOperationException("Invalid IR constant kind.")
+    };
+}
 internal sealed record IrType(uint Kind, string? Name = null, string? Module = null)
 {
     internal static readonly IrType Result = new(8);
@@ -42,6 +56,11 @@ internal sealed record IrSignature(V6CallConvention Convention, IrParameter? Rec
         if (Convention == V6CallConvention.External)
         {
             if (ordinal == 1) return Receiver;
+            ordinal--;
+        }
+        else if (Convention == V6CallConvention.Inner && Destination is not null)
+        {
+            if (ordinal == 1) return Destination;
             ordinal--;
         }
         return ordinal <= Explicit.Count ? Explicit[(int)ordinal - 1] : null;
@@ -67,13 +86,19 @@ internal sealed class IrFunction(string name, IrSignature signature, int localCo
 internal sealed record IrImport(uint ProviderKind, string Provider, string Symbol, IrSignature Signature);
 internal sealed record IrExport(string Symbol, int Function);
 internal sealed record IrSource(string Name, int ByteLength);
+internal sealed record IrGlobal(string Name, IrType Type, IrConstant? Initial = null);
+internal sealed record IrPolicyRequest(string HostRoot, string Path, V6Rights RequestedMask, IrType NominalType);
 internal sealed record AppIr(IReadOnlyList<IrFunction> Functions, IReadOnlyList<IrSource> Sources,
     int? Entry, IReadOnlyList<IrImport> Imports, IReadOnlyList<IrExport> Exports)
 {
-    // Counts of already validated wire records when reading an external
-    // package. The source writer does not synthesize such records.
-    internal int GlobalCount { get; init; }
-    internal int PolicyCount { get; init; }
+    private readonly int? globalCount;
+    private readonly int? policyCount;
+    internal IReadOnlyList<IrGlobal> Globals { get; init; } = [];
+    internal IReadOnlyList<IrPolicyRequest> Policies { get; init; } = [];
+    internal bool IsTrustedLibrary { get; init; }
+    // Counts default to materialized lists; wire-only package catalog checks may set counts directly.
+    internal int GlobalCount { get => globalCount ?? Globals.Count; init => globalCount = value; }
+    internal int PolicyCount { get => policyCount ?? Policies.Count; init => policyCount = value; }
 }
 internal sealed class EmissionException(string code, string message, SourceSpan span) : Exception(message)
 {
