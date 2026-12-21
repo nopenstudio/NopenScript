@@ -1008,6 +1008,7 @@ typedef enum {
     PROV_UNKNOWN = 0,
     PROV_SCALAR,
     PROV_PLACE,
+    PROV_INNER_PLACE,
     PROV_NEW_REF,
     PROV_SLOT_REF,
     PROV_ARG_SCALAR,
@@ -1054,10 +1055,25 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
         case NP_OP_SLOT_REF:
         case NP_OP_NEW:
         case NP_OP_BIND:
+        case NP_OP_CHILD:
+        case NP_OP_NEW_CHILD:
         case NP_OP_READ:
         case NP_OP_PARAM:
+        case NP_OP_LIST:
+        case NP_OP_GROUP:
+        case NP_OP_SELECT:
+        case NP_OP_ROW_TARGET:
+        case NP_OP_REPLACE:
+        case NP_OP_DESTROY:
+        case NP_OP_CLEAR_ROW:
         case NP_OP_MAKE_ARG:
+        case NP_OP_ENV_ENTER:
+        case NP_OP_ENV_EXIT:
+        case NP_OP_EXEC_BLOCK:
         case NP_OP_IS_INIT:
+        case NP_OP_HAS_CHILD:
+        case NP_OP_APPEND:
+        case NP_OP_SET_PAYLOAD:
         case NP_OP_MARK_SPAN:
         case NP_OP_ADD:
         case NP_OP_SUB:
@@ -1066,6 +1082,7 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
         case NP_OP_NEG:
         case NP_OP_EQ:
         case NP_OP_NOT:
+        case NP_OP_READ_ROW:
         case NP_OP_JUMP:
         case NP_OP_BR_FALSE:
         case NP_OP_REPEAT_MARK:
@@ -1078,9 +1095,16 @@ static bool is_mvp_admitted_opcode(uint8_t op) {
     }
 }
 
-static bool is_mvp_scalar_type_kind(uint32_t kind) {
-    /* DEC (binary64) is consistently excluded from narrow MVP (no float arithmetic) */
-    return kind == NP_TAG_INT || kind == NP_TAG_BYTE || kind == NP_TAG_CHAR;
+static bool is_mvp_const_tag(uint8_t tag) {
+    return tag == NP_TAG_NULL || tag == NP_TAG_INT || tag == NP_TAG_DEC ||
+           tag == NP_TAG_BYTE || tag == NP_TAG_CHAR || tag == NP_TAG_TEXT ||
+           tag == NP_TAG_LIST;
+}
+
+static bool is_mvp_param_type_kind(uint32_t kind) {
+    return kind == NP_TAG_INT || kind == NP_TAG_DEC || kind == NP_TAG_BYTE ||
+           kind == NP_TAG_CHAR || kind == NP_TAG_TEXT || kind == NP_TAG_LIST ||
+           kind == NP_TAG_RESULT;
 }
 
 static bool verify_pass2_mvp(const napp_package_t *pkg,
@@ -1094,29 +1118,46 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         return false;
     }
 
-    /* 1. Check all functions, signatures, and opcodes against narrow MVP allowlist */
+    /* Track if any synchronous block accesses outer locals of an ancestor function */
+    bool *func_has_outer_block_access = (bool *)calloc(pkg->func_count, sizeof(bool));
+    if (!func_has_outer_block_access) {
+        set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, 0, 0, "OOM allocating block access table");
+        return false;
+    }
+
+    /* 1. Check all functions, signatures, and opcodes against Block 1 allowlist */
     for (uint32_t fi = 0; fi < pkg->func_count; fi++) {
         const napp_func_t *f = &pkg->funcs[fi];
         if (f->flags == NP_FUNC_BLOCK) {
-            set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                           "EXEC_BLOCK / block functions outside isolated MVP subset");
-            return false;
+            /* Block functions are admitted only inside root/block chain (not inside CALL_REF callees) */
+            uint32_t anc = f->lexical_parent_func;
+            while (anc != NAPP_NONE && pkg->funcs[anc].flags == NP_FUNC_BLOCK) {
+                anc = pkg->funcs[anc].lexical_parent_func;
+            }
+            if (anc == NAPP_NONE || pkg->funcs[anc].flags != NP_FUNC_ROOT) {
+                free(func_has_outer_block_access);
+                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
+                               "EXEC_BLOCK inside callable closure outside Block 1 subset");
+                return false;
+            }
         }
         const napp_sig_t *fsig = &pkg->sigs[f->sig_idx];
         if (fsig->convention != NP_CONV_ORDINARY ||
             fsig->receiver_param != NAPP_NONE ||
             fsig->destination_param != NAPP_NONE) {
+            free(func_has_outer_block_access);
             set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                           "Only ordinary receiverless/destinationless SIG admitted in MVP");
+                           "Only ordinary receiverless/destinationless SIG admitted in Block 1");
             return false;
         }
         for (uint32_t k = 0; k < fsig->explicit_count; k++) {
             const napp_param_t *p = &pkg->params[fsig->first_param + k];
             if (p->mode != NP_MODE_VALUE ||
                 (p->required_roles & ~NP_ROLE_READ) != 0u ||
-                !is_mvp_scalar_type_kind(pkg->types[p->type_idx].kind)) {
+                !is_mvp_param_type_kind(pkg->types[p->type_idx].kind)) {
+                free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, f->code_start,
-                               "Only scalar Read-only VALUE parameters admitted in MVP");
+                               "Only Read-only VALUE parameters admitted in Block 1");
                 return false;
             }
         }
@@ -1125,52 +1166,74 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
             uint32_t gpc = f->code_start + lpc;
             const napp_insn_t *ins = &pkg->code[gpc];
             if (!is_mvp_admitted_opcode(ins->op)) {
+                free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Opcode outside isolated MVP allowlist");
+                               "Opcode outside Block 1 allowlist");
                 return false;
             }
             if (ins->op == NP_OP_CONST) {
                 uint8_t tag = pkg->consts[ins->x].tag;
-                if (!is_mvp_scalar_type_kind(tag)) {
+                if (!is_mvp_const_tag(tag)) {
+                    free(func_has_outer_block_access);
                     set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                   "Non-admitted CONST tag outside isolated MVP subset");
+                                   "Non-admitted CONST tag outside Block 1 subset");
                     return false;
                 }
             }
-            if (ins->op == NP_OP_LOCAL && ins->y != 0u) {
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Outer lexical capture access (LOCAL depth > 0) rejected in MVP");
-                return false;
-            }
-            if (ins->op == NP_OP_READ && ins->x != NP_ROLE_READ) {
-                set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Configure READ (role 8) rejected in isolated MVP");
-                return false;
+            if (f->flags == NP_FUNC_CALLABLE) {
+                /* Callable closures MUST remain strictly capture-free (Block 2 for captured closures) */
+                if ((ins->op == NP_OP_LOCAL && ins->y != 0u) ||
+                    ins->op == NP_OP_ENV_ENTER || ins->op == NP_OP_EXEC_BLOCK) {
+                    free(func_has_outer_block_access);
+                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
+                                   "Captured closure or nested scope inside callable rejected in Block 1");
+                    return false;
+                }
+            } else if (f->flags == NP_FUNC_BLOCK && ins->op == NP_OP_LOCAL && ins->y > 0u) {
+                /* Mark ancestors so no outer callable slot can be covertly mutated by a block */
+                uint32_t anc = f->lexical_parent_func;
+                while (anc != NAPP_NONE) {
+                    func_has_outer_block_access[anc] = true;
+                    anc = pkg->funcs[anc].lexical_parent_func;
+                }
             }
             if (ins->op == NP_OP_PARAM && ins->y != NP_ROLE_READ) {
+                free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "Configure PARAM read rejected in isolated MVP");
+                               "Configure PARAM read rejected in Block 1");
                 return false;
             }
             if (ins->op == NP_OP_MAKE_ARG && ins->x != NP_ROLE_READ) {
+                free(func_has_outer_block_access);
                 set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                               "MAKE_ARG with non-Read role mask rejected in isolated MVP");
+                               "MAKE_ARG with non-Read role mask rejected in Block 1");
                 return false;
             }
             if (ins->op == NP_OP_NEW) {
                 uint32_t tkind = pkg->types[ins->x].kind;
                 if (ins->y == NAPP_NONE) {
                     if (tkind != NP_TAG_LIST) {
+                        free(func_has_outer_block_access);
                         set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
                                        "NEW without closure only admitted for built-in LIST object");
                         return false;
                     }
                 } else {
                     if (tkind != NP_TAG_KOMUT || f->flags != NP_FUNC_ROOT) {
+                        free(func_has_outer_block_access);
                         set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
                                        "Closure NEW only admitted for root-local KOMUT callable");
                         return false;
                     }
+                }
+            }
+            if (ins->op == NP_OP_NEW_CHILD) {
+                uint32_t tkind = pkg->types[ins->y].kind;
+                if (ins->z != NAPP_NONE || tkind != NP_TAG_LIST) {
+                    free(func_has_outer_block_access);
+                    set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
+                                   "NEW_CHILD callable closure or nominal type rejected in Block 1");
+                    return false;
                 }
             }
         }
@@ -1189,6 +1252,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         if (!napp_checked_mul_u64((uint64_t)f->code_count, (uint64_t)ms, &total_cells) ||
             !napp_checked_mul_u64(total_cells, (uint64_t)sizeof(prov_cell_t), &arena_bytes) ||
             arena_bytes > NAPP_MAX_PASS2_ARENA_BYTES) {
+            free(func_has_outer_block_access);
             set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_VERIFY_LIMIT, fi, f->code_start,
                            "Pass 2 provenance arena exceeds hard memory cap");
             return false;
@@ -1201,6 +1265,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         bool *slot_escaped     = (bool *)calloc(nloc > 0u ? nloc : 1u, sizeof(bool));
         bool *slot_read_data   = (bool *)calloc(nloc > 0u ? nloc : 1u, sizeof(bool));
         prov_state_t *pstates  = (prov_state_t *)calloc(f->code_count, sizeof(prov_state_t));
+        uint32_t *env_depths   = (uint32_t *)calloc(f->code_count, sizeof(uint32_t));
         prov_cell_t  *arena    = (prov_cell_t *)calloc((size_t)total_cells, sizeof(prov_cell_t));
         prov_cell_t  *work_stk = (prov_cell_t *)calloc(ms, sizeof(prov_cell_t));
         bool         *in_queue = (bool *)calloc(f->code_count, sizeof(bool));
@@ -1208,15 +1273,23 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         uint32_t     *queue    = (uint32_t *)malloc((size_t)qcap * sizeof(uint32_t));
 
         if (!slot_func_id || !slot_new_cnt || !slot_noncall_new || !slot_has_bind ||
-            !slot_escaped || !slot_read_data || !pstates || !arena || !work_stk || !in_queue || !queue) {
+            !slot_escaped || !slot_read_data || !pstates || !env_depths || !arena ||
+            !work_stk || !in_queue || !queue) {
             free(slot_func_id); free(slot_new_cnt); free(slot_noncall_new); free(slot_has_bind);
-            free(slot_escaped); free(slot_read_data); free(pstates); free(arena);
-            free(work_stk); free(in_queue); free(queue);
+            free(slot_escaped); free(slot_read_data); free(pstates); free(env_depths); free(arena);
+            free(work_stk); free(in_queue); free(queue); free(func_has_outer_block_access);
             set_verify_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, fi, f->code_start,
                            "OOM allocating provenance verifier state");
             return false;
         }
-        for (uint32_t s = 0; s < nloc; s++) slot_func_id[s] = NAPP_NONE;
+        for (uint32_t s = 0; s < nloc; s++) {
+            slot_func_id[s] = NAPP_NONE;
+            if (func_has_outer_block_access[fi]) {
+                /* Conservative closure: if a child block accesses outer locals, no slot is proven immutable for CALL_REF */
+                slot_has_bind[s] = true;
+                slot_escaped[s] = true;
+            }
+        }
         for (uint32_t lpc = 0; lpc < f->code_count; lpc++) {
             pstates[lpc].cells = arena + (size_t)lpc * (size_t)ms;
         }
@@ -1224,6 +1297,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         uint32_t qh = 0u, qt = 0u;
         pstates[0].visited = true;
         pstates[0].height = 0u;
+        env_depths[0] = 0u;
         queue[qt] = 0u;
         qt = (qt + 1u) % qcap;
         in_queue[0] = true;
@@ -1243,11 +1317,18 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
             uint32_t gpc = f->code_start + lpc;
             const napp_insn_t *ins = &pkg->code[gpc];
             uint32_t h = pstates[lpc].height;
+            uint32_t cur_edepth = env_depths[lpc];
             if (h > 0u) memcpy(work_stk, pstates[lpc].cells, (size_t)h * sizeof(prov_cell_t));
 
             bool mutates_state = false;
             bool fallthrough = true;
             uint32_t branch_target = NAPP_NONE;
+
+#define MARK_ESC(cell) do { \
+    if (((cell).kind == PROV_SLOT_REF || (cell).kind == PROV_NEW_REF) && (cell).slot < nloc) { \
+        slot_escaped[(cell).slot] = true; \
+    } \
+} while (0)
 
             switch (ins->op) {
                 case NP_OP_NOP:
@@ -1260,15 +1341,20 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     break;
                 case NP_OP_DUP: {
                     prov_cell_t top = work_stk[h - 1u];
-                    if (top.kind == PROV_NEW_REF && top.slot < nloc) slot_escaped[top.slot] = true;
-                    if (top.kind == PROV_SLOT_REF && top.slot < nloc) slot_escaped[top.slot] = true;
+                    MARK_ESC(top);
                     work_stk[h++] = (top.kind == PROV_SCALAR)
                         ? top
                         : (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     break;
                 }
                 case NP_OP_LOCAL:
-                    work_stk[h++] = (prov_cell_t){ PROV_PLACE, ins->x, 0u, false };
+                    if (ins->y == cur_edepth && ins->x < nloc) {
+                        work_stk[h++] = (prov_cell_t){ PROV_PLACE, ins->x, 0u, false };
+                    } else if (ins->y < cur_edepth) {
+                        work_stk[h++] = (prov_cell_t){ PROV_INNER_PLACE, NAPP_NONE, 0u, false };
+                    } else {
+                        work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    }
                     break;
                 case NP_OP_IS_INIT:
                     h--;
@@ -1299,6 +1385,8 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                             }
                         }
                         work_stk[h++] = (prov_cell_t){ PROV_NEW_REF, s, 0u, false };
+                    } else if (pl.kind == PROV_INNER_PLACE) {
+                        work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
                     } else {
                         for (uint32_t s = 0; s < nloc; s++) slot_noncall_new[s] = true;
                         work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
@@ -1309,14 +1397,102 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     prov_cell_t rhs = work_stk[--h];
                     prov_cell_t dst = work_stk[--h];
                     mutates_state = true;
-                    if ((rhs.kind == PROV_SLOT_REF || rhs.kind == PROV_NEW_REF) && rhs.slot < nloc) {
-                        slot_escaped[rhs.slot] = true;
-                    }
+                    MARK_ESC(rhs);
                     if (dst.kind == PROV_PLACE && dst.slot < nloc) {
                         slot_has_bind[dst.slot] = true;
-                    } else {
+                    } else if (dst.kind != PROV_INNER_PLACE) {
                         for (uint32_t s = 0; s < nloc; s++) slot_has_bind[s] = true;
                     }
+                    break;
+                }
+                case NP_OP_CHILD: {
+                    prov_cell_t parent = work_stk[--h];
+                    MARK_ESC(parent);
+                    work_stk[h++] = (prov_cell_t){ PROV_INNER_PLACE, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_NEW_CHILD: {
+                    prov_cell_t owner = work_stk[--h];
+                    MARK_ESC(owner);
+                    mutates_state = true;
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_HAS_CHILD: {
+                    prov_cell_t owner = work_stk[--h];
+                    MARK_ESC(owner);
+                    work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_ENV_ENTER:
+                    cur_edepth++;
+                    break;
+                case NP_OP_ENV_EXIT:
+                    if (cur_edepth > 0u) cur_edepth--;
+                    break;
+                case NP_OP_EXEC_BLOCK:
+                    mutates_state = true;
+                    work_stk[h++] = (prov_cell_t){ PROV_CALL_RESULT, NAPP_NONE, 0u, false };
+                    break;
+                case NP_OP_LIST:
+                case NP_OP_GROUP: {
+                    for (uint32_t k = 0; k < ins->x; k++) {
+                        prov_cell_t el = work_stk[--h];
+                        MARK_ESC(el);
+                    }
+                    work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_SELECT: {
+                    for (uint32_t k = 0; k < ins->x; k++) {
+                        prov_cell_t ax = work_stk[--h];
+                        MARK_ESC(ax);
+                    }
+                    prov_cell_t base = work_stk[--h];
+                    MARK_ESC(base);
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_ROW_TARGET: {
+                    for (uint32_t k = 0; k < ins->x; k++) {
+                        prov_cell_t ax = work_stk[--h];
+                        MARK_ESC(ax);
+                    }
+                    prov_cell_t base = work_stk[--h];
+                    MARK_ESC(base);
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_READ_ROW: {
+                    h--; /* Lrow */
+                    work_stk[h++] = (prov_cell_t){ PROV_UNKNOWN, NAPP_NONE, 0u, false };
+                    break;
+                }
+                case NP_OP_REPLACE: {
+                    prov_cell_t rhs = work_stk[--h];
+                    h--; /* Lrow */
+                    MARK_ESC(rhs);
+                    mutates_state = true;
+                    break;
+                }
+                case NP_OP_CLEAR_ROW:
+                    h--; /* Lrow */
+                    mutates_state = true;
+                    break;
+                case NP_OP_DESTROY: {
+                    prov_cell_t tgt = work_stk[--h];
+                    MARK_ESC(tgt);
+                    if (tgt.kind == PROV_SLOT_REF && tgt.slot < nloc) slot_has_bind[tgt.slot] = true;
+                    mutates_state = true;
+                    break;
+                }
+                case NP_OP_APPEND:
+                case NP_OP_SET_PAYLOAD: {
+                    prov_cell_t val = work_stk[--h];
+                    prov_cell_t ref = work_stk[--h];
+                    MARK_ESC(val);
+                    MARK_ESC(ref);
+                    mutates_state = true;
                     break;
                 }
                 case NP_OP_READ: {
@@ -1334,9 +1510,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     break;
                 case NP_OP_MAKE_ARG: {
                     prov_cell_t v = work_stk[--h];
-                    if ((v.kind == PROV_SLOT_REF || v.kind == PROV_NEW_REF) && v.slot < nloc) {
-                        slot_escaped[v.slot] = true;
-                    }
+                    MARK_ESC(v);
                     if (v.kind == PROV_SCALAR) {
                         work_stk[h++] = (prov_cell_t){ PROV_ARG_SCALAR, NAPP_NONE, ins->x, false };
                     } else {
@@ -1351,22 +1525,22 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 case NP_OP_EQ: {
                     prov_cell_t r = work_stk[--h];
                     prov_cell_t l = work_stk[--h];
-                    if ((r.kind == PROV_SLOT_REF || r.kind == PROV_NEW_REF) && r.slot < nloc) slot_escaped[r.slot] = true;
-                    if ((l.kind == PROV_SLOT_REF || l.kind == PROV_NEW_REF) && l.slot < nloc) slot_escaped[l.slot] = true;
+                    MARK_ESC(r);
+                    MARK_ESC(l);
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
                     break;
                 }
                 case NP_OP_NEG:
                 case NP_OP_NOT: {
                     prov_cell_t v = work_stk[--h];
-                    if ((v.kind == PROV_SLOT_REF || v.kind == PROV_NEW_REF) && v.slot < nloc) slot_escaped[v.slot] = true;
+                    MARK_ESC(v);
                     work_stk[h++] = (prov_cell_t){ PROV_SCALAR, NAPP_NONE, 0u, false };
                     break;
                 }
                 case NP_OP_EMIT: {
                     prov_cell_t v = work_stk[--h];
                     mutates_state = true;
-                    if ((v.kind == PROV_SLOT_REF || v.kind == PROV_NEW_REF) && v.slot < nloc) slot_escaped[v.slot] = true;
+                    MARK_ESC(v);
                     break;
                 }
                 case NP_OP_REPEAT_MARK:
@@ -1378,9 +1552,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     break;
                 case NP_OP_BR_FALSE: {
                     prov_cell_t cond = work_stk[--h];
-                    if ((cond.kind == PROV_SLOT_REF || cond.kind == PROV_NEW_REF) && cond.slot < nloc) {
-                        slot_escaped[cond.slot] = true;
-                    }
+                    MARK_ESC(cond);
                     branch_target = ins->x - f->code_start;
                     break;
                 }
@@ -1398,6 +1570,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 default:
                     break;
             }
+#undef MARK_ESC
 
             /* Side effects invalidate clean selection on any live PROV_SLOT_REF on stack */
             if (mutates_state) {
@@ -1418,6 +1591,7 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 if (!pstates[nl].visited) {
                     pstates[nl].visited = true;
                     pstates[nl].height = h;
+                    env_depths[nl] = cur_edepth;
                     if (h > 0u) memcpy(pstates[nl].cells, work_stk, (size_t)h * sizeof(prov_cell_t));
                     if (!in_queue[nl]) {
                         queue[qt] = nl;
@@ -1464,18 +1638,18 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                 uint32_t base_args = h - csig->explicit_count;
                 uint32_t callable_idx = base_args - 1u;
 
-                /* Check every explicit argument is pure Read-only scalar VALUE */
+                /* Check every explicit argument is pure Read-only VALUE */
                 for (uint32_t a = 0; a < csig->explicit_count; a++) {
                     const napp_param_t *p = &pkg->params[csig->first_param + a];
                     prov_cell_t ac = pstates[lpc].cells[base_args + a];
                     if (p->mode != NP_MODE_VALUE ||
-                        !is_mvp_scalar_type_kind(pkg->types[p->type_idx].kind) ||
+                        !is_mvp_param_type_kind(pkg->types[p->type_idx].kind) ||
                         (p->required_roles & ~NP_ROLE_READ) != 0u ||
                         ac.kind != PROV_ARG_SCALAR ||
                         ac.req_mask != NP_ROLE_READ ||
                         (ac.req_mask & p->required_roles) != p->required_roles) {
                         set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
-                                       "CALL_REF argument failed pure scalar Read-only VALUE provenance proof");
+                                       "CALL_REF argument failed pure Read-only VALUE provenance proof");
                         ok = false;
                         break;
                     }
@@ -1512,7 +1686,6 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
                     ok = false;
                     break;
                 }
-                /* Forbid transitive CALL_REF inside callees in narrow MVP (only root -> capture-free leaf) */
                 if (fi != pkg->header.entry_func) {
                     set_verify_err(diag, NP_OK, MVP_PROTO_UNSUPPORTED_MVP, fi, gpc,
                                    "Nested CALL_REF inside callee rejected in narrow MVP");
@@ -1526,12 +1699,16 @@ static bool verify_pass2_mvp(const napp_package_t *pkg,
         }
 
         free(slot_func_id); free(slot_new_cnt); free(slot_noncall_new); free(slot_has_bind);
-        free(slot_escaped); free(slot_read_data); free(pstates); free(arena);
+        free(slot_escaped); free(slot_read_data); free(pstates); free(env_depths); free(arena);
         free(work_stk); free(in_queue); free(queue);
 
-        if (!ok) return false;
+        if (!ok) {
+            free(func_has_outer_block_access);
+            return false;
+        }
     }
 
+    free(func_has_outer_block_access);
     out_ver->mvp_admitted = true;
     return true;
 }

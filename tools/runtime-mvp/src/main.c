@@ -17,22 +17,84 @@ static void print_diag(const mvp_diag_t *d, FILE *out) {
     fprintf(out, " msg=%s\n", d->message);
 }
 
-static void print_value(np_value_t v, FILE *out) {
-    switch (v.tag) {
-        case NP_TAG_INT:  fprintf(out, "%" PRId64, (int64_t)v.bits); break;
-        case NP_TAG_BYTE: fprintf(out, "0x%02x", (unsigned)(v.bits & 0xFFu)); break;
-        case NP_TAG_CHAR: fprintf(out, "U+%04" PRIX64, v.bits); break;
-        case NP_TAG_DEC:  fprintf(out, "dec(0x%016" PRIx64 ")", v.bits); break;
-        case NP_TAG_LIST: fprintf(out, "[]"); break;
-        default:          fprintf(out, "tag%u(0x%" PRIx64 ")", v.tag, v.bits); break;
+static void print_escaped_text(const uint8_t *bytes, uint32_t len, FILE *out) {
+    fputc('"', out);
+    for (uint32_t i = 0; i < len; i++) {
+        uint8_t c = bytes[i];
+        if (c == '"' || c == '\\') {
+            fputc('\\', out);
+            fputc((int)c, out);
+        } else if (c == '\n') {
+            fputs("\\n", out);
+        } else if (c == '\r') {
+            fputs("\\r", out);
+        } else if (c == '\t') {
+            fputs("\\t", out);
+        } else if (c < 0x20u || c == 0x7Fu) {
+            fprintf(out, "\\x%02x", (unsigned)c);
+        } else {
+            fputc((int)c, out);
+        }
     }
+    fputc('"', out);
+}
+
+static void print_val_view(const napp_val_view_t *v, FILE *out) {
+    switch (v->raw.tag) {
+        case NP_TAG_NULL:
+            fputs("null", out);
+            break;
+        case NP_TAG_INT:
+            fprintf(out, "%" PRId64, (int64_t)v->raw.bits);
+            break;
+        case NP_TAG_BYTE:
+            fprintf(out, "0x%02x", (unsigned)(v->raw.bits & 0xFFu));
+            break;
+        case NP_TAG_CHAR:
+            fprintf(out, "U+%04" PRIX64, v->raw.bits);
+            break;
+        case NP_TAG_DEC: {
+            double d = 0.0;
+            memcpy(&d, &v->raw.bits, sizeof(double));
+            fprintf(out, "%.17g", d);
+            break;
+        }
+        case NP_TAG_TEXT:
+            print_escaped_text(v->text_bytes, v->text_len, out);
+            break;
+        case NP_TAG_LIST:
+            fputc('[', out);
+            for (uint32_t i = 0; i < v->list_len; i++) {
+                if (i > 0u) fputs(", ", out);
+                print_val_view(&v->list_items[i], out);
+            }
+            fputc(']', out);
+            break;
+        case NP_TAG_REF:
+            fprintf(out, "ref(mask=0x%x)", v->ref_effective_mask);
+            break;
+        default:
+            fprintf(out, "tag%u(0x%" PRIx64 ")", v->raw.tag, v->raw.bits);
+            break;
+    }
+}
+
+static void print_tut_record(const napp_tut_record_t *rec, FILE *out) {
+    napp_val_view_t view;
+    view.raw = rec->value;
+    view.ref_effective_mask = rec->ref_effective_mask;
+    view.text_bytes = rec->text_bytes;
+    view.text_len = rec->text_len;
+    view.list_items = rec->list_items;
+    view.list_len = rec->list_len;
+    print_val_view(&view, out);
 }
 
 static void print_tut_list(const napp_tut_record_t *recs, uint32_t count, FILE *out) {
     fputc('[', out);
     for (uint32_t i = 0; i < count; i++) {
         if (i > 0u) fputs(", ", out);
-        print_value(recs[i].value, out);
+        print_tut_record(&recs[i], out);
     }
     fputc(']', out);
 }

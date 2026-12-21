@@ -21,13 +21,26 @@ typedef struct {
     uint32_t max_frames;
 } napp_vm_opts_t;
 
+/* Host-owned deep snapshot of a published Value (safe after VM arena is freed). */
+typedef struct napp_val_view_s {
+    np_value_t              raw;
+    uint32_t                ref_effective_mask; /* populated when raw.tag == NP_TAG_REF */
+    uint8_t                *text_bytes;         /* NUL-safe copy when raw.tag == NP_TAG_TEXT */
+    uint32_t                text_len;
+    struct napp_val_view_s *list_items;         /* element snapshots when raw.tag == NP_TAG_LIST */
+    uint32_t                list_len;
+} napp_val_view_t;
+
 typedef struct {
-    uint64_t   invocation;
-    uint64_t   iteration;
-    uint64_t   seq;
-    np_value_t value;
-    uint32_t   ref_effective_mask; /* populated when value.tag == NP_TAG_REF */
-    uint32_t   list_len;           /* populated when value.tag == NP_TAG_LIST */
+    uint64_t         invocation;
+    uint64_t         iteration;
+    uint64_t         seq;
+    np_value_t       value;
+    uint32_t         ref_effective_mask; /* populated when value.tag == NP_TAG_REF */
+    uint32_t         list_len;           /* populated when value.tag == NP_TAG_LIST */
+    uint8_t         *text_bytes;         /* NUL-safe copy when value.tag == NP_TAG_TEXT */
+    uint32_t         text_len;
+    napp_val_view_t *list_items;         /* element snapshots when value.tag == NP_TAG_LIST */
 } napp_tut_record_t;
 
 typedef struct {
