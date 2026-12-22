@@ -102,3 +102,25 @@ node Tests/e2e-compiler-runtime.mjs
 node Tests/e2e-v07-runtime.mjs
 node Tests/e2e-cli-project.mjs
 ```
+
+### Native module objects
+
+An NPM2 provider can use a qualified identity such as `os.metin`. Use
+`--native-manifest os.metin.npm2 --native-import Metin.Uzunluk os.metin metinuzunluk`
+to bind the export as a module verb.
+
+```nopenscript
+Ölçü: "İzmir" >> Metin'deki Uzunluk.
+Ölçü tut.
+```
+
+The module object can contain nested objects and is non-callable. Its verbs use
+`>>` or `ile` for arguments. A parameterless verb can use its qualified name alone.
+
+Host applications can register a trusted descriptor and its instance state with
+`nopen_embed_register_native`, or load a digest-verified module with
+`nopen_embed_load_native_with_context`. During the callback,
+`nopen_native_host_data` returns the registered state. Providers can require an
+exact host capability using `nopen_native_policy` on a borrowed Ref argument.
+Blocking adapters can poll `nopen_embed_cancel_pending`. These host functions
+leave the ABI 1.1 `np_api_v1` and NPM2 wire layouts intact.

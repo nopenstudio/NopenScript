@@ -29,10 +29,10 @@ internal static class NativeCatalog
             at += (int)length;
             return result;
         }
-        string Name(uint length)
+        string Name(uint length, bool qualified = false)
         {
             string name = Text(length);
-            if (!PackageCatalog.IsCanonicalName(name)) throw Bad("Noncanonical NPM2 identifier.");
+            if (!PackageCatalog.IsCanonicalName(name, qualified)) throw Bad("Noncanonical NPM2 identifier.");
             return name;
         }
         IrParameter Slot()
@@ -63,7 +63,7 @@ internal static class NativeCatalog
         uint moduleLength = Read(), count = Read();
         if (count > 16_777_216 || count * 16UL > (ulong)bytes.Length)
             throw Bad("Invalid NPM2 symbol count.");
-        string module = Name(moduleLength);
+        string module = Name(moduleLength, qualified: true);
         var exports = new Dictionary<string, IrSignature>(StringComparer.Ordinal);
         byte[]? prior = null;
         for (uint i = 0; i < count; i++)

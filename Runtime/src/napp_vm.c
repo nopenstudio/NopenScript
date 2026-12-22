@@ -3,6 +3,7 @@
 #endif
 
 #include "napp_vm.h"
+#include "nopen_native_context.h"
 
 #include <limits.h>
 #include <math.h>
@@ -266,6 +267,7 @@ typedef struct vm_state_s vm_state_t;
 
 struct np_context {
     vm_state_t         *vm;
+    void               *host_data;
     np_thread_id_t      owner_thread;
     bool                active;
     uint64_t            inv_salt;
@@ -2378,6 +2380,32 @@ static np_status native_resolve_ref_cap(struct np_context *ctx, np_token ref_tok
     return NP_OK;
 }
 
+NOPEN_EMBED_API void *nopen_native_host_data(np_context *ctx) {
+    return native_guard(ctx) == NP_OK ? ctx->host_data : NULL;
+}
+
+NOPEN_EMBED_API bool nopen_native_policy(np_context *ctx, uint64_t token,
+                                        const char *root, const char *name, uint32_t roles) {
+    uint64_t entity;
+    if (native_guard(ctx) != NP_OK ||
+        native_resolve_ref_cap(ctx, token, roles, &entity, NULL) != NP_OK)
+        return false;
+
+    const rt_native_tok_t *t = native_lookup_token(ctx, token);
+    const rt_ref_t *ref = vm_resolve_handle(ctx->vm, t->val.bits, HOBJ_REF);
+    const rt_path_t *route = vm_resolve_handle(ctx->vm, ref->route, HOBJ_PATH);
+    const rt_root_anchor_t *anchor = vm_resolve_handle(ctx->vm, route->root_anchor, HOBJ_ROOT_ANCHOR);
+    if (!anchor || anchor->kind != 2u || anchor->target != entity || route->parent_route ||
+        route->cap_mod_idx >= ctx->vm->linked->module_count)
+        return false;
+    const napp_package_t *pkg = ctx->vm->linked->modules[route->cap_mod_idx];
+    if (route->cap_policy_idx >= pkg->policy_count)
+        return false;
+    const napp_policy_req_t *request = &pkg->policies[route->cap_policy_idx];
+    return vm_str_matches_cstr(&pkg->strings[request->host_root_str], root) &&
+           vm_str_matches_cstr(&pkg->strings[request->path_str], name);
+}
+
 static np_status NP_CALL napi_inspect(np_context *ctx, np_token tok, uint32_t *tag, uint64_t *scalar_bits) {
     np_status g = native_guard(ctx);
     if (g != NP_OK) return g;
@@ -2956,6 +2984,7 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
     struct np_context ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.vm = vm;
+    ctx.host_data = ni->prov->host_data;
     ctx.owner_thread = np_thread_self();
     ctx.active = true;
     ctx.inv_salt = ++vm->next_native_salt;

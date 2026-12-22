@@ -30,7 +30,8 @@ internal static class Program
           --reference <file.nbl>             repeat for all linked library dependencies
           --native-manifest <file.npm2>      read NPM2 descriptors only
           --import <local> <provider> <symbol>
-          --native-import <local> <provider> <symbol>
+          --native-import <local|Module.Verb> <provider> <symbol>
+                                             qualified imports are module verbs
           --export <name>                    repeat, .nbl output only
           --global <name>[:<type>[=<const>]] explicit module global (SEC 12 GLOBAL)
           --host-ref <local> <root> <path> <mask> <mod:type>
