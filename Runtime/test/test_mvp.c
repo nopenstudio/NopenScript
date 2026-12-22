@@ -3280,6 +3280,70 @@ static np_status NP_CALL cb_test_bad_code(np_context *ctx, const np_api_v1 *api,
 
 /* ---------------- Block 3 Positive Synthetic Unit Tests ---------------- */
 
+static void run_separate_native_test(void) {
+    static const char path[] = "build/libnopen_test_echo.so";
+    napp_native_registry_t reg;
+    mvp_diag_t diag = {0};
+    uint8_t digest[32];
+    char expected[65], wrong[65];
+    bool first = load_std_native_reg(&reg, NULL, &diag);
+    bool hashed = napp_sha256_file(path, digest);
+    if (hashed) {
+        napp_sha256_hex_format(digest, expected);
+        memcpy(wrong, expected, sizeof(wrong));
+        wrong[0] = (wrong[0] == '0') ? '1' : '0';
+    }
+    bool rejected = first && hashed &&
+        !napp_native_registry_load_so(&reg, "echo", path, wrong, NULL, &diag) &&
+        diag.abi_status == NP_E_PERMISSION && reg.count == 1u;
+    memset(&diag, 0, sizeof(diag));
+    bool both = rejected && napp_native_registry_load_so(&reg, "echo", path, expected, NULL, &diag);
+
+    static const synth_str_t strs[] = {
+        { (const uint8_t *)"answer", 6u }, { (const uint8_t *)"demo", 4u },
+        { (const uint8_t *)"echo", 4u }, { (const uint8_t *)"f", 1u }, { (const uint8_t *)"m", 1u }
+    };
+    static const synth_type_t types[] = { { 1u, NAPP_NONE, NAPP_NONE }, { 8u, NAPP_NONE, NAPP_NONE } };
+    static const synth_const_t consts[] = { { NP_TAG_INT, 1u, NULL, 0u }, { NP_TAG_INT, 2u, NULL, 0u } };
+    static const synth_param_t params[] = {
+        { 0u, NP_ROLE_CONFIGURE, NP_MODE_VALUE }, { 0u, NP_ROLE_CONFIGURE, NP_MODE_VALUE }
+    };
+    static const synth_sig_t sigs[] = {
+        { 0u, 0u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY },
+        { 0u, 2u, NAPP_NONE, NAPP_NONE, 1u, NP_CONV_ORDINARY }
+    };
+    static const synth_import_t imports[] = { { 2u, 1u, 3u, 1u }, { 2u, 2u, 0u, 0u } };
+    static const napp_insn_t code[] = {
+        { NP_OP_CONST,       0, 0, 0u, 0u, 0u },
+        { NP_OP_MAKE_ARG,    0, 0, NP_ROLE_CONFIGURE, 0u, 0u },
+        { NP_OP_CONST,       0, 0, 1u, 0u, 0u },
+        { NP_OP_MAKE_ARG,    0, 0, NP_ROLE_CONFIGURE, 0u, 0u },
+        { NP_OP_CALL_IMPORT, 0, 0, 0u, 1u, 0u },
+        { NP_OP_DROP,        0, 0, 0u, 0u, 0u },
+        { NP_OP_CALL_IMPORT, 0, 0, 1u, 0u, 0u },
+        { NP_OP_DROP,        0, 0, 0u, 0u, 0u },
+        { NP_OP_END,         0, 0, 0u, 0u, 0u }
+    };
+    static const synth_func_ex_t fn = { 4u, 0u, 0u, 2u, NP_FUNC_ROOT, NAPP_NONE, NAPP_NONE, code, 9u };
+    static const synth_pkg_spec_t spec = {
+        false, 0u, 4u, strs, 5u, types, 2u, consts, 2u, params, 2u, sigs, 2u,
+        &fn, 1u, imports, 2u, NULL, 0u, NULL, 0u, NULL, 0u
+    };
+    size_t size;
+    uint8_t *bytes = build_synth_pkg_ex(&spec, &size);
+    napp_vm_opts_t opts = { NAPP_DEFAULT_MAX_STEPS, NAPP_DEFAULT_MAX_ARENA_BYTES, 256u, NULL, 0u, &reg, NULL };
+    napp_vm_output_t out = {0};
+    bool ok = both && bytes && run_synth_expect_ok_opts(bytes, size, &opts, &out, &diag) &&
+              out.root_incoming_count == 2u &&
+              out.root_incoming[0].value.tag == NP_TAG_INT && out.root_incoming[0].value.bits == 3u &&
+              out.root_incoming[1].value.tag == NP_TAG_INT && out.root_incoming[1].value.bits == 42u;
+    record_result("NPM2_SEPARATE_SO_LOAD", "two verified providers, outputs [3,42], second digest mismatch rejected",
+                  ok, diag.message);
+    napp_vm_output_free(&out);
+    napp_native_registry_free(&reg);
+    free(bytes);
+}
+
 static void run_block3_unit_tests(void) {
     printf("\n=== BLOCK 3 POSITIVE UNIT TESTS (HOST_REF + NPM2 API + ROW NATIVE) ===\n");
 
@@ -3753,6 +3817,7 @@ int main(void) {
     run_block2_unit_tests();
     run_block2_negative_tests();
     run_block3_unit_tests();
+    run_separate_native_test();
     run_block3_negative_tests();
     printf("\nSUMMARY: PASS=%d FAIL=%d BLOCKED=0 NOT_RUN=0 TOTAL=%d\n",
            g_pass, g_fail, g_pass + g_fail);
