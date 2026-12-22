@@ -12,6 +12,25 @@ NopenScript is built around three core concepts:
 2. **Nesne (Live Object)** — Persistent stateful entities created with `oluştur |Ad|.` / `oluştur |Ad|: <değer>.` / `oluştur |Ad|: { ... }` and inner verbs declared with `fiil oluştur |Fiil|: ... { ... }`. Live objects are accessed through five attached apostrophe role suffixes (`'in değeri` Read, `'daki`/`'taki` Enter, `'a`/`'e` Transfer, `'ı`/`'i`/`'u`/`'ü` Configure, `'dan`/`'den` Inner) and explicitly destroyed with the single-word **`sil`** operator (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`).
 3. **Operatör (Operator)** — Single-word core keywords in the lexer (`oluştur`, `fiil`, `sil`, `ise`, `tekrarla`, `tut`, `değil`, `Doğru`, `Yanlış`, plus `ile`, `bu`). Note that `fiil oluştur` is two independent operators (`fiil` + `oluştur`) working side by side so each can be aliased independently via `.nst`.
 
+## Call Contract: Type Inference, Fiil vs Nesne, and the `>>` / `ile` Call Operator
+
+**`oluştur` decides the kind from the right-hand side** (`[TÜR] oluştur |İSİM|: DEĞER.`):
+
+| Source | Result |
+| --- | --- |
+| `oluştur \|Sayac\|: 0.` | `Tam Sayı` |
+| `oluştur \|Ad\|: "Ali".` | `Yazı` |
+| `oluştur \|Topla\|: Tam Sayı a, Tam Sayı b { ... }` | `Fiil` (parametered block) |
+| `oluştur \|Ekran\|: { ... }` | `Nesne` (parameterless block) |
+| `Fiil oluştur \|Selamla\|: { ... }` | parameterless `Fiil` (also valid nested, and inside a Nesne as an inner verb) |
+
+- An explicit type locks the right-hand side: `Tam Sayı oluştur |X|: "abc".` → `E_TYPE`.
+- A created variable rejects a bare value of another type (`Sayac: "abc".` → `E_TYPE`). Change the type explicitly with `Sayac: Yazı "abc".`, or turn a Nesne/variable into a Fiil with `Ekran: Fiil { ... }`.
+- **Only a `Fiil` runs.** `Ekran.`, `>> Ekran.` and `1 >> Ekran.` are compile errors (`E_NOT_CALLABLE`: *Nesne doğrudan çalıştırılamaz; bir fiil çağırın.*).
+- **`func(arg, arg1)` is forbidden** (`E_PARSE`). Parentheses only group expressions (`(a + b)`, `10, (30, 12 >> Topla) >> Topla`). Call with the operator: `30, 12 >> Topla tut.` ≡ `30, 12 ile Topla tut.` (`>>` and `ile` lower to the same call), chain left to right with `30, 12 >> Topla >> İkiKatı tut.`, and call object verbs with `"Selam" >> Ekran'daki Yazdır.`. The built-in role flow `Konsol'a "Selam" yazdır.` is unchanged.
+- A parameterless `Fiil` runs when its name is written: `Selamla.`, `Ekran'daki Yenile.`.
+- `ile` is a canonical operator and can be renamed in a `.nst` table (`ile with` → `30, 12 with Topla tut.`). A plain `a ile b` result grouping still works when `b` is not a Fiil.
+
 ## `.nst` — Nopen Script Table (N-Way Operator Replacement Table)
 
 A `.nst` file is a plain-text UTF-8 table that binds additional single-word operator spellings to canonical single-word NopenScript operators:
@@ -28,6 +47,7 @@ değil not
 tekrarla repeat
 Doğru true
 Yanlış false
+ile with
 ```
 
 Rules:

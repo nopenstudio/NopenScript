@@ -89,7 +89,8 @@ public sealed record V07ObjectDeclStmt(
     SourceSpan NameSpan,
     ImmutableArray<V07Stmt>? Body,
     V07Expr? InitialValue,
-    SourceSpan Span) : V07Stmt(Span);
+    SourceSpan Span,
+    V07TypeRef? DeclaredType = null) : V07Stmt(Span);
 
 public sealed record V07CallableDeclStmt(
     string RawName,
@@ -154,7 +155,24 @@ public sealed record V07UnaryExpr(string Operator, V07Expr Operand, SourceSpan O
 
 public sealed record V07BinaryExpr(string Operator, V07Expr Left, V07Expr Right, SourceSpan OperatorSpan, SourceSpan Span) : V07Expr(Span);
 
-public sealed record V07CallExpr(string RawName, string CanonicalName, SourceSpan NameSpan, ImmutableArray<V07Expr> Arguments, SourceSpan Span) : V07Expr(Span);
+/// <summary>
+/// Call operator: <c>a, b &gt;&gt; Fiil</c> and <c>a, b ile Fiil</c> lower to the very same node.
+/// <paramref name="Fallback"/> is the plain <c>ile</c> grouping (<c>a ile b</c>) used when the
+/// right-hand name turns out not to be a Fiil (no commas were written).
+/// </summary>
+public sealed record V07PipeExpr(
+    ImmutableArray<V07Expr> Args,
+    V07Expr Callee,
+    bool ViaIle,
+    V07Expr? Fallback,
+    SourceSpan OperatorSpan,
+    SourceSpan Span) : V07Expr(Span);
+
+/// <summary><c>Fiil [params] { ... }</c> used as a bind value (type change to Fiil).</summary>
+public sealed record V07FiilLiteralExpr(V07CallableDeclStmt Decl, SourceSpan Span) : V07Expr(Span);
+
+/// <summary>Explicit type conversion on assignment: <c>Sayac: Yazı "abc".</c></summary>
+public sealed record V07TypedValueExpr(V07TypeRef Type, V07Expr Inner, SourceSpan Span) : V07Expr(Span);
 
 public sealed record V07RoleCallExpr(
     V07Expr Target,

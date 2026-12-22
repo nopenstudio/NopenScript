@@ -140,11 +140,11 @@ try {
       `
         oluştur |Panel|: [[10, 20], [30, 40]].
         Anlık: Panel'in değeri.
-        Oku(Panel_2,1_) tut.
-        Değiştir(Panel_2,1_, 99).
-        Oku(Panel_2,1_) tut.
+        Panel_2,1_ >> Oku tut.
+        Panel_2,1_, 99 >> Değiştir.
+        Panel_2,1_ >> Oku tut.
         Anlık_2,1_ tut.
-        Temizle(Panel_2,1_).
+        Panel_2,1_ >> Temizle.
         (Panel'in değeri)_2,2_ tut.
       `,
       'row_pos.app',
@@ -170,8 +170,8 @@ try {
       'row_neg_null.ns',
       `
         oluştur |Panel|: [10, 20].
-        Temizle(Panel_1_).
-        Oku(Panel_1_) tut.
+        Panel_1_ >> Temizle.
+        Panel_1_ >> Oku tut.
       `,
       'row_neg_null.app',
       [
@@ -191,8 +191,8 @@ try {
       'row_neg_idx.ns',
       `
         oluştur |Panel|: [10, 20].
-        I: Hesap(2, 3).
-        Değiştir(Panel_I_, 99).
+        I: 2, 3 >> Hesap.
+        Panel_I_, 99 >> Değiştir.
       `,
       'row_neg_idx.app',
       [
@@ -228,8 +228,8 @@ try {
     const pos = compileOk(
       'destroy_pos.ns',
       `
-        oluştur |G|: () { 7 tut. }
-        G.
+        oluştur |G|: Tam Sayı x { 7 tut. }
+        1 >> G.
         G'yi sil.
         100 tut.
       `,
@@ -248,7 +248,7 @@ try {
     const negAlias = compileOk(
       'destroy_neg_alias.ns',
       `
-        oluştur |G|: () { 7 tut. }
+        oluştur |G|: Tam Sayı x { 7 tut. }
         oluştur |Ayna|.
         Ayna: G.
         G'yi YokEt.
@@ -476,7 +476,7 @@ try {
         oluştur |Topla|: Tam Sayı a, Tam Sayı b {
           (a + b) tut.
         }
-        Topla(19, 23) tut.
+        19, 23 >> Topla tut.
       `,
       'call_static_pos.app',
       ['--module', 'staticapp', '--optimize']
@@ -499,7 +499,7 @@ try {
         oluştur |F|: Tam Sayı x { (x + 1) tut. }
         oluştur |G|: Tam Sayı x { (x + 10) tut. }
         F: G.
-        F(5) tut.
+        5 >> F tut.
       `,
       'call_static_rebind.app',
       ['--module', 'staticapp', '--optimize']
@@ -523,7 +523,7 @@ try {
         }
         Alfa tut.
         Zebra tut.
-        Artır(7) tut.
+        7 >> Artır tut.
         Beta tut.
       `,
       'global_pos.app',
@@ -561,8 +561,8 @@ try {
     const counterApp = compileOk(
       'counter_caller.ns',
       `
-        Artır(5) tut.
-        Artır(3) tut.
+        5 >> Artır tut.
+        3 >> Artır tut.
       `,
       'counter_caller.app',
       [
@@ -640,10 +640,10 @@ try {
       'native_e2e.ns',
       `
         oluştur |Panel|: [10, 21].
-        A: RowDoubler(Panel_2_).
-        B: Katla(A).
-        C: Hesap(4, 2).
-        D: Yazdır("merhaba_e2e").
+        A: Panel_2_ >> RowDoubler.
+        B: A >> Katla.
+        C: 4, 2 >> Hesap.
+        D: "merhaba_e2e" >> Yazdır.
         A tut.
         B tut.
         (Panel'in değeri)_2_ tut.

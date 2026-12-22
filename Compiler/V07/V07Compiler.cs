@@ -89,6 +89,12 @@ internal static class V07Compiler
         internal V07CallableDeclStmt? CallableAst { get; set; }
         internal bool Rebound { get; set; }
         internal bool IsStaticEligible { get; set; }
+        /// <summary>Static data type of an `oluştur |X|: value.` symbol (auto-inferred or explicit).</summary>
+        internal IrType? DataType { get; set; }
+        /// <summary>`oluştur |X|: value.` data cell (Tam Sayı, Yazı, ...) as opposed to a Nesne.</summary>
+        internal bool IsData { get; set; }
+        /// <summary>Created through `oluştur`: bare assignments of another type are rejected (E_TYPE).</summary>
+        internal bool TypeLocked { get; set; }
         internal SourceSpan Span { get; }
 
         internal Symbol(string name, string canonicalName, SymKind kind, Scope declScope, SourceSpan span)
@@ -274,7 +280,7 @@ internal static class V07Compiler
                 var declared = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var stmt in program.Statements)
                 {
-                    if (stmt is not V07CallableDeclStmt decl || decl.IsInnerVerb)
+                    if (stmt is not V07CallableDeclStmt decl)
                         throw Fail("E_EMIT_UNSUPPORTED", "Kütüphane (.nbl) yalnızca üst düzey fonksiyon bildirimleri içerebilir.", stmt.Span, "emit");
                     var sym = callableSymbols[decl];
                     if (!exports.Contains(sym.CanonicalName))
@@ -322,6 +328,7 @@ internal static class V07Compiler
                         var sym = new Symbol(obj.RawName, obj.CanonicalName, SymKind.LiveObject, scope, obj.NameSpan);
                         RegisterSlotOrChild(scope, sym, inObjectBody);
                         objectSymbols[obj] = sym;
+                        ApplyDeclaredType(sym, obj, scope);
                         if (obj.Body is { } body)
                         {
                             var objScope = NewScope(scope, ownerObject: sym, isObjectInit: true);
@@ -341,35 +348,27 @@ internal static class V07Compiler
 
                     case V07CallableDeclStmt fn:
                     {
-                        if (fn.IsInnerVerb && !inObjectBody)
-                            throw Fail("E_CONTEXT", "'fiil oluştur' yalnızca bir canlı NESNE gövdesi içinde kullanılabilir.", fn.Span);
                         if (scope.Symbols.ContainsKey(fn.CanonicalName))
                             throw Fail("E_DUPLICATE", $"Aynı kapsamda '{fn.RawName}' zaten tanımlı.", fn.NameSpan);
-
-                        bool inner = fn.IsInnerVerb || inObjectBody;
-                        var sym = new Symbol(fn.RawName, fn.CanonicalName, inner ? SymKind.InnerVerb : SymKind.Callable, scope, fn.NameSpan)
-                        {
-                            CallableAst = fn,
-                            InferredType = IrType.Command
-                        };
-                        RegisterSlotOrChild(scope, sym, inObjectBody);
-                        if (inner && scope.OwnerObject is { } owner)
-                            owner.HasInnerVerbs = true;
-
-                        var bodyScope = NewScope(scope, ownerObject: inner ? scope.OwnerObject : null, isObjectInit: false, isCallableBody: true);
-                        nodeScopes[fn] = bodyScope;
-                        sym.Signature = BuildSignature(fn, inner ? scope.OwnerObject : null, bodyScope);
-                        callableSymbols[fn] = sym;
-
-                        CollectStatements(fn.Body, bodyScope, inObjectBody: false);
+                        CollectCallable(fn, scope, inObjectBody, register: true);
                         break;
                     }
 
                     case V07BindStmt bind:
                     {
+                        if (bind.Value is V07FiilLiteralExpr fiilLit)
+                        {
+                            if (inObjectBody)
+                                throw Fail("E_CONTEXT", "Nesne gövdesinde 'Ad: Fiil { ... }' yerine 'Fiil oluştur |Ad|: { ... }' kullanın.", bind.Span);
+                            // New Fiil symbol with its own slot; becomes visible in this scope when the bind executes.
+                            CollectCallable(fiilLit.Decl, scope, inObjectBody: false, register: false);
+                            break;
+                        }
                         if (bind.Target.Owner is null && !bind.Target.StartsFromSelf)
                         {
                             var existing = Lookup(scope, bind.Target.CanonicalName);
+                            if (existing is not null)
+                                CheckBareAssignment(existing, bind.Value, scope, bind.Span);
                             if (existing is null)
                             {
                                 var sym = new Symbol(bind.Target.TargetName, bind.Target.CanonicalName, SymKind.PureData, scope, bind.Target.Span);
@@ -402,6 +401,125 @@ internal static class V07Compiler
                     }
                 }
             }
+        }
+
+        /// <summary>Declares a Fiil (top-level, nested, or object-inner). Unregistered symbols only get a slot.</summary>
+        private Symbol CollectCallable(V07CallableDeclStmt fn, Scope scope, bool inObjectBody, bool register)
+        {
+            bool inner = inObjectBody;
+            var sym = new Symbol(fn.RawName, fn.CanonicalName, inner ? SymKind.InnerVerb : SymKind.Callable, scope, fn.NameSpan)
+            {
+                CallableAst = fn,
+                InferredType = IrType.Command
+            };
+            if (register)
+                RegisterSlotOrChild(scope, sym, inObjectBody);
+            else
+                AllocateLocalSlot(scope, sym);
+            if (inner && scope.OwnerObject is { } owner)
+                owner.HasInnerVerbs = true;
+
+            var bodyScope = NewScope(scope, ownerObject: inner ? scope.OwnerObject : null, isObjectInit: false, isCallableBody: true);
+            nodeScopes[fn] = bodyScope;
+            sym.Signature = BuildSignature(fn, inner ? scope.OwnerObject : null, bodyScope);
+            callableSymbols[fn] = sym;
+
+            CollectStatements(fn.Body, bodyScope, inObjectBody: false);
+            return sym;
+        }
+
+        private void AllocateLocalSlot(Scope scope, Symbol sym)
+        {
+            if (scope.LocalSlots.Count >= MaxLocals)
+                throw Fail("E_RESOURCE", "Yerel değişken sınırı aşıldı.", sym.Span);
+            sym.LocalSlot = scope.LocalSlots.Count;
+            scope.LocalSlots.Add(sym);
+        }
+
+        // ---- Type contract: automatic inference, explicit lock, bare re-assignment rejection ----
+
+        private static string TypeDisplay(IrType t) => t.Kind switch
+        {
+            1 => "Tam Sayı",
+            2 => "Ondalıklı Sayı",
+            3 => "Byte",
+            4 => "Karakter",
+            5 => "Yazı",
+            7 => "Liste",
+            _ => "Tür"
+        };
+
+        /// <summary>Maps a built-in data type word to its IR type; null for Nesne/Fiil. Throws E_TYPE for unknown names.</summary>
+        private IrType? ResolveDataType(V07TypeRef typeRef) => typeRef.CanonicalName switch
+        {
+            "tam sayı" => new IrType(1),
+            "ondalıklı sayı" => new IrType(2),
+            "byte" => new IrType(3),
+            "karakter" => new IrType(4),
+            "yazı" => new IrType(5),
+            "liste" => IrType.List,
+            "nesne" => null,
+            _ => throw Fail("E_TYPE", $"Tanımsız tür adı: '{typeRef.RawName}'.", typeRef.Span)
+        };
+
+        private void ApplyDeclaredType(Symbol sym, V07ObjectDeclStmt obj, Scope scope)
+        {
+            IrType? declared = null;
+            if (obj.DeclaredType is { } dt)
+            {
+                declared = ResolveDataType(dt);
+                if (declared is null && obj.InitialValue is not null)
+                    throw Fail("E_TYPE", "Nesne bir blok ile oluşturulur; değer atanamaz.", obj.Span);
+                if (declared is not null && obj.Body is not null)
+                    throw Fail("E_TYPE", $"'{dt.RawName}' türüne blok atanamaz.", obj.Span);
+            }
+
+            if (obj.InitialValue is not { } initial)
+                return;
+
+            sym.IsData = true;
+            sym.TypeLocked = true;
+            var inferred = QuickInferExprType(initial, scope);
+            if (declared is not null)
+            {
+                if (inferred is not null && inferred.Kind != declared.Kind)
+                    throw Fail("E_TYPE",
+                        $"Tür uyuşmazlığı: '{obj.DeclaredType!.RawName}' türüne {TypeDisplay(inferred)} değeri atanamaz.",
+                        initial.Span);
+                sym.DataType = declared;
+            }
+            else
+            {
+                sym.DataType = inferred;
+            }
+        }
+
+        private void CheckBareAssignment(Symbol existing, V07Expr value, Scope scope, SourceSpan at)
+        {
+            if (value is V07FiilLiteralExpr)
+                return;
+            if (value is V07TypedValueExpr typed)
+            {
+                var want = ResolveDataType(typed.Type)
+                    ?? throw Fail("E_TYPE", "Nesne türüne değer atanamaz.", typed.Span);
+                var innerType = QuickInferExprType(typed.Inner, scope);
+                if (innerType is not null && innerType.Kind != want.Kind)
+                    throw Fail("E_TYPE",
+                        $"Tür uyuşmazlığı: '{typed.Type.RawName}' türü {TypeDisplay(innerType)} değeriyle oluşturulamaz.",
+                        typed.Inner.Span);
+                existing.DataType = want;
+                if (existing.Kind == SymKind.PureData)
+                    existing.InferredType = want;
+                return;
+            }
+            if (!existing.TypeLocked || existing.DataType is not { } current)
+                return;
+            var rhs = QuickInferExprType(value, scope);
+            if (rhs is not null && rhs.Kind != current.Kind)
+                throw Fail("E_TYPE",
+                    $"Tür uyuşmazlığı: '{existing.Name}' {TypeDisplay(current)} türünde; {TypeDisplay(rhs)} değeri atanamaz. " +
+                    $"Türü değiştirmek için '{existing.Name}: {TypeDisplay(rhs)} <değer>.' yazın.",
+                    value.Span);
         }
 
         private void RegisterSlotOrChild(Scope scope, Symbol sym, bool inObjectBody)
@@ -515,7 +633,8 @@ internal static class V07Compiler
             V07BoolExpr => new IrType(1),
             V07ListExpr => IrType.List,
             V07GroupExpr g => QuickInferExprType(g.Inner, scope),
-            V07NameExpr n => Lookup(scope, n.CanonicalName)?.InferredType,
+            V07NameExpr n => Lookup(scope, n.CanonicalName) is { } ns ? ns.DataType ?? ns.InferredType : null,
+            V07TypedValueExpr tv => ResolveDataType(tv.Type),
             V07UnaryExpr u => u.Operator == "NOT" ? new IrType(1) : QuickInferExprType(u.Operand, scope),
             V07BinaryExpr b => b.Operator == "EQ"
                 ? new IrType(1)
@@ -593,6 +712,13 @@ internal static class V07Compiler
             }
         }
 
+        /// <summary>Parameters are frame-local: a nested Fiil cannot read its enclosing Fiil's parameters.</summary>
+        private void RequireOwnParameter(Symbol sym, LowerContext c, SourceSpan at)
+        {
+            if (c.CallableScope is { } cs && !ReferenceEquals(sym.DeclScope, cs))
+                throw Fail("E_CONTEXT", $"İç fiil, dış fiilin '{sym.Name}' parametresini yakalayamaz; değeri argüman olarak geçirin.", at);
+        }
+
         private void EmitSymbolRef(Symbol sym, LowerContext c, SourceSpan at)
         {
             if (sym.Kind == SymKind.HostRef)
@@ -602,6 +728,7 @@ internal static class V07Compiler
             }
             if (sym.Kind == SymKind.Parameter)
             {
+                RequireOwnParameter(sym, c, at);
                 if (sym.ParamIsDestination)
                     Emit(c, new(IrOp.Destination, at));
                 else
@@ -629,6 +756,15 @@ internal static class V07Compiler
                 case V07CallableDeclStmt fn:
                     LowerCallableDecl(fn, scope, c);
                     return;
+
+                case V07BindStmt { Value: V07FiilLiteralExpr fiilLit }:
+                {
+                    // `Ekran: Fiil { ... }`: the name becomes a (parameterless/parametered) Fiil from here on.
+                    var fsym = callableSymbols[fiilLit.Decl];
+                    scope.Symbols[fsym.CanonicalName] = fsym;
+                    LowerCallableDecl(fiilLit.Decl, scope, c);
+                    return;
+                }
 
                 case V07BindStmt bind:
                     LowerBindStmt(bind, scope, c);
@@ -795,7 +931,7 @@ internal static class V07Compiler
 
         private bool IsCaptureFree(V07CallableDeclStmt fn, Scope bodyScope)
         {
-            if (fn.IsInnerVerb) return false;
+            if (callableSymbols.TryGetValue(fn, out var fnSym) && fnSym.Kind == SymKind.InnerVerb) return false;
             return !UsesOuterLocal(fn.Body, bodyScope);
         }
 
@@ -849,8 +985,9 @@ internal static class V07Compiler
         private bool ExprUsesOuterLocal(V07Expr expr, Scope scope) => expr switch
         {
             V07NameExpr n => IsOuterLocalSymbol(Lookup(scope, n.CanonicalName), scope),
-            V07CallExpr c => IsOuterLocalSymbol(Lookup(scope, c.CanonicalName), scope) ||
-                c.Arguments.Any(a => ExprUsesOuterLocal(a, scope)),
+            V07PipeExpr p => ExprUsesOuterLocal(p.Callee, scope) || p.Args.Any(a => ExprUsesOuterLocal(a, scope)),
+            V07TypedValueExpr tv => ExprUsesOuterLocal(tv.Inner, scope),
+            V07FiilLiteralExpr fl => UsesOuterLocal(fl.Decl.Body, nodeScopes[fl.Decl]),
             V07GroupExpr g => ExprUsesOuterLocal(g.Inner, scope),
             V07GroupedResultExpr gr => gr.Items.Any(i => ExprUsesOuterLocal(i, scope)),
             V07ListExpr l => l.Items.Any(i => ExprUsesOuterLocal(i, scope)),
@@ -1001,21 +1138,36 @@ internal static class V07Compiler
 
         private void LowerExprStatement(V07ExprStmt stmt, Scope scope, LowerContext c)
         {
-            // Bare 0-arg callable invocation statement: e.g. `Yardim.`
+            // Bare statement: `Selamla.` runs a parameterless Fiil; a Nesne is never runnable.
             if (stmt.Expression is V07NameExpr name)
             {
                 var sym = Lookup(scope, name.CanonicalName);
-                if (sym is not null && sym.Kind is SymKind.Callable or SymKind.Import &&
+                if (sym is { Kind: SymKind.Callable or SymKind.Import } &&
                     sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
                 {
                     LowerDirectCall(sym, [], stmt.Span, scope, c, expectValue: false);
                     Emit(c, new(IrOp.Drop, stmt.Span));
                     return;
                 }
+                if (sym is { Kind: SymKind.Callable })
+                    throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
+                if (sym is { Kind: SymKind.LiveObject })
+                    throw NotCallable(name.RawName, sym, name.Span);
             }
-            if (stmt.Expression is V07CallExpr call)
+            if (stmt.Expression is V07EnterExpr enterStmt && ResolveEnterChildSymbol(enterStmt, scope) is { } enterChild)
             {
-                LowerPrefixCall(call, scope, c, expectValue: false);
+                if (enterChild.Kind == SymKind.InnerVerb)
+                {
+                    LowerPipeCall(new V07PipeExpr([], enterStmt, false, null, enterStmt.Span, enterStmt.Span), scope, c, expectValue: false);
+                    Emit(c, new(IrOp.Drop, stmt.Span));
+                    return;
+                }
+                if (enterChild.Kind == SymKind.LiveObject)
+                    throw NotCallable(enterStmt.ChildRawName, enterChild, enterStmt.Span);
+            }
+            if (stmt.Expression is V07PipeExpr pipeStmt)
+            {
+                LowerPipeValue(pipeStmt, scope, c, expectValue: false);
                 Emit(c, new(IrOp.Drop, stmt.Span));
                 return;
             }
@@ -1035,7 +1187,7 @@ internal static class V07Compiler
 
         private bool IsPureDataExpr(V07Expr expr, Scope scope) => expr switch
         {
-            V07LiteralExpr or V07BoolExpr or V07ListExpr or V07BinaryExpr or V07UnaryExpr or V07CallExpr or V07GroupedResultExpr => true,
+            V07LiteralExpr or V07BoolExpr or V07ListExpr or V07BinaryExpr or V07UnaryExpr or V07PipeExpr or V07GroupedResultExpr => true,
             V07GroupExpr g => IsPureDataExpr(g.Inner, scope),
             V07ParamExpr p => scope.EnclosingCallableScope is { } cs &&
                 p.Ordinal >= 1 && p.Ordinal <= cs.ParametersByOrdinal.Count &&
@@ -1104,7 +1256,7 @@ internal static class V07Compiler
                     throw Fail("E_TYPE", "'bu' canlı nesnesi doğrudan değer olarak kullanılamaz; 'bu'daki <Alan>' veya 'bu'nun değeri' kullanın.", s.Span);
 
                 case V07NameExpr name:
-                    return LowerNameValue(name, scope, c);
+                    return LowerNameValue(name, scope, c, unwrapSingletonResult);
 
                 case V07ParamExpr param:
                     return LowerParamValue(param, scope, c);
@@ -1121,9 +1273,22 @@ internal static class V07Compiler
                 case V07BinaryExpr binary:
                     return LowerBinary(binary, scope, c, unwrapSingletonResult);
 
-                case V07CallExpr call:
-                    LowerPrefixCall(call, scope, c, expectValue: unwrapSingletonResult);
+                case V07PipeExpr pipe:
+                    LowerPipeValue(pipe, scope, c, unwrapSingletonResult);
                     return null;
+
+                case V07TypedValueExpr typed:
+                {
+                    var want = ResolveDataType(typed.Type)
+                        ?? throw Fail("E_TYPE", "Nesne türüne değer atanamaz.", typed.Span);
+                    var got = LowerValue(typed.Inner, scope, c, unwrapSingletonResult: true);
+                    if (got is not null && got.Kind != want.Kind)
+                        throw Fail("E_TYPE", $"Tür uyuşmazlığı: '{typed.Type.RawName}' türü {TypeDisplay(got)} değeriyle oluşturulamaz.", typed.Inner.Span);
+                    return want;
+                }
+
+                case V07FiilLiteralExpr fl:
+                    throw Fail("E_CONTEXT", "'Fiil { ... }' yalnızca 'Ad: Fiil { ... }' atamasında kullanılabilir.", fl.Span);
 
                 case V07RoleCallExpr rc:
                     LowerRoleCall(rc.Target, rc.TargetRole, rc.TargetRoleSpan, rc.Destination, rc.DestinationRoleSpan,
@@ -1169,7 +1334,7 @@ internal static class V07Compiler
             }
         }
 
-        private IrType? LowerNameValue(V07NameExpr name, Scope scope, LowerContext c)
+        private IrType? LowerNameValue(V07NameExpr name, Scope scope, LowerContext c, bool expectValue = true)
         {
             var sym = Lookup(scope, name.CanonicalName);
             if (sym is null)
@@ -1198,10 +1363,18 @@ internal static class V07Compiler
                     return sym.InferredType;
 
                 case SymKind.Parameter:
+                    RequireOwnParameter(sym, c, name.Span);
                     if (sym.ParamMode != AbiArgumentMode.Value)
                         throw Fail("E_TYPE", $"Canlı nesne parametresi ('{name.RawName}') doğrudan değer işleminde kullanılamaz; ''in değeri' rolü gereklidir.", name.Span);
                     Emit(c, new(IrOp.Parameter, name.Span, (uint)sym.ParamOrdinal, (uint)AbiRights.Read));
                     return sym.InferredType;
+
+                case SymKind.LiveObject when sym.IsData:
+                    // `oluştur |Sayac|: 0.` is typed data: readable like any value.
+                    EmitSymbolPlace(sym, c, name.Span);
+                    Emit(c, new(IrOp.SlotRef, name.Span));
+                    Emit(c, new(IrOp.Read, name.Span, (uint)AbiRights.Read));
+                    return sym.DataType;
 
                 case SymKind.LiveObject:
                 case SymKind.HostRef:
@@ -1210,6 +1383,13 @@ internal static class V07Compiler
                         name.Span);
 
                 case SymKind.Callable:
+                    // A parameterless Fiil runs the moment its name is written.
+                    if (sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
+                    {
+                        LowerDirectCall(sym, [], name.Span, scope, c, expectValue);
+                        return null;
+                    }
+                    // A Fiil that needs arguments cannot run by name alone: the bare name is a reference (alias).
                     EmitSymbolRef(sym, c, name.Span);
                     return IrType.Command;
 
@@ -1248,6 +1428,11 @@ internal static class V07Compiler
 
         private IrType? LowerEnterValue(V07EnterExpr enter, Scope scope, LowerContext c)
         {
+            if (ResolveEnterChildSymbol(enter, scope) is { Kind: SymKind.InnerVerb } innerVerb)
+            {
+                LowerPipeCall(new V07PipeExpr([], enter, false, null, enter.Span, enter.Span), scope, c, expectValue: true);
+                return null;
+            }
             var childSym = EmitEnterChain(enter, scope, c, out _);
             if (childSym.Kind == SymKind.PureData)
             {
@@ -1418,8 +1603,8 @@ internal static class V07Compiler
         private IrType? LowerSelect(V07SelectExpr sel, Scope scope, LowerContext c)
         {
             // Explicit subscript on a call (e.g. `F(1)_2_`) must NOT auto-select _1_ first!
-            if (sel.Target is V07CallExpr call)
-                LowerPrefixCall(call, scope, c, expectValue: false);
+            if (sel.Target is V07PipeExpr call)
+                LowerPipeValue(call, scope, c, expectValue: false);
             else if (sel.Target is V07RoleCallExpr rc)
                 LowerRoleCall(rc.Target, rc.TargetRole, rc.TargetRoleSpan, rc.Destination, rc.DestinationRoleSpan,
                     rc.ExplicitArgs, rc.TailWords, rc.Span, scope, c, expectValue: false);
@@ -1443,13 +1628,71 @@ internal static class V07Compiler
 
         // ==================== CALL & INNER VERB LOWERING ====================
 
-        private void LowerPrefixCall(V07CallExpr call, Scope scope, LowerContext c, bool expectValue)
+        private const string NesneNotCallableMessage = "Nesne doğrudan çalıştırılamaz; bir fiil çağırın.";
+
+        /// <summary>`args >> Fiil` / `args ile Fiil`. A plain `a ile b` grouping falls back when the name is not a Fiil.</summary>
+        private void LowerPipeValue(V07PipeExpr pipe, Scope scope, LowerContext c, bool expectValue)
         {
-            var sym = Lookup(scope, call.CanonicalName)
-                ?? throw Fail("E_UNRESOLVED", $"Tanımsız fonksiyon: '{call.RawName}'.", call.NameSpan);
-            if (sym.Kind is not (SymKind.Callable or SymKind.Import))
-                throw Fail("E_NOT_CALLABLE", $"'{call.RawName}' çağrılabilir bir fonksiyon değil.", call.NameSpan);
-            LowerDirectCall(sym, call.Arguments, call.Span, scope, c, expectValue);
+            if (pipe.Fallback is not null && pipe.Callee is V07NameExpr n &&
+                Lookup(scope, n.CanonicalName) is not ({ Kind: SymKind.Callable or SymKind.Import } or
+                    { Kind: SymKind.LiveObject, IsData: false }))
+            {
+                LowerValue(pipe.Fallback, scope, c, expectValue);
+                return;
+            }
+            LowerPipeCall(pipe, scope, c, expectValue);
+        }
+
+        private Exception NotCallable(string name, Symbol? sym, SourceSpan at) =>
+            sym is { Kind: SymKind.LiveObject, IsData: false }
+                ? Fail("E_NOT_CALLABLE", NesneNotCallableMessage, at)
+                : Fail("E_NOT_CALLABLE", $"'{name}' bir fiil değildir; yalnızca Fiil çalıştırılabilir.", at);
+
+        private void LowerPipeCall(V07PipeExpr pipe, Scope scope, LowerContext c, bool expectValue)
+        {
+            switch (pipe.Callee)
+            {
+                case V07NameExpr name:
+                {
+                    var sym = Lookup(scope, name.CanonicalName)
+                        ?? throw Fail("E_UNRESOLVED", $"Tanımsız fiil: '{name.RawName}'.", name.Span);
+                    if (sym.Kind is not (SymKind.Callable or SymKind.Import))
+                        throw NotCallable(name.RawName, sym, name.Span);
+                    LowerDirectCall(sym, pipe.Args, pipe.Span, scope, c, expectValue);
+                    return;
+                }
+                case V07EnterExpr enter:
+                {
+                    var child = ResolveEnterChildSymbol(enter, scope)
+                        ?? throw Fail("E_UNRESOLVED", $"'{enter.ChildRawName}' fiili bulunamadı.", enter.ChildSpan);
+                    if (child.Kind != SymKind.InnerVerb)
+                        throw NotCallable(enter.ChildRawName, child, enter.Span);
+                    LowerInnerPipeCall(enter, child, pipe.Args, pipe.Span, scope, c, expectValue);
+                    return;
+                }
+                default:
+                    throw Fail("E_NOT_CALLABLE", "Çağrı hedefi bir fiil adı olmalıdır.", pipe.Callee.Span);
+            }
+        }
+
+        private void LowerInnerPipeCall(V07EnterExpr enter, Symbol verb, IReadOnlyList<V07Expr> args, SourceSpan at,
+            Scope scope, LowerContext c, bool expectValue)
+        {
+            var sig = verb.Signature ?? throw Fail("E_NOT_CALLABLE", $"'{verb.Name}' imzası eksik.", at);
+            int needed = sig.Explicit.Count + (sig.Destination is null ? 0 : 1);
+            if (args.Count != needed)
+                throw Fail("E_ARITY", $"'{verb.Name}' iç fiili {needed} argüman bekliyor, {args.Count} verildi.", at);
+
+            ResolveRefOperand(enter.Owner, scope, c, out _);
+            Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verb.CanonicalName));
+            int next = 0;
+            if (sig.Destination is { } destParam)
+                LowerCallArgument(args[next++], destParam, scope, c, forceRefRole: AbiRights.Transfer);
+            for (int i = 0; i < sig.Explicit.Count; i++)
+                LowerCallArgument(args[next++], sig.Explicit[i], scope, c);
+            Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verb.CanonicalName));
+            if (expectValue)
+                EmitUnwrapSingleton(c, at);
         }
 
         private void LowerDirectCall(Symbol sym, IReadOnlyList<V07Expr> args, SourceSpan at, Scope scope, LowerContext c, bool expectValue)

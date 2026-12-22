@@ -129,7 +129,7 @@ try {
 
       Devam: Doğru.
       Hesap'taki Adim: Hesap'taki Adim + 1.
-      Hesap'taki Sonuc: Topla(Hesap'taki Sonuc, EkBakiye'nin değeri).
+      Hesap'taki Sonuc: Hesap'taki Sonuc, EkBakiye'nin değeri >> Topla.
       EkBakiye: EkBakiye'nin değeri + 5.
       Hesap'taki Adim = 3 ise {
         Devam: Yanlış.
@@ -138,9 +138,9 @@ try {
 
       // 3 adım sonunda: EkBakiye: 10+15+20 = 45 (Sonuc), EkBakiye=25
       Devam değil ise {
-        Bolum: Bol(Hesap'taki Sonuc, 5).
-        Sifira Bolum: Bol(Hesap'taki Sonuc, 0).
-        Fark Sonucu: Fark(Bolum, 2).
+        Bolum: Hesap'taki Sonuc, 5 >> Bol.
+        Sifira Bolum: Hesap'taki Sonuc, 0 >> Bol.
+        Fark Sonucu: Bolum, 2 >> Fark.
         Kdv Orani: 1.5 + 2.5.
         Bayt Kodu: 0x2A.
         Liste Verisi: [10, 20].
@@ -336,10 +336,10 @@ try {
     assert.ok(items.length >= 2, `Expected warnings in diagnostics JSON, got: ${diag.stdout}`);
     assert.ok(items.every(d => d.severity === 'warning' && d.code === 'W_PURE_DATA_ROLE' && d.message.includes('Saf veride güvenlik operatörü gerekmez')));
 
-    // Negative A: direct math on live NESNE -> compile error E_TYPE
+    // Negative A: direct math on a Nesne (typed data like `oluştur |X|: 100.` is plain Tam Sayı now) -> compile error E_TYPE
     const badMath = runCompiler(
       'compile',
-      writeSource('nesne_math_err.ns', 'oluştur |EkBakiye|: 100. Sonuc: EkBakiye + 5.'),
+      writeSource('nesne_math_err.ns', 'oluştur |Panel|: { Alan: 100. } Sonuc: Panel + 5.'),
       ['-o', join(workDir, 'nesne_math_err.app')]
     );
     assert.equal(badMath.status, 1, badMath.stderr);
@@ -348,7 +348,7 @@ try {
     // Negative B: direct equality on live NESNE -> compile error E_TYPE
     const badEq = runCompiler(
       'validate',
-      writeSource('nesne_eq_err.ns', 'oluştur |EkBakiye|: 100. EkBakiye = 100 ise { 1 tut. }')
+      writeSource('nesne_eq_err.ns', 'oluştur |Panel|: { Alan: 100. } Panel = 100 ise { 1 tut. }')
     );
     assert.equal(badEq.status, 1, badEq.stderr);
     assert.match(badEq.stderr, /E_TYPE/);
@@ -442,8 +442,8 @@ try {
             bu'daki Genislik tut.
           }
         }
-        Yeni Genislik: (Ekran'ı Yenile(40)).
-        Katlanmis: Katla(Yeni Genislik).
+        Yeni Genislik: (40 >> Ekran'daki Yenile).
+        Katlanmis: Yeni Genislik >> Katla.
         Ekran'daki Genislik tut.
         Katlanmis tut.
       `,
@@ -618,6 +618,197 @@ try {
     const binderAsObj = runCompiler('validate', writeSource('binder_obj.ns', 'oluştur |destroy|: 10.'), ['--table', validTable]);
     assert.equal(binderAsObj.status, 1, binderAsObj.stderr);
     assert.match(binderAsObj.stderr, /E_TAG/);
+  });
+
+  // ===================== CALL CONTRACT (otomatik tür, Fiil/Nesne, >> / ile) =====================
+
+  function expectCompileError(name, src, code, messageRe, extraArgs = []) {
+    const p = runCompiler('validate', writeSource(name, src), extraArgs);
+    assert.equal(p.status, 1, `${name} must be rejected:\n${p.stdout}${p.stderr}`);
+    assert.match(p.stderr, new RegExp(code), `${name}: expected ${code}, got:\n${p.stderr}`);
+    if (messageRe) assert.match(p.stderr, messageRe, `${name}: message mismatch:\n${p.stderr}`);
+  }
+
+  test('STD-09-OTOMATIK-TUR-CIKARIMI | oluştur sağ taraftan Tam Sayı/Yazı/Fiil/Nesne çıkarır; açık tür kilidi; tür değişimi', () => {
+    const src = `
+      oluştur |Sayac|: 0.
+      oluştur |Ad|: "Ali".
+      Tam Sayı oluştur |Limit|: 10.
+      Yazı oluştur |Etiket|: "etiket".
+      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      oluştur |Ekran|: { Genislik: 5. }
+      Fiil oluştur |Selamla|: { "selam" tut. }
+
+      Sayac: Sayac + Limit.
+      Sayac tut.
+      Ad tut.
+      Etiket tut.
+      30, 12 >> Topla tut.
+      Selamla.
+
+      // Açık tür dönüşümü: Sayac artık Yazı
+      Sayac: Yazı "abc".
+      Sayac tut.
+      Sayac: "def".
+      Sayac tut.
+
+      // Nesne -> Fiil dönüşümü
+      Ekran: Fiil { 77 tut. }
+      Ekran tut.
+    `;
+    const built = compileStandard('tur_cikarim.ns', src, 'tur_cikarim.app', ['--module', 'turapp']);
+    verifyPackage(built.outPath);
+    const run = runVm('run', [built.outPath]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[10, "Ali", "etiket", 42, "abc", "def", 77]');
+
+    // Açık tür kilidi + yanlış tür atama
+    expectCompileError('tur_kilit.ns', 'Tam Sayı oluştur |X|: "abc".', 'E_TYPE');
+    expectCompileError('tur_kilit2.ns', 'Yazı oluştur |X|: 5.', 'E_TYPE');
+    expectCompileError('tur_kilit3.ns', 'Nesne oluştur |X|: 5.', 'E_TYPE');
+    expectCompileError('tur_kilit4.ns', 'Tam Sayı oluştur |F|: Tam Sayı a { a tut. }', 'E_TYPE');
+    expectCompileError('tur_atama.ns', 'oluştur |Sayac|: 0. Sayac: "abc".', 'E_TYPE');
+    expectCompileError('tur_atama2.ns', 'oluştur |Ad|: "Ali". Ad: 5.', 'E_TYPE');
+    expectCompileError('tur_atama3.ns', 'Yazı oluştur |Ad|: "Ali". Ad: Tam Sayı "x".', 'E_TYPE');
+  });
+
+  test('STD-10-NESNE-CALISTIRILAMAZ | Nesne asla çalıştırılamaz: Ekran. / >> Ekran. / 1 >> Ekran. -> E_NOT_CALLABLE', () => {
+    const nesne = 'oluştur |Ekran|: { Genislik: 5. }\n';
+    for (const [name, stmt] of [
+      ['nc_bare.ns', 'Ekran.'],
+      ['nc_pipe0.ns', '>> Ekran.'],
+      ['nc_pipe1.ns', '1 >> Ekran.'],
+      ['nc_ile.ns', '1 ile Ekran.'],
+      ['nc_typed.ns', 'Nesne oluştur |Panel|: { A: 1. } Panel.'],
+    ]) {
+      expectCompileError(name, nesne + stmt, 'E_NOT_CALLABLE', /Nesne doğrudan çalıştırılamaz; bir fiil çağırın\./);
+    }
+    // Veri de fiil değildir
+    expectCompileError('nc_data.ns', 'oluştur |Ad|: "x". 1 >> Ad.', 'E_NOT_CALLABLE');
+    // Nesne içindeki alan (Nesne/Veri) da çalıştırılamaz
+    expectCompileError('nc_child.ns', 'oluştur |Ekran|: { oluştur |Alt|: { A: 1. } } Ekran\'daki Alt.', 'E_NOT_CALLABLE', /Nesne doğrudan/);
+  });
+
+  test('STD-11-PARANTEZLI-CAGRI-YASAK | Topla(30, 12) / Selamla() / Ekran\'ı Yenile(1) reddedilir; parantez yalnız gruplama', () => {
+    const msg = /Parantezli çağrı yasaktır; 'arg1, arg2 >> Fiil' veya 'arg1, arg2 ile Fiil' kullanın\./;
+    const decl = 'oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }\nFiil oluştur |Selamla|: { 1 tut. }\n';
+    expectCompileError('paren1.ns', decl + 'Topla(30, 12) tut.', 'E_PARSE', msg);
+    expectCompileError('paren2.ns', decl + 'Topla(30, 12).', 'E_PARSE', msg);
+    expectCompileError('paren3.ns', decl + 'Selamla().', 'E_PARSE', msg);
+    expectCompileError('paren4.ns', decl + 'X: Topla(1, 2).', 'E_PARSE', msg);
+    expectCompileError('paren5.ns', "oluştur |Ekran|: { fiil oluştur |Yenile|: Tam Sayı n { n tut. } }\nEkran'ı Yenile(1).", 'E_PARSE', msg);
+    // Virgüllü argüman listesi çağrı operatörü olmadan geçersiz
+    expectCompileError('paren6.ns', decl + '30, 12 Topla.', 'E_PARSE');
+
+    // Parantez yalnızca gruplama içindir: (a + b), 10, (30, 12 >> Topla) >> Topla
+    const built = compileStandard('paren_group.ns', `
+      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      10, (30, 12 >> Topla) >> Topla tut.
+      (2 + 3) * 2 tut.
+    `, 'paren_group.app', ['--module', 'parenapp']);
+    const run = runVm('run', [built.outPath]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[52, 10]');
+  });
+
+  test('STD-12-CAGRI-OPERATORU | >> == ile, zincirleme, iç içe fiil, parametresiz Selamla., nesne içi fiil, Konsol rol akışı', () => {
+    const decls = `
+      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      oluştur |İkiKatı|: Tam Sayı x { (x * 2) tut. }
+      Fiil oluştur |Selamla|: { "selam" tut. }
+      oluştur |Ekran|: {
+        Genislik: 800.
+        Son: "yok".
+        fiil oluştur |Yazdır|: Yazı mesaj { bu'daki Son: mesaj. }
+        fiil oluştur |Yenile|: { bu'daki Genislik: bu'daki Genislik + 1. }
+        fiil oluştur |Artır|: Tam Sayı n {
+          bu'daki Genislik: bu'daki Genislik + n.
+          bu'daki Genislik tut.
+        }
+      }
+      Fiil oluştur |Dis|: Tam Sayı a {
+        Fiil oluştur |Ic|: Tam Sayı b { (b * 3) tut. }
+        (a >> Ic) tut.
+      }
+    `;
+    const body = `
+      30, 12 >> Topla tut.
+      30, 12 ile Topla tut.
+      30, 12 >> Topla >> İkiKatı tut.
+      30, 12 ile Topla >> İkiKatı tut.
+      Selamla.
+      "Selam" >> Ekran'daki Yazdır.
+      Ekran'daki Son tut.
+      "Merhaba" ile Ekran'daki Yazdır.
+      Ekran'daki Son tut.
+      Ekran'daki Yenile.
+      10 >> Ekran'daki Artır tut.
+      7 >> Dis tut.
+      Konsol'a "Selam" yazdır.
+      Konsol'a (Ekran'daki Son) yazdır.
+    `;
+    const args = [
+      '--module', 'cagriapp',
+      '--native-manifest', nativeManifest,
+      '--native-import', 'yazdır', 'demo', 'yazdır',
+      '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
+    ];
+    const built = compileStandard('cagri.ns', decls + body, 'cagri.app', args);
+    const ops = parseCodeOps(built.bytes);
+    assert.ok(ops.includes(0x40), 'parametreli üst düzey çağrı CALL_STATIC (0x40) üretmeli');
+    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'Ekran\'daki Yazdır çağrısı PREP_INNER/CALL_INNER üretmeli');
+    assert.ok(ops.includes(0x41), "Konsol'a ... yazdır CALL_IMPORT (0x41) üretmeli");
+    verifyPackage(built.outPath);
+    const run = runVm('run', [
+      '--native', `demo=${nativeSo}:${nativeSha256}`,
+      '--allow-policy', 'sys:konsol:7',
+      built.outPath,
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(
+      extractLine(run.stdout, 'ROOT_OUTGOING:'),
+      '[42, 42, 84, 84, "Selam", "Merhaba", 811, 21]'
+    );
+    assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"selam"/);
+    assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:Selam"/);
+    assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:Merhaba"/);
+
+    // `>>` ve `ile` birebir aynı baytları üretir
+    const viaShift = compileStandard('esdeger_shift.ns', decls + "30, 12 >> Topla tut.\n\"x\" >> Ekran'daki Yazdır.\n", 'esdeger_shift.app', ['--module', 'cagriapp']);
+    const viaIle = compileStandard('esdeger_shift.ns', decls + "30, 12 ile Topla tut.\n\"x\" ile Ekran'daki Yazdır.\n", 'esdeger_ile.app', ['--module', 'cagriapp']);
+    assert.deepEqual(parseCodeOps(viaShift.bytes), parseCodeOps(viaIle.bytes), '>> ve ile aynı çağrı operatörüne inmeli');
+
+    // Parametreli çağrıda argüman sayısı uyuşmazlığı
+    expectCompileError('arity.ns', decls + '1 >> Topla.', 'E_ARITY');
+    // Bilinmeyen fiil
+    expectCompileError('unres.ns', decls + '1 >> Yok.', 'E_UNRESOLVED');
+  });
+
+  test('STD-13-NST-ILE-ESLEME | .nst içinde `ile with` eşlemesi: with ve >> aynı çağrı operatörü', () => {
+    const table = writeSource('ile.nst', 'ile with\noluştur create\nfiil func\n');
+    const decls = `
+      func create |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      create |Ekran|: {
+        Genislik: 1.
+        func create |Artir|: Tam Sayı n { bu'daki Genislik: bu'daki Genislik + n. bu'daki Genislik tut. }
+      }
+    `;
+    const withSrc = decls + "30, 12 with Topla tut.\n5 with Ekran'daki Artir tut.\n30, 12 >> Topla tut.\n";
+    const built = compileStandard('nst_with.ns', withSrc, 'nst_with.app', ['--module', 'withapp', '--table', table]);
+    verifyPackage(built.outPath);
+    const run = runVm('run', [built.outPath]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[42, 6, 42]');
+
+    // Aynı kaynak `ile` ile ve .nst ile birebir aynı IR
+    const plain = compileStandard('nst_plain.ns',
+      decls.replaceAll('func create', 'fiil oluştur').replace('create |Ekran|', 'oluştur |Ekran|') +
+      "30, 12 ile Topla tut.\n5 ile Ekran'daki Artir tut.\n30, 12 >> Topla tut.\n",
+      'nst_plain.app', ['--module', 'withapp']);
+    assert.deepEqual(parseCodeOps(plain.bytes), parseCodeOps(built.bytes));
+
+    // `ile` takma adı tanımlıysa değişken adı olarak kullanılamaz
+    expectCompileError('nst_with_var.ns', 'with: 5.', 'E_PARSE', null, ['--table', table]);
   });
 
   console.log(`STD_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);

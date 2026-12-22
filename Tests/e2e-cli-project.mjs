@@ -127,8 +127,8 @@ try {
     writeFileSync(
       join(projDir, 'src', 'main.ns'),
       `
-        Sonuc: Kare(6).
-        Metin: YazıyaÇevir(Sonuc).
+        Sonuc: 6 >> Kare.
+        Metin: Sonuc >> YazıyaÇevir.
         Sonuc tut.
         Metin tut.
         Konsol'a Sonuc SayıYazdır.
@@ -197,7 +197,7 @@ try {
           }
         }
         Oda'yı Artir.
-        Sonuc: UcKat(SayacA'nın değeri) + Oda'daki Deger.
+        Sonuc: (SayacA'nın değeri >> UcKat) + Oda'daki Deger.
         SayacA'yı destroy.
         Oda'yı sil.
         Sonuc return.
