@@ -754,6 +754,7 @@ static bool validate_and_insert_provider(napp_native_registry_t *reg,
     slot->manifest = manifest;
     slot->live_epoch_ptr = live_epoch_ptr;
     slot->expected_epoch = live_epoch_ptr ? *live_epoch_ptr : 0ULL;
+    slot->host_data = NULL;
     return true;
 }
 

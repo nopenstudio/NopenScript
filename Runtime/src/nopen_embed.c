@@ -46,6 +46,7 @@ struct nopen_runtime {
     uint32_t                grant_count;
 
     napp_native_registry_t  native_reg;
+    bool                    builtin_std_native;
 
     atomic_bool             cancel_requested;
 
@@ -362,6 +363,31 @@ NOPEN_EMBED_API bool nopen_embed_load_native_so(nopen_runtime_t *rt,
     return true;
 }
 
+NOPEN_EMBED_API bool nopen_embed_register_native(nopen_runtime_t *rt, const char *provider,
+                                                const np_module_v1 *module, void *host_data) {
+    if (!rt || !provider || !module) return false;
+    mvp_diag_t diag;
+    if (!napp_native_registry_register_static(&rt->native_reg, provider, module, NULL, &diag)) {
+        embed_report_diag(rt, &diag);
+        return false;
+    }
+    rt->native_reg.providers[rt->native_reg.count - 1u].host_data = host_data;
+    embed_clear_error(rt);
+    return true;
+}
+
+NOPEN_EMBED_API bool nopen_embed_load_native_with_context(nopen_runtime_t *rt, const char *provider,
+                                                         const char *path, const char *sha256_hex,
+                                                         void *host_data) {
+    if (!nopen_embed_load_native_so(rt, provider, path, sha256_hex)) return false;
+    rt->native_reg.providers[rt->native_reg.count - 1u].host_data = host_data;
+    return true;
+}
+
+NOPEN_EMBED_API bool nopen_embed_cancel_pending(const nopen_runtime_t *rt) {
+    return rt && atomic_load_explicit(&rt->cancel_requested, memory_order_acquire);
+}
+
 NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt) {
     if (!rt) return false;
     mvp_diag_t diag;
@@ -369,6 +395,7 @@ NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt
         embed_report_diag(rt, &diag);
         return false;
     }
+    rt->builtin_std_native = true;
     embed_clear_error(rt);
     return true;
 }
@@ -419,12 +446,14 @@ NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *o
         &rt->cancel_requested
     };
 
-    nopen_std_native_set_io_hooks(rt->cb.on_stdout, rt->cb.on_stdin_line, rt->cb.user_data);
+    if (rt->builtin_std_native)
+        nopen_std_native_set_io_hooks(rt->cb.on_stdout, rt->cb.on_stdin_line, rt->cb.user_data);
 
     napp_vm_output_t out;
     bool ok = napp_vm_run_linked(&linked, ver_by_mod, &vm_opts, &out, &diag);
 
-    nopen_std_native_set_io_hooks(NULL, NULL, NULL);
+    if (rt->builtin_std_native)
+        nopen_std_native_set_io_hooks(NULL, NULL, NULL);
 
     if (!ok) {
         if (out_stats) {

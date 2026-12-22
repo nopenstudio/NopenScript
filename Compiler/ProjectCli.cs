@@ -100,7 +100,7 @@ internal static class ProjectCli
             }
 
             oluştur |Sayac|: 10.
-            Toplam Puan: Topla(Sayac'ın değeri, 32).
+            Toplam Puan: Sayac'ın değeri, 32 >> Topla.
             Toplam Puan tut.
             "Merhaba NopenScript" tut.
             """;
@@ -421,7 +421,6 @@ internal static class ProjectCli
                 }
                 var exportNames = libAst.Statements
                     .OfType<V07CallableDeclStmt>()
-                    .Where(fn => !fn.IsInnerVerb)
                     .Select(fn => (fn.RawName, fn.CanonicalName))
                     .ToArray();
                 if (exportNames.Length == 0)

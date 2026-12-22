@@ -108,6 +108,7 @@ public sealed class V07Parser
             {
                 V07TokenKind.KwFiil => ParseInnerVerbDecl(),
                 V07TokenKind.KwOlustur => ParseOlusturDecl(),
+                V07TokenKind.Identifier when LooksLikeTypedDecl() => ParseTypedDecl(),
                 V07TokenKind.KwTekrarla => ParseRepeatStmt(),
                 V07TokenKind.LeftBrace => ParseBlockStmt(),
                 _ => ParseExpressionOrCommandStmt()
@@ -156,9 +157,40 @@ public sealed class V07Parser
             new(fiilKw.Span.Start, bodySpan.End));
     }
 
-    private V07Stmt ParseOlusturDecl()
+    private const string CallParenMessage =
+        "Parantezli çağrı yasaktır; 'arg1, arg2 >> Fiil' veya 'arg1, arg2 ile Fiil' kullanın.";
+
+    /// <summary>`Tam Sayı oluştur |X|: ...` — one or two type words directly followed by `oluştur`.</summary>
+    private bool LooksLikeTypedDecl()
+    {
+        int p = index;
+        while (p < tokens.Length && tokens[p].Kind == V07TokenKind.Identifier)
+        {
+            if (p > index && !SameLine(tokens[p - 1], tokens[p]))
+                return false;
+            p++;
+        }
+        return p > index && p - index <= 2 && p < tokens.Length && tokens[p].Kind == V07TokenKind.KwOlustur;
+    }
+
+    private V07Stmt ParseTypedDecl()
+    {
+        var typeRef = ParseTypeRef();
+        if (Current.Kind != V07TokenKind.KwOlustur)
+            throw Error("E_PARSE", "Tür adından sonra 'oluştur' bekleniyor.", Current.Span);
+        var decl = ParseOlusturDecl(typeRef);
+        return decl switch
+        {
+            V07ObjectDeclStmt o => o with { Span = new(typeRef.Span.Start, o.Span.End) },
+            _ => decl
+        };
+    }
+
+    private V07Stmt ParseOlusturDecl(V07TypeRef? declared = null)
     {
         var createKw = Expect(V07TokenKind.KwOlustur, "'oluştur' bekleniyor.");
+        bool isNesne = declared?.CanonicalName == "nesne";
+        bool typedData = declared is not null && !isNesne;
         var macro = Expect(V07TokenKind.MacroName, "Bildirim adı '|Ad|' biçiminde olmalıdır.");
         var (rawName, canonName, nameSpan) = ExtractMacro(macro);
 
@@ -166,23 +198,27 @@ public sealed class V07Parser
         {
             var dot = Advance();
             return new V07ObjectDeclStmt(rawName, canonName, nameSpan, null, null,
-                new(createKw.Span.Start, dot.Span.End));
+                new(createKw.Span.Start, dot.Span.End), declared);
         }
 
         Expect(V07TokenKind.Colon, "Bildirimde '.' veya ':' bekleniyor.");
 
-        // 1. Structured live object: oluştur |Ekran|: { ... }
+        // 1. Nesne: oluştur |Ekran|: { ... }
         if (Current.Kind == V07TokenKind.LeftBrace)
         {
+            if (typedData)
+                throw Error("E_TYPE", $"'{declared!.RawName}' türüne blok atanamaz; blok yalnızca Nesne veya Fiil olabilir.", Current.Span);
             var body = ParseBlockBody(out var bodySpan);
             return new V07ObjectDeclStmt(rawName, canonName, nameSpan, body, null,
-                new(createKw.Span.Start, bodySpan.End));
+                new(createKw.Span.Start, bodySpan.End), declared);
         }
 
-        // 2. Zero-parameter callable: oluştur |F|: () { ... }
+        // 2. Zero-parameter Fiil (legacy spelling): oluştur |F|: () { ... }
         if (Current.Kind == V07TokenKind.LeftParen && Peek(1).Kind == V07TokenKind.RightParen &&
             Peek(2).Kind == V07TokenKind.LeftBrace)
         {
+            if (declared is not null)
+                throw Error("E_TYPE", $"'{declared.RawName}' türü bir fiil bildirimiyle uyuşmaz; 'Fiil oluştur' kullanın.", Current.Span);
             Advance();
             Advance();
             var body = ParseBlockBody(out var bodySpan);
@@ -190,19 +226,24 @@ public sealed class V07Parser
                 body, false, new(createKw.Span.Start, bodySpan.End));
         }
 
-        // 3. Distinguish callable signature (<params> { ... }) vs single-value live object initial value (<expr>.)
+        // 3. Parametreli blok => otomatik Fiil; aksi halde tek değerli veri.
         if (LooksLikeCallableHeader())
         {
+            if (declared is not null)
+                throw Error("E_TYPE", $"'{declared.RawName}' türü parametreli blok ile uyuşmaz; parametreli bloklar otomatik olarak Fiil olur ('Fiil oluştur' kullanın).", Current.Span);
             var parameters = ParseParameterList();
             var body = ParseBlockBody(out var bodySpan);
             return new V07CallableDeclStmt(rawName, canonName, nameSpan, parameters, body, false,
                 new(createKw.Span.Start, bodySpan.End));
         }
 
-        var initial = ParseExpression();
+        if (isNesne)
+            throw Error("E_TYPE", "Nesne bir blok ('{ ... }') ile oluşturulur; değer atanamaz.", Current.Span);
+
+        var initial = ParsePipeExpression();
         var endDot = Expect(V07TokenKind.Dot, "Tek değerli canlı nesne başlangıç ataması '.' ile bitmelidir.");
         return new V07ObjectDeclStmt(rawName, canonName, nameSpan, null, initial,
-            new(createKw.Span.Start, endDot.Span.End));
+            new(createKw.Span.Start, endDot.Span.End), declared);
     }
 
     private bool LooksLikeCallableHeader()
@@ -298,14 +339,39 @@ public sealed class V07Parser
     private V07Stmt ParseExpressionOrCommandStmt()
     {
         var start = Current.Span.Start;
-        var expr = ParseExpression();
+        var expr = ParsePipeExpression();
 
         // 1. Bind statement: <target>: <value>.
         if (Current.Kind == V07TokenKind.Colon)
         {
             var colon = Advance();
             var target = ValidateBindTarget(expr);
-            var value = ParseExpression();
+
+            // Type change to Fiil: `Ekran: Fiil [params] { ... }` (block-terminated, trailing '.' optional).
+            if (Current.Kind == V07TokenKind.KwFiil)
+            {
+                if (target.Owner is not null || target.StartsFromSelf || !target.EnterPath.IsEmpty)
+                    throw Error("E_PARSE", "Fiil'e dönüşüm yalnızca düz bir ad üzerinde yapılabilir.", target.Span);
+                var fiilKw = Advance();
+                var fparams = ImmutableArray<V07ParamDecl>.Empty;
+                if (Current.Kind == V07TokenKind.LeftParen && Peek(1).Kind == V07TokenKind.RightParen)
+                {
+                    Advance();
+                    Advance();
+                }
+                else if (Current.Kind != V07TokenKind.LeftBrace)
+                    fparams = ParseParameterList();
+                var fbody = ParseBlockBody(out var fbodySpan);
+                var fspan = new SourceSpan(fiilKw.Span.Start, fbodySpan.End);
+                var decl = new V07CallableDeclStmt(target.TargetName, target.CanonicalName, target.Span,
+                    fparams, fbody, false, fspan);
+                var end = fbodySpan.End;
+                if (Current.Kind == V07TokenKind.Dot)
+                    end = Advance().Span.End;
+                return new V07BindStmt(target, new V07FiilLiteralExpr(decl, fspan), colon.Span, new(start, end));
+            }
+
+            var value = ParseBindValue();
             var dot = Expect(V07TokenKind.Dot, "Atama deyimi '.' ile bitmelidir.");
             return new V07BindStmt(target, value, colon.Span, new(start, dot.Span.End));
         }
@@ -353,6 +419,96 @@ public sealed class V07Parser
         return new V07ExprStmt(expr, new(start, term.Span.End));
     }
 
+    private static readonly HashSet<string> BuiltinTypeWords =
+        new(StringComparer.Ordinal) { "tam", "ondalıklı", "byte", "karakter", "yazı", "liste" };
+
+    /// <summary>Bind value: optional explicit type conversion (`Yazı "abc"`), otherwise a pipe expression.</summary>
+    private V07Expr ParseBindValue()
+    {
+        if (Current.Kind == V07TokenKind.Identifier && BuiltinTypeWords.Contains(Current.Canonical!))
+        {
+            int after = index + 1;
+            if (Current.Canonical is "tam" or "ondalıklı")
+            {
+                if (Peek(1).Kind == V07TokenKind.Identifier && Peek(1).Canonical == "sayı" && SameLine(Current, Peek(1)))
+                    after = index + 2;
+                else
+                    after = -1;
+            }
+            if (after > 0 && after < tokens.Length && tokens[after].Kind is
+                V07TokenKind.IntegerLiteral or V07TokenKind.DecimalLiteral or V07TokenKind.ByteLiteral or
+                V07TokenKind.CharacterLiteral or V07TokenKind.TextLiteral or V07TokenKind.LeftBracket or
+                V07TokenKind.LeftParen or V07TokenKind.KwDogru or V07TokenKind.KwYanlis or V07TokenKind.Minus)
+            {
+                var typeRef = ParseTypeRef();
+                var inner = ParsePipeExpression();
+                return new V07TypedValueExpr(typeRef, inner, new(typeRef.Span.Start, inner.Span.End));
+            }
+        }
+        return ParsePipeExpression();
+    }
+
+    /// <summary>
+    /// Call operator layer: <c>[args {, args}] (&gt;&gt; | ile) Callee {&gt;&gt; Callee}</c>.
+    /// A leading <c>&gt;&gt; Callee</c> is a zero-argument pipe. Without an operator a single
+    /// expression is returned unchanged; comma lists require the call operator.
+    /// </summary>
+    private V07Expr ParsePipeExpression()
+    {
+        var start = Current.Span.Start;
+        var args = new List<V07Expr>();
+        if (Current.Kind != V07TokenKind.ShiftRight)
+        {
+            args.Add(ParseExpression());
+            while (Current.Kind == V07TokenKind.Comma)
+            {
+                Advance();
+                args.Add(ParseExpression());
+            }
+        }
+
+        V07Expr? node = null;
+        if (args.Count > 0)
+        {
+            // `args ile Callee`: ParseGrouping folded the trailing callee into a grouped result.
+            if (args[^1] is V07GroupedResultExpr grouped && grouped.Items[^1] is V07NameExpr or V07EnterExpr)
+            {
+                var callArgs = ImmutableArray.CreateBuilder<V07Expr>();
+                for (int i = 0; i < args.Count - 1; i++)
+                    callArgs.Add(args[i]);
+                for (int i = 0; i < grouped.Items.Length - 1; i++)
+                    callArgs.Add(grouped.Items[i]);
+                var callee = grouped.Items[^1];
+                node = new V07PipeExpr(callArgs.ToImmutable(), callee, true,
+                    args.Count == 1 ? grouped : null, grouped.Span, new(start, callee.Span.End));
+            }
+            else if (Current.Kind == V07TokenKind.ShiftRight)
+            {
+                // fall through to the '>>' chain below
+            }
+            else if (args.Count == 1)
+                return args[0];
+            else
+                throw Error("E_PARSE", "Virgülle ayrılmış argümanlar için çağrı operatörü gerekir: 'arg1, arg2 >> Fiil' veya 'arg1, arg2 ile Fiil'.",
+                    new(args[0].Span.Start, args[^1].Span.End));
+        }
+
+        while (Current.Kind == V07TokenKind.ShiftRight)
+        {
+            var op = Advance();
+            if (Current.Kind is not (V07TokenKind.Identifier or V07TokenKind.KwBu))
+                throw Error("E_PARSE", "'>>' operatöründen sonra çağrılacak fiil adı bekleniyor.", Current.Span);
+            var callee = ParsePostfix();
+            var callArgs = node is not null
+                ? ImmutableArray.Create(node)
+                : args.ToImmutableArray();
+            node = new V07PipeExpr(callArgs, callee, false, null, op.Span, new(start, callee.Span.End));
+            args.Clear();
+        }
+
+        return node ?? args[0];
+    }
+
     private (V07Expr? Dest, SourceSpan? DestRoleSpan, ImmutableArray<V07Expr> Args, ImmutableArray<V07Token> TailWords)
         ParseRoleCommandTail(V07RoleKind leadRole, V07TokenKind terminator)
     {
@@ -377,24 +533,9 @@ public sealed class V07Parser
             }
         }
 
-        // Check for verb(arg1, arg2, ...) immediately after target'role: e.g. Ekran'ı Yenile(10).
+        // Parenthesised verb calls (Ekran'ı Yenile(10)) are forbidden.
         if (LooksLikeVerbCallBefore(terminator))
-        {
-            while (Current.Kind == V07TokenKind.Identifier)
-                tail.Add(Advance());
-            Expect(V07TokenKind.LeftParen, "'(' bekleniyor.");
-            if (Current.Kind != V07TokenKind.RightParen)
-            {
-                while (true)
-                {
-                    args.Add(ParseExpression());
-                    if (Current.Kind == V07TokenKind.Comma) { Advance(); continue; }
-                    break;
-                }
-            }
-            Expect(V07TokenKind.RightParen, "')' bekleniyor.");
-            return (dest, destRoleSpan, args.ToImmutable(), tail.ToImmutable());
-        }
+            throw Error("E_PARSE", CallParenMessage, Current.Span);
 
         // Parse optional arguments until only trailing identifier verb word(s) remain before terminator.
         while (!AtEnd && Current.Kind != terminator)
@@ -586,25 +727,9 @@ public sealed class V07Parser
         var expr = ParsePrimary();
         while (true)
         {
-            // Prefix-style function call: Topla(a, b)
-            if (Current.Kind == V07TokenKind.LeftParen && expr is V07NameExpr calleeName)
-            {
-                var open = Advance();
-                var args = ImmutableArray.CreateBuilder<V07Expr>();
-                if (Current.Kind != V07TokenKind.RightParen)
-                {
-                    while (true)
-                    {
-                        args.Add(ParseExpression());
-                        if (Current.Kind == V07TokenKind.Comma) { Advance(); continue; }
-                        break;
-                    }
-                }
-                var close = Expect(V07TokenKind.RightParen, "Fonksiyon çağrısında ')' bekleniyor.");
-                expr = new V07CallExpr(calleeName.RawName, calleeName.CanonicalName, calleeName.Span,
-                    args.ToImmutable(), new(expr.Span.Start, close.Span.End));
-                continue;
-            }
+            // `Topla(a, b)` / `Selamla()` is forbidden: parentheses only group expressions.
+            if (Current.Kind == V07TokenKind.LeftParen && expr is V07NameExpr)
+                throw Error("E_PARSE", CallParenMessage, Current.Span);
 
             // Subscript selector: _i, j_
             if (Current.Kind == V07TokenKind.Underscore &&
@@ -703,9 +828,9 @@ public sealed class V07Parser
         // 1. Enter: 'daki / 'deki / 'taki / 'teki / 'ndaki / 'ndeki
         if (w is "daki" or "deki" or "taki" or "teki" or "ndaki" or "ndeki")
         {
-            if (Current.Kind != V07TokenKind.Identifier)
-                throw Error("E_PARSE", $"''{w}' (Enter) rolünden sonra alt alan adı bekleniyor.", Current.Span);
-            var (childRaw, childCanon, childSpan) = ParseMultiWordName();
+            var (childRaw, childCanon, childSpan) = Current.Kind is V07TokenKind.KwOlustur or V07TokenKind.KwSil
+                ? ParseQualifiedKeyword()
+                : ParseMultiWordName();
             return new V07EnterExpr(operand, childRaw, childCanon, roleSpan, childSpan,
                 new(operand.Span.Start, childSpan.End));
         }
@@ -846,7 +971,7 @@ public sealed class V07Parser
         EnterDepth(open.Span);
         try
         {
-            var inner = ParseExpression();
+            var inner = ParsePipeExpression();
             // Allow parenthesized role call expression: (Ekran'ı Yenile(2)) or (Ekran'dan (2) Yenile)
             if (inner is V07RoleExpr roleExpr &&
                 roleExpr.Role is V07RoleKind.Configure or V07RoleKind.Transfer or V07RoleKind.Inner &&
@@ -865,6 +990,12 @@ public sealed class V07Parser
         {
             depth--;
         }
+    }
+
+    private (string RawName, string CanonicalName, SourceSpan Span) ParseQualifiedKeyword()
+    {
+        var token = Advance();
+        return (Raw(token.Span), token.Canonical!, token.Span);
     }
 
     private (string RawName, string CanonicalName, SourceSpan Span) ParseMultiWordName()

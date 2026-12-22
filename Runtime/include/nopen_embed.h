@@ -33,6 +33,7 @@ extern "C" {
 #endif
 
 typedef struct nopen_runtime nopen_runtime_t;
+struct np_module_v1;
 
 /* Host callbacks invoked by an embedded NopenScript Runtime instance (no subprocess needed). */
 typedef struct {
@@ -94,6 +95,14 @@ NOPEN_EMBED_API bool nopen_embed_load_native_so(nopen_runtime_t *rt,
                                                 const char *provider_name,
                                                 const char *so_path,
                                                 const char *sha256_hex);
+
+/* Register trusted native provider state, borrowed until the runtime is destroyed. */
+NOPEN_EMBED_API bool nopen_embed_register_native(nopen_runtime_t *rt, const char *provider,
+                                                const struct np_module_v1 *module, void *host_data);
+NOPEN_EMBED_API bool nopen_embed_load_native_with_context(nopen_runtime_t *rt, const char *provider,
+                                                         const char *path, const char *sha256_hex,
+                                                         void *host_data);
+NOPEN_EMBED_API bool nopen_embed_cancel_pending(const nopen_runtime_t *rt);
 
 /* Register built-in in-process `demo` std native provider wired to on_stdout & on_stdin_line. */
 NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt);

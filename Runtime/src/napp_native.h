@@ -62,7 +62,7 @@ typedef struct {
     np_callback_v1 callback;
 } np_export_v1;
 
-typedef struct {
+typedef struct np_module_v1 {
     uint32_t            byte_size;
     uint32_t            abi_major;
     uint32_t            abi_minor;
@@ -126,6 +126,7 @@ typedef struct {
     napp_npm2_manifest_t  manifest;
     uint64_t              expected_epoch;    /* capability epoch captured at registration */
     const uint64_t       *live_epoch_ptr;    /* optional host-owned epoch counter for O(1) revocation */
+    void                 *host_data;        /* borrowed instance state */
 } napp_native_provider_t;
 
 typedef struct {

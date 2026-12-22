@@ -85,11 +85,17 @@ internal sealed record CompilationProviders(
 
         foreach (var selection in selections)
         {
-            var local = Canonical(selection.Local, module);
-            var provider = Canonical(selection.Provider, module);
+            var local = selection.Kind == 2 && selection.Local.Contains('.')
+                ? CanonicalNativeAlias(selection.Local, module)
+                : Canonical(selection.Local, module);
+            var provider = selection.Kind == 2
+                ? CanonicalQualified(selection.Provider, module)
+                : Canonical(selection.Provider, module);
             var symbol = Canonical(selection.Symbol, module);
             var key = (Kind: selection.Kind, Name: provider);
             var signature = Lookup(key, symbol, module);
+            if (local.Contains('.') && signature.Convention != AbiCallConvention.Ordinary)
+                throw Link(catalog[key].Path, "A native module verb must have an ordinary signature.");
             if (signature.Convention == AbiCallConvention.Inner)
                 throw Link(catalog[key].Path, "Inner native callables need an explicit owner/child manifest, not a bare import.");
             if (!localNames.Add(local) || !targets.Add((key.Kind, provider, symbol)))
@@ -147,6 +153,13 @@ internal sealed record CompilationProviders(
             }
         }
 
+        foreach (var local in localNames)
+        {
+            for (int dot = local.IndexOf('.'); dot >= 0; dot = local.IndexOf('.', dot + 1))
+                if (localNames.Contains(local[..dot]))
+                    throw Link(module, "A native module and a value cannot share the same name: " + local[..dot]);
+        }
+
         return new(bindings, imports, plan)
         {
             Globals = globals,
@@ -190,7 +203,26 @@ internal sealed record CompilationProviders(
         throw Link(context, "Invalid canonical project identifier.");
     }
 
-    internal static string CanonicalPath(string raw, string context)
+    internal static string CanonicalPath(string raw, string context) => CanonicalQualified(raw, context);
+
+    private static string CanonicalNativeAlias(string raw, string context)
+    {
+        int dot = raw.LastIndexOf('.');
+        var owner = CanonicalQualified(raw[..dot], context);
+        var verb = raw[(dot + 1)..];
+        // Built-in keywords remain reserved as free names. Qualified SDK verbs may
+        // use the two verbs already meaningful in object and collection operations.
+        try
+        {
+            var key = CanonicalNames.CanonicalSpelling(verb);
+            if (key is "oluştur" or "sil" || PackageCatalog.IsCanonicalName(key))
+                return owner + "." + key;
+        }
+        catch (ArgumentException) { }
+        throw Link(context, "Invalid qualified native verb.");
+    }
+
+    private static string CanonicalQualified(string raw, string context)
     {
         try
         {
@@ -198,7 +230,7 @@ internal sealed record CompilationProviders(
             if (PackageCatalog.IsCanonicalName(key, qualified: true)) return key;
         }
         catch (ArgumentException) { }
-        throw Link(context, "Invalid canonical host policy path.");
+        throw Link(context, "Invalid qualified identifier.");
     }
 
     private static PackageException Link(string path, string message) => new("E_LINK", path, message);
