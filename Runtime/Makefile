@@ -3,9 +3,9 @@ CFLAGS := -std=c11 -Wall -Wextra -Werror -O1 -g -fno-fast-math -ffp-contract=off
 LDFLAGS := -fsanitize=address,undefined -lm -ldl -pthread
 
 CORE_SRCS  := src/napp_loader.c src/napp_verifier.c src/napp_native.c src/napp_vm.c src/napp_disasm.c
-CORE_HDRS  := src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_native.h src/napp_vm.h src/napp_disasm.h
+CORE_HDRS  := src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_native.h src/napp_vm.h src/napp_disasm.h include/nopen_native_context.h include/nopen_embed.h
 EMBED_SRCS := $(CORE_SRCS) src/nopen_embed.c src/nopen_std_native.c
-EMBED_HDRS := $(CORE_HDRS) include/nopen_embed.h
+EMBED_HDRS := $(CORE_HDRS)
 
 CLI_BIN    := build/nopen-runtime
 RUNTIME_SO := build/libnopen_runtime.so

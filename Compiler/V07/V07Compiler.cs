@@ -64,7 +64,7 @@ internal static class V07Compiler
         }
     }
 
-    private enum SymKind { PureData, LiveObject, Callable, InnerVerb, Parameter, Import, Global, HostRef }
+    private enum SymKind { PureData, LiveObject, Callable, InnerVerb, Parameter, Import, Global, HostRef, NativeModule }
 
     private sealed class Symbol
     {
@@ -216,7 +216,15 @@ internal static class V07Compiler
                         ImportIndex = impIdx,
                         Signature = imports[impIdx].Signature
                     };
-                    rootScope.Symbols[localKey] = sym;
+                    var parts = localKey.Split('.');
+                    var symbols = rootScope.Symbols;
+                    foreach (var part in parts[..^1])
+                    {
+                        if (!symbols.TryGetValue(part, out var ns))
+                            symbols[part] = ns = new Symbol(part, part, SymKind.NativeModule, rootScope, zeroSpan);
+                        symbols = ns.Children;
+                    }
+                    symbols.Add(parts[^1], sym);
                 }
                 else if (globalIndexByEntity.TryGetValue(binding.EntityId, out int globIdx))
                 {
@@ -1151,18 +1159,18 @@ internal static class V07Compiler
                 }
                 if (sym is { Kind: SymKind.Callable })
                     throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
-                if (sym is { Kind: SymKind.LiveObject })
+                if (sym is { Kind: SymKind.LiveObject or SymKind.NativeModule })
                     throw NotCallable(name.RawName, sym, name.Span);
             }
             if (stmt.Expression is V07EnterExpr enterStmt && ResolveEnterChildSymbol(enterStmt, scope) is { } enterChild)
             {
-                if (enterChild.Kind == SymKind.InnerVerb)
+                if (enterChild.Kind is SymKind.InnerVerb or SymKind.Import)
                 {
                     LowerPipeCall(new V07PipeExpr([], enterStmt, false, null, enterStmt.Span, enterStmt.Span), scope, c, expectValue: false);
                     Emit(c, new(IrOp.Drop, stmt.Span));
                     return;
                 }
-                if (enterChild.Kind == SymKind.LiveObject)
+                if (enterChild.Kind is SymKind.LiveObject or SymKind.NativeModule)
                     throw NotCallable(enterStmt.ChildRawName, enterChild, enterStmt.Span);
             }
             if (stmt.Expression is V07PipeExpr pipeStmt)
@@ -1377,6 +1385,7 @@ internal static class V07Compiler
                     return sym.DataType;
 
                 case SymKind.LiveObject:
+                case SymKind.NativeModule:
                 case SymKind.HostRef:
                     throw Fail("E_TYPE",
                         $"Canlı nesne ('{name.RawName}') doğrudan değer veya matematik işleminde kullanılamaz; '{name.RawName}'in değeri' rolü gereklidir.",
@@ -1428,7 +1437,7 @@ internal static class V07Compiler
 
         private IrType? LowerEnterValue(V07EnterExpr enter, Scope scope, LowerContext c)
         {
-            if (ResolveEnterChildSymbol(enter, scope) is { Kind: SymKind.InnerVerb } innerVerb)
+            if (ResolveEnterChildSymbol(enter, scope) is { Kind: SymKind.InnerVerb or SymKind.Import })
             {
                 LowerPipeCall(new V07PipeExpr([], enter, false, null, enter.Span, enter.Span), scope, c, expectValue: true);
                 return null;
@@ -1644,7 +1653,7 @@ internal static class V07Compiler
         }
 
         private Exception NotCallable(string name, Symbol? sym, SourceSpan at) =>
-            sym is { Kind: SymKind.LiveObject, IsData: false }
+            sym is { Kind: SymKind.LiveObject, IsData: false } or { Kind: SymKind.NativeModule }
                 ? Fail("E_NOT_CALLABLE", NesneNotCallableMessage, at)
                 : Fail("E_NOT_CALLABLE", $"'{name}' bir fiil değildir; yalnızca Fiil çalıştırılabilir.", at);
 
@@ -1665,9 +1674,12 @@ internal static class V07Compiler
                 {
                     var child = ResolveEnterChildSymbol(enter, scope)
                         ?? throw Fail("E_UNRESOLVED", $"'{enter.ChildRawName}' fiili bulunamadı.", enter.ChildSpan);
-                    if (child.Kind != SymKind.InnerVerb)
-                        throw NotCallable(enter.ChildRawName, child, enter.Span);
-                    LowerInnerPipeCall(enter, child, pipe.Args, pipe.Span, scope, c, expectValue);
+                    if (child.Kind == SymKind.Import)
+                        LowerDirectCall(child, pipe.Args, pipe.Span, scope, c, expectValue);
+                    else if (child.Kind == SymKind.InnerVerb)
+                        LowerInnerPipeCall(enter, child, pipe.Args, pipe.Span, scope, c, expectValue);
+                    else
+                        throw NotCallable(enter.ChildRawName, child, enter.ChildSpan);
                     return;
                 }
                 default:

@@ -256,7 +256,10 @@ internal static class PackageCatalog
                 var key=(kind,provider,symbol);
                 if(kind is not(1 or 2)||priorImport is { } prior&&prior.CompareTo(key)>=0)
                     throw Format("Invalid canonical IMPORT.",at);
-                priorImport=key;imports.Add(new(kind,Name(provider,at+4),Name(symbol,at+8),Sig(U(at+12),at+12)));
+                string providerName = kind == 2 ? Str(provider, at + 4) : Name(provider, at + 4);
+                if (kind == 2 && !IsCanonicalName(providerName, qualified: true))
+                    throw Format("Noncanonical native provider identifier.", at + 4);
+                priorImport=key;imports.Add(new(kind,providerName,Name(symbol,at+8),Sig(U(at+12),at+12)));
             }
             var global=sections[11];uint last=0;
             for(int i=0;i<global.Count;i++)

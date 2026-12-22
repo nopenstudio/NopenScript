@@ -828,9 +828,9 @@ public sealed class V07Parser
         // 1. Enter: 'daki / 'deki / 'taki / 'teki / 'ndaki / 'ndeki
         if (w is "daki" or "deki" or "taki" or "teki" or "ndaki" or "ndeki")
         {
-            if (Current.Kind != V07TokenKind.Identifier)
-                throw Error("E_PARSE", $"''{w}' (Enter) rolünden sonra alt alan adı bekleniyor.", Current.Span);
-            var (childRaw, childCanon, childSpan) = ParseMultiWordName();
+            var (childRaw, childCanon, childSpan) = Current.Kind is V07TokenKind.KwOlustur or V07TokenKind.KwSil
+                ? ParseQualifiedKeyword()
+                : ParseMultiWordName();
             return new V07EnterExpr(operand, childRaw, childCanon, roleSpan, childSpan,
                 new(operand.Span.Start, childSpan.End));
         }
@@ -990,6 +990,12 @@ public sealed class V07Parser
         {
             depth--;
         }
+    }
+
+    private (string RawName, string CanonicalName, SourceSpan Span) ParseQualifiedKeyword()
+    {
+        var token = Advance();
+        return (Raw(token.Span), token.Canonical!, token.Span);
     }
 
     private (string RawName, string CanonicalName, SourceSpan Span) ParseMultiWordName()
