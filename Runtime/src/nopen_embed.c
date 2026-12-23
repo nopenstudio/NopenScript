@@ -405,13 +405,13 @@ NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt) {
     atomic_store_explicit(&rt->cancel_requested, true, memory_order_release);
 }
 
-NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats) {
+static bool embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats, bool reset_cancel) {
     if (!rt || !rt->has_app) {
         embed_report_msg(rt, NP_E_VERIFY, "No .app package loaded");
         return false;
     }
     embed_clear_error(rt);
-    atomic_store_explicit(&rt->cancel_requested, false, memory_order_release);
+    if (reset_cancel) atomic_store_explicit(&rt->cancel_requested, false, memory_order_release);
 
     const napp_package_t *lib_ptrs[EMBED_MAX_LIBS];
     const napp_verified_t *ver_by_mod[EMBED_MAX_LIBS + 1u];
@@ -513,4 +513,12 @@ NOPEN_EMBED_API int nopen_embed_last_status(const nopen_runtime_t *rt) {
 
 NOPEN_EMBED_API const char *nopen_embed_last_error(const nopen_runtime_t *rt) {
     return rt ? rt->last_error : "NULL runtime";
+}
+
+/* Single-use actor sessions retain cancellation requested before run. */
+bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *stats) {
+    return embed_run(rt, stats, true);
+}
+bool nopen_embed_run_pending(nopen_runtime_t *rt, nopen_embed_stats_t *stats) {
+    return embed_run(rt, stats, false);
 }

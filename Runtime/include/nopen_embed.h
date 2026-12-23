@@ -113,6 +113,9 @@ NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt);
 /* Link, execute, and dispatch `on_stdout` / `on_tut` / `on_error` callbacks. */
 NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats);
 
+/* Single-use isolated sessions: preserve a cancellation already requested. */
+NOPEN_EMBED_API bool nopen_embed_run_pending(nopen_runtime_t *, nopen_embed_stats_t *);
+
 /* Inspect last diagnostic status (0 = NP_OK) and human-readable message. */
 NOPEN_EMBED_API int         nopen_embed_last_status(const nopen_runtime_t *rt);
 NOPEN_EMBED_API const char *nopen_embed_last_error(const nopen_runtime_t *rt);
