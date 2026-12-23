@@ -17,6 +17,7 @@ internal sealed class ProjectManifest
     public string Entry { get; set; } = "src/main.ns";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Table { get; set; }
+    public string? NativeSdk { get; set; }
     public string LibsDir { get; set; } = "libs";
     public string AssetsDir { get; set; } = "assets";
     public string OutDir { get; set; } = "build";
@@ -490,6 +491,31 @@ internal static class ProjectCli
             nativeManifests.Add(npm2);
             entryImports.AddRange(usedNatives);
             usesStdNative = true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.NativeSdk))
+        {
+            if (!TryResolveProjectPath(projectDir, manifest.NativeSdk, "nativeSdk", allowProjectRoot: false,
+                out var sdkDir, out var sdkError) ||
+                !TryResolveProjectPath(projectDir, manifest.NativeSdk + "/api3.editor.json", "nativeSdk catalog",
+                    allowProjectRoot: false, out var catalogPath, out sdkError))
+            {
+                Console.Error.WriteLine($"E_SECURITY: {sdkError}");
+                return (false, null, 1);
+            }
+            using var catalog = JsonDocument.Parse(File.ReadAllText(catalogPath));
+            foreach (var provider in catalog.RootElement.GetProperty("providers").EnumerateObject())
+            {
+                if (!PackageCatalog.IsCanonicalName(provider.Name, qualified: true) || provider.Name.Contains('/'))
+                    throw new InvalidDataException("Invalid SDK provider identity.");
+                if (!TryResolveProjectPath(projectDir, manifest.NativeSdk + "/" + provider.Name + ".npm2",
+                    "nativeSdk manifest", allowProjectRoot: false, out var npm2, out sdkError))
+                    throw new InvalidDataException(sdkError);
+                nativeManifests.Add(npm2);
+                foreach (var export in provider.Value.EnumerateArray())
+                    entryImports.Add(new ImportSelection(2, export.GetProperty("alias").GetString()!, provider.Name,
+                        export.GetProperty("symbol").GetString()!));
+            }
         }
 
         foreach (var pol in manifest.Policies ?? [])

@@ -92,6 +92,12 @@ internal sealed record CompilationProviders(
                 ? CanonicalQualified(selection.Provider, module)
                 : Canonical(selection.Provider, module);
             var symbol = Canonical(selection.Symbol, module);
+            if (selection.Kind == 2 && provider is "os.gorev" or "os.dongu" or "os.cekirdek")
+            {
+                var verb = local[(local.LastIndexOf('.') + 1)..];
+                if (!symbol.Contains(' ') || verb != symbol)
+                    throw Link(module, "API 3 imports must use the canonical spaced Turkish verb.");
+            }
             var key = (Kind: selection.Kind, Name: provider);
             var signature = Lookup(key, symbol, module);
             if (local.Contains('.') && signature.Convention != AbiCallConvention.Ordinary)

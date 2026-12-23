@@ -69,6 +69,9 @@ internal static class NativeCatalog
         for (uint i = 0; i < count; i++)
         {
             string name = Name(Read());
+            if (module is "os.gorev" or "os.dongu" or "os.cekirdek" &&
+                (!name.Contains(' ') || name.Contains('_')))
+                throw Bad("API 3 verbs require canonical spaced Turkish names.");
             byte[] encoded = Utf8.GetBytes(name);
             if (prior is not null && prior.AsSpan().SequenceCompareTo(encoded) >= 0)
                 throw Bad("NPM2 symbols must be bytewise sorted and unique.");
