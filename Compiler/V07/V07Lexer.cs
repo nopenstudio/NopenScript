@@ -158,9 +158,36 @@ public sealed class V07Lexer
         var first = cursor;
         ReadWord();
         var canonical = Unicode15.Canonicalize(text[first..cursor]);
+        if (canonical == "temel" && TryConsumeSameLineSecondWord("al"))
+            return new(V07TokenKind.KwTemelAl, new(start, Position), "temel al", AdjacentToPrevious: adjacent);
         if (!TryResolveCoreKeyword(canonical, out var kind) && !table.TryResolve(canonical, out kind))
             kind = V07TokenKind.Identifier;
         return new(kind, new(start, Position), canonical, AdjacentToPrevious: adjacent);
+    }
+
+    private bool TryConsumeSameLineSecondWord(string expectedCanonical)
+    {
+        int p = cursor;
+        while (p < text.Length && text[p] is ' ' or '\t')
+            p++;
+        if (p == cursor || p >= text.Length || !Unicode15.IsLetter(Rune.GetRuneAt(text, p)))
+            return false;
+        int wordStart = p;
+        while (p < text.Length)
+        {
+            var r = Rune.GetRuneAt(text, p);
+            if (p == wordStart ? !Unicode15.IsLetter(r) : !Unicode15.IsContinuation(r))
+                break;
+            p += r.Utf16SequenceLength;
+        }
+        // If immediately followed by an attached apostrophe (e.g. `Temel Al'ın değeri`), keep as identifier.
+        if (p < text.Length && text[p] is '\'' or '\u2019')
+            return false;
+        if (Unicode15.Canonicalize(text[wordStart..p]) != expectedCanonical)
+            return false;
+        while (cursor < p)
+            Advance();
+        return true;
     }
 
     private void ReadWord()
@@ -185,8 +212,12 @@ public sealed class V07Lexer
             canonical.Append(word);
             if (Peek() == '|')
             {
+                var full = canonical.ToString();
+                if (full == "temel al" || full.StartsWith("temel al ", StringComparison.Ordinal) ||
+                    full.EndsWith(" temel al", StringComparison.Ordinal) || full.Contains(" temel al ", StringComparison.Ordinal))
+                    throw Error("E_TAG", "Ayrılmış operatör ('temel al') değişken veya nesne adında kullanılamaz.", start);
                 Advance();
-                return new(V07TokenKind.MacroName, new(start, Position), canonical.ToString(), AdjacentToPrevious: adjacent);
+                return new(V07TokenKind.MacroName, new(start, Position), full, AdjacentToPrevious: adjacent);
             }
             if (Peek() is ('\'' or '\u2019'))
             {

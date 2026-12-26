@@ -108,27 +108,41 @@ public sealed class NstTable
             return;
 
         var fields = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-        if (fields.Length != 2)
+        V07TokenKind targetKind;
+        string rawBinder;
+        if (fields.Length == 3 &&
+            Unicode15.Canonicalize(fields[0]) == "temel" &&
+            Unicode15.Canonicalize(fields[1]) == "al")
+        {
+            ValidateSingleWord(fields[0], "Kanonik operatör", sourceName, lineSpan);
+            ValidateSingleWord(fields[1], "Kanonik operatör", sourceName, lineSpan);
+            rawBinder = fields[2];
+            ValidateSingleWord(rawBinder, "Bağlayıcı", sourceName, lineSpan);
+            targetKind = V07TokenKind.KwTemelAl;
+        }
+        else if (fields.Length == 2)
+        {
+            var rawOp = fields[0];
+            rawBinder = fields[1];
+
+            ValidateSingleWord(rawOp, "Kanonik operatör", sourceName, lineSpan);
+            ValidateSingleWord(rawBinder, "Bağlayıcı", sourceName, lineSpan);
+
+            var canonOp = Unicode15.Canonicalize(rawOp);
+            if (!V07Lexer.TryResolveCoreKeyword(canonOp, out targetKind))
+            {
+                throw new SourceException(new(
+                    "E_TABLE",
+                    $"Bilinmeyen kanonik operatör: '{rawOp}'.",
+                    sourceName,
+                    lineSpan));
+            }
+        }
+        else
         {
             throw new SourceException(new(
                 "E_TABLE",
                 $"Geçersiz .nst satırı: tam olarak 2 alan (<kanonik_operatör> <bağlayıcı>) bekleniyor, {fields.Length} alan bulundu.",
-                sourceName,
-                lineSpan));
-        }
-
-        var rawOp = fields[0];
-        var rawBinder = fields[1];
-
-        ValidateSingleWord(rawOp, "Kanonik operatör", sourceName, lineSpan);
-        ValidateSingleWord(rawBinder, "Bağlayıcı", sourceName, lineSpan);
-
-        var canonOp = Unicode15.Canonicalize(rawOp);
-        if (!V07Lexer.TryResolveCoreKeyword(canonOp, out var targetKind))
-        {
-            throw new SourceException(new(
-                "E_TABLE",
-                $"Bilinmeyen kanonik operatör: '{rawOp}'.",
                 sourceName,
                 lineSpan));
         }
