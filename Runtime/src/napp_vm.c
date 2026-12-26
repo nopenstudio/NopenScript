@@ -2941,6 +2941,49 @@ static const np_api_v1 NOPEN_NATIVE_API_V1 = {
     napi_row_clear
 };
 
+static const char *vm_tag_name(uint32_t tag) {
+    switch (tag) {
+        case NP_TAG_NULL:   return "NULL";
+        case NP_TAG_INT:    return "Tam Sayi";
+        case NP_TAG_DEC:    return "Ondalik";
+        case NP_TAG_BYTE:   return "Bayt";
+        case NP_TAG_CHAR:   return "Karakter";
+        case NP_TAG_TEXT:   return "Yazi";
+        case NP_TAG_KOMUT:  return "Komut";
+        case NP_TAG_LIST:   return "Liste";
+        case NP_TAG_RESULT: return "Sonuc";
+        case NP_TAG_REF:    return "Ref";
+        case NP_TAG_LVALUE: return "LValue";
+        case NP_TAG_ARG:    return "Arg";
+        default:            return "?";
+    }
+}
+
+static const char *vm_status_name(np_status st) {
+    switch (st) {
+        case NP_OK:             return "NP_OK";
+        case NP_E_FORMAT:       return "NP_E_FORMAT";
+        case NP_E_VERIFY:       return "NP_E_VERIFY";
+        case NP_E_LINK:         return "NP_E_LINK";
+        case NP_E_TYPE:         return "NP_E_TYPE";
+        case NP_E_ARITY:        return "NP_E_ARITY";
+        case NP_E_PERMISSION:   return "NP_E_PERMISSION";
+        case NP_E_NULL:         return "NP_E_NULL";
+        case NP_E_INDEX:        return "NP_E_INDEX";
+        case NP_E_RANGE:        return "NP_E_RANGE";
+        case NP_E_DIV_ZERO:     return "NP_E_DIV_ZERO";
+        case NP_E_EMPTY:        return "NP_E_EMPTY";
+        case NP_E_NOT_FOUND:    return "NP_E_NOT_FOUND";
+        case NP_E_DUPLICATE:    return "NP_E_DUPLICATE";
+        case NP_E_CONTEXT:      return "NP_E_CONTEXT";
+        case NP_E_RESOURCE:     return "NP_E_RESOURCE";
+        case NP_E_NATIVE:       return "NP_E_NATIVE";
+        case NP_E_STOP:         return "NP_E_STOP";
+        case NP_E_NOT_CALLABLE: return "NP_E_NOT_CALLABLE";
+        default:                return "NP_E_UNKNOWN";
+    }
+}
+
 static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t caller_fi, uint32_t call_pc,
                                   uint32_t imp_idx, uint32_t sig_idx,
                                   bool has_ext_recv, np_value_t aux_arg_v, uint32_t aux_arg_orig,
@@ -2967,6 +3010,11 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
 
     const napp_package_t *cmod = vm->linked->modules[caller_mod];
     const napp_sig_t *csig = &cmod->sigs[sig_idx];
+    const char *prov_name = ni->prov->provider_name ? ni->prov->provider_name : "?";
+    const char *sym_name = (ni->sym_idx < ni->prov->manifest.symbol_count &&
+                            ni->prov->manifest.symbols[ni->sym_idx].name)
+                               ? ni->prov->manifest.symbols[ni->sym_idx].name
+                               : "?";
 
     /* Push synthetic borrow frame so borrowed REF/ROW args are active ONLY during callback */
     rt_frame_t *caller_fr = &vm->frames[vm->frame_depth - 1u];
@@ -3007,7 +3055,10 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
         mvp_proto_diag_t bproto = MVP_PROTO_NONE;
         if (!vm_bind_call_arg(vm, cmod, csig->receiver_param, aux_arg_v, aux_arg_orig,
                               native_frame_id, 0ULL, caller_mod, &sc, &err_pc, &berr, &bproto)) {
-            vm_set_err(diag, berr, bproto, caller_fi, err_pc, "Native receiver argument check failed");
+            char detail[256];
+            snprintf(detail, sizeof(detail), "Native receiver argument check failed (%s::%s: %s)",
+                     prov_name, sym_name, vm_status_name(berr));
+            vm_set_err(diag, berr, bproto, caller_fi, err_pc, detail);
             goto native_cleanup;
         }
         if (!native_push_token(&ctx, sc.value, sc.effective_mask, false, &recv_tok)) {
@@ -3030,7 +3081,19 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
             mvp_proto_diag_t bproto = MVP_PROTO_NONE;
             if (!vm_bind_call_arg(vm, cmod, csig->first_param + a, exp_vals[a], exp_origs[a],
                                   native_frame_id, 0ULL, caller_mod, &sc, &err_pc, &berr, &bproto)) {
-                vm_set_err(diag, berr, bproto, caller_fi, err_pc, "Native explicit argument type/mode/role check failed");
+                const napp_param_t *ep = &cmod->params[csig->first_param + a];
+                const napp_type_t *et = &cmod->types[ep->type_idx];
+                uint32_t got_tag = exp_vals[a].tag;
+                if (got_tag == NP_TAG_ARG) {
+                    const rt_arg_t *ra = (const rt_arg_t *)vm_resolve_handle(vm, exp_vals[a].bits, HOBJ_ARG);
+                    if (ra) got_tag = ra->operand.tag;
+                }
+                char detail[256];
+                snprintf(detail, sizeof(detail),
+                         "Native explicit argument type/mode/role check failed (%s::%s arg %u: expected %s, got %s, %s)",
+                         prov_name, sym_name, a + 1u, vm_tag_name(et->kind), vm_tag_name(got_tag),
+                         vm_status_name(berr));
+                vm_set_err(diag, berr, bproto, caller_fi, err_pc, detail);
                 goto native_cleanup;
             }
             if (!native_push_token(&ctx, sc.value, sc.effective_mask, sc.mode == NP_MODE_ROW, &exp_toks[a])) {
@@ -3068,8 +3131,14 @@ static bool vm_exec_native_import(vm_state_t *vm, uint32_t caller_mod, uint32_t 
     }
     if (final_st != NP_OK) {
         /* Transactional discard: journal mutations and staged emits are NOT applied! */
-        vm_set_err(diag, final_st, final_proto, caller_fi, call_pc,
-                   ctx.fail_msg[0] ? ctx.fail_msg : "Native callback returned error");
+        char detail[256];
+        const char *msg = ctx.fail_msg[0] ? ctx.fail_msg : NULL;
+        if (!msg) {
+            snprintf(detail, sizeof(detail), "Native callback returned error (%s::%s: %s)",
+                     prov_name, sym_name, vm_status_name(final_st));
+            msg = detail;
+        }
+        vm_set_err(diag, final_st, final_proto, caller_fi, call_pc, msg);
         goto native_cleanup;
     }
 
