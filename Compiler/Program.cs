@@ -29,7 +29,7 @@ internal static class Program
           --module <name>                    default main
           --reference <file.nbl>             repeat for all linked library dependencies
           --native-manifest <file.npm2>      read NPM2 descriptors only
-          --import <local> <provider> <symbol>
+          --import <local|Module.Verb> <provider> <symbol>
           --native-import <local|Module.Verb> <provider> <symbol>
                                              qualified imports are module verbs
           --export <name>                    repeat, .nbl output only

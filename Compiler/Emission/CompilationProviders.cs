@@ -85,7 +85,7 @@ internal sealed record CompilationProviders(
 
         foreach (var selection in selections)
         {
-            var local = selection.Kind == 2 && selection.Local.Contains('.')
+            var local = selection.Local.Contains('.')
                 ? CanonicalNativeAlias(selection.Local, module)
                 : Canonical(selection.Local, module);
             var provider = selection.Kind == 2
@@ -95,7 +95,7 @@ internal sealed record CompilationProviders(
             var key = (Kind: selection.Kind, Name: provider);
             var signature = Lookup(key, symbol, module);
             if (local.Contains('.') && signature.Convention != AbiCallConvention.Ordinary)
-                throw Link(catalog[key].Path, "A native module verb must have an ordinary signature.");
+                throw Link(catalog[key].Path, "A qualified module verb must have an ordinary signature.");
             if (signature.Convention == AbiCallConvention.Inner)
                 throw Link(catalog[key].Path, "Inner native callables need an explicit owner/child manifest, not a bare import.");
             if (!localNames.Add(local) || !targets.Add((key.Kind, provider, symbol)))

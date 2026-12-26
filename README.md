@@ -30,13 +30,14 @@ NopenScript is built around three core concepts:
 - **`func(arg, arg1)` is forbidden** (`E_PARSE`). Parentheses only group expressions (`(a + b)`, `10, (30, 12 >> Topla) >> Topla`). Call with the operator: `30, 12 >> Topla tut.` ≡ `30, 12 ile Topla tut.` (`>>` and `ile` lower to the same call), chain left to right with `30, 12 >> Topla >> İkiKatı tut.`, and call object verbs with `"Selam" >> Ekran'daki Yazdır.`. The built-in role flow `Konsol'a "Selam" yazdır.` is unchanged.
 - A parameterless `Fiil` runs when its name is written: `Selamla.`, `Ekran'daki Yenile.`.
 - `ile` is a canonical operator and can be renamed in a `.nst` table (`ile with` → `30, 12 with Topla tut.`). A plain `a ile b` result grouping still works when `b` is not a Fiil.
+- **`Temel Al` operator (scoped namespace / object base):** Avoid repeating `Topluyo'daki ...` or `HTTP'deki ...` by opening a module, `.nbl` library namespace, or live `Nesne` into the current lexical scope with the accusative suffix: `Topluyo'yu Temel Al.` (after which `Token Adı.`, `Token >> Oturum Aç.`, etc. resolve directly to `Topluyo'daki ...`; ambiguities across multiple bases fail fast with `E_AMBIG`).
 
 ## `.nst` — Nopen Script Table (N-Way Operator Replacement Table)
 
-A `.nst` file is a plain-text UTF-8 table that binds additional single-word operator spellings to canonical single-word NopenScript operators:
+A `.nst` file is a plain-text UTF-8 table that binds additional single-word operator spellings to canonical NopenScript operators:
 
 ```text
-# Each non-empty, non-comment line has exact 2 fields: <canonical_operator> <binder>
+# Each non-empty, non-comment line maps: <canonical_operator> <binder>
 oluştur create
 oluştur yap
 fiil func
@@ -48,6 +49,7 @@ tekrarla repeat
 Doğru true
 Yanlış false
 ile with
+temel al use
 ```
 
 Rules:

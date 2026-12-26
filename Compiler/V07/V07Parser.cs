@@ -396,7 +396,7 @@ public sealed class V07Parser
             return new V07EmitStmt(expr, false, null, kw.Span, new(start, dot.Span.End));
         }
 
-        // 4. Role command or Destroy: <target>'i sil. / <target>'u Kapat. / <target>'a <arg> yazdır.
+        // 4. Role command, Destroy, or UseBase: <target>'i sil. / <target>'yu Temel Al. / <target>'a <arg> yazdır.
         if (expr is V07RoleExpr roleExpr &&
             roleExpr.Role is V07RoleKind.Configure or V07RoleKind.Transfer or V07RoleKind.Inner &&
             Current.Kind != V07TokenKind.Dot)
@@ -407,12 +407,21 @@ public sealed class V07Parser
                 var dot = Expect(V07TokenKind.Dot, "'sil' deyimi '.' ile bitmelidir.");
                 return new V07DestroyStmt(roleExpr.Operand, roleExpr.RoleSpan, new(start, dot.Span.End));
             }
+            if (roleExpr.Role == V07RoleKind.Configure && Current.Kind == V07TokenKind.KwTemelAl)
+            {
+                var kw = Advance(); // Temel Al
+                var dot = Expect(V07TokenKind.Dot, "'Temel Al' deyimi '.' ile bitmelidir.");
+                return new V07UseBaseStmt(roleExpr.Operand, roleExpr.RoleSpan, kw.Span, new(start, dot.Span.End));
+            }
 
             var (dest, destRoleSpan, args, tailWords) = ParseRoleCommandTail(roleExpr.Role, V07TokenKind.Dot);
             var endDot = Expect(V07TokenKind.Dot, "Komut deyimi '.' ile bitmelidir.");
             return new V07RoleCommandStmt(roleExpr.Operand, roleExpr.Role, roleExpr.RoleSpan,
                 dest, destRoleSpan, args, tailWords, new(start, endDot.Span.End));
         }
+
+        if (Current.Kind == V07TokenKind.KwTemelAl)
+            throw Error("E_PARSE", "'Temel Al' operatörü belirtme eki ile kullanılmalıdır (ör. \"Topluyo'yu Temel Al.\").", Current.Span);
 
         // 5. Bare statement expression (e.g. Topla(1, 2). or Yardim.)
         var term = Expect(V07TokenKind.Dot, "Deyim '.' ile bitmelidir.");

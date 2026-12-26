@@ -118,6 +118,7 @@ internal static class V07Compiler
         internal List<Symbol> LocalSlots { get; } = [];
         internal List<Symbol> ChildPureSlots { get; } = [];
         internal List<Symbol> ParametersByOrdinal { get; } = [];
+        internal List<V07UseBaseStmt> BaseDirectives { get; } = [];
         internal Scope? EnclosingCallableScope => IsCallableBody ? this : Parent?.EnclosingCallableScope;
         internal Symbol? ReceiverOwner => OwnerObject ?? Parent?.ReceiverOwner;
 
@@ -288,6 +289,11 @@ internal static class V07Compiler
                 var declared = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var stmt in program.Statements)
                 {
+                    if (stmt is V07UseBaseStmt useBase)
+                    {
+                        ValidateUseBaseTarget(useBase, rootScope);
+                        continue;
+                    }
                     if (stmt is not V07CallableDeclStmt decl)
                         throw Fail("E_EMIT_UNSUPPORTED", "Kütüphane (.nbl) yalnızca üst düzey fonksiyon bildirimleri içerebilir.", stmt.Span, "emit");
                     var sym = callableSymbols[decl];
@@ -393,6 +399,10 @@ internal static class V07Compiler
                         }
                         break;
                     }
+
+                    case V07UseBaseStmt useBase:
+                        scope.BaseDirectives.Add(useBase);
+                        break;
 
                     case V07ConditionalStmt cond:
                         CollectStatements([cond.ThenBranch], scope, inObjectBody);
@@ -627,6 +637,107 @@ internal static class V07Compiler
             return null;
         }
 
+        private Symbol? ResolveBaseTargetSymbol(V07Expr target, Scope scope) => target switch
+        {
+            V07NameExpr nm => Lookup(scope, nm.CanonicalName),
+            V07EnterExpr enter => ResolveEnterChildSymbol(enter, scope),
+            _ => null
+        };
+
+        private Symbol ValidateUseBaseTarget(V07UseBaseStmt useBase, Scope scope)
+        {
+            var rawTarget = source.GetText(useBase.Target.Span);
+            var sym = ResolveBaseTargetSymbol(useBase.Target, scope)
+                ?? throw Fail("E_UNRESOLVED", $"Temel alınacak modül veya nesne bulunamadı: '{rawTarget}'.", useBase.Target.Span);
+            if (sym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || sym.IsData)
+                throw Fail("E_TYPE", $"'{rawTarget}' üzerinde 'Temel Al' kullanılamaz; yalnızca modül, kütüphane veya canlı NESNE temel alınabilir.", useBase.Target.Span);
+            return sym;
+        }
+
+        private Symbol? LookupWithBase(Scope scope, string canonical, SourceSpan at, out V07Expr? baseOwnerExpr)
+        {
+            for (var s = scope; s is not null; s = s.Parent)
+            {
+                if (s.Symbols.TryGetValue(canonical, out var direct))
+                {
+                    baseOwnerExpr = null;
+                    return direct;
+                }
+                if (s.BaseDirectives.Count == 0)
+                    continue;
+
+                List<(Symbol TargetSym, Symbol Child, V07Expr TargetExpr)>? matches = null;
+                foreach (var directive in s.BaseDirectives)
+                {
+                    var targetSym = ResolveBaseTargetSymbol(directive.Target, s);
+                    if (targetSym is null || targetSym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || targetSym.IsData)
+                        continue;
+                    if (!targetSym.Children.TryGetValue(canonical, out var child))
+                        continue;
+                    matches ??= [];
+                    if (!matches.Any(m => ReferenceEquals(m.Child, child)))
+                        matches.Add((targetSym, child, directive.Target));
+                }
+                if (matches is { Count: 1 })
+                {
+                    baseOwnerExpr = matches[0].TargetExpr;
+                    return matches[0].Child;
+                }
+                if (matches is { Count: > 1 })
+                {
+                    var owners = string.Join(", ", matches.Select(m => $"'{m.TargetSym.Name}'"));
+                    throw Fail("E_AMBIG",
+                        $"Belirsiz ad: '{canonical}' birden fazla temel alınan modülde/nesnede bulunuyor ({owners}). '<Modül>'deki <Ad>' biçiminde açıkça belirtin.",
+                        at);
+                }
+            }
+            baseOwnerExpr = null;
+            return null;
+        }
+
+        private Symbol? TryLookupWithBase(Scope scope, string canonical, out V07Expr? baseOwnerExpr)
+        {
+            for (var s = scope; s is not null; s = s.Parent)
+            {
+                if (s.Symbols.TryGetValue(canonical, out var direct))
+                {
+                    baseOwnerExpr = null;
+                    return direct;
+                }
+                if (s.BaseDirectives.Count == 0)
+                    continue;
+
+                (Symbol Child, V07Expr TargetExpr)? found = null;
+                bool ambiguous = false;
+                foreach (var directive in s.BaseDirectives)
+                {
+                    var targetSym = ResolveBaseTargetSymbol(directive.Target, s);
+                    if (targetSym is null || targetSym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || targetSym.IsData)
+                        continue;
+                    if (!targetSym.Children.TryGetValue(canonical, out var child))
+                        continue;
+                    if (found is { } prev && !ReferenceEquals(prev.Child, child))
+                    {
+                        ambiguous = true;
+                        break;
+                    }
+                    found = (child, directive.Target);
+                }
+                if (ambiguous)
+                {
+                    baseOwnerExpr = null;
+                    return null;
+                }
+                if (found is { } single)
+                {
+                    baseOwnerExpr = single.TargetExpr;
+                    return single.Child;
+                }
+            }
+            baseOwnerExpr = null;
+            return null;
+        }
+
         private IrType? QuickInferExprType(V07Expr expr, Scope scope) => expr switch
         {
             V07LiteralExpr l => l.Kind switch
@@ -641,7 +752,7 @@ internal static class V07Compiler
             V07BoolExpr => new IrType(1),
             V07ListExpr => IrType.List,
             V07GroupExpr g => QuickInferExprType(g.Inner, scope),
-            V07NameExpr n => Lookup(scope, n.CanonicalName) is { } ns ? ns.DataType ?? ns.InferredType : null,
+            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out _) is { } ns ? ns.DataType ?? ns.InferredType : null,
             V07TypedValueExpr tv => ResolveDataType(tv.Type),
             V07UnaryExpr u => u.Operator == "NOT" ? new IrType(1) : QuickInferExprType(u.Operand, scope),
             V07BinaryExpr b => b.Operator == "EQ"
@@ -796,6 +907,10 @@ internal static class V07Compiler
 
                 case V07DestroyStmt destroy:
                     LowerDestroyStmt(destroy, scope, c);
+                    return;
+
+                case V07UseBaseStmt useBase:
+                    ValidateUseBaseTarget(useBase, scope);
                     return;
 
                 case V07RoleCommandStmt cmd:
@@ -992,7 +1107,8 @@ internal static class V07Compiler
 
         private bool ExprUsesOuterLocal(V07Expr expr, Scope scope) => expr switch
         {
-            V07NameExpr n => IsOuterLocalSymbol(Lookup(scope, n.CanonicalName), scope),
+            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out var baseOwner) is var sym &&
+                (baseOwner is not null ? ExprUsesOuterLocal(baseOwner, scope) : IsOuterLocalSymbol(sym, scope)),
             V07PipeExpr p => ExprUsesOuterLocal(p.Callee, scope) || p.Args.Any(a => ExprUsesOuterLocal(a, scope)),
             V07TypedValueExpr tv => ExprUsesOuterLocal(tv.Inner, scope),
             V07FiilLiteralExpr fl => UsesOuterLocal(fl.Decl.Body, nodeScopes[fl.Decl]),
@@ -1149,7 +1265,14 @@ internal static class V07Compiler
             // Bare statement: `Selamla.` runs a parameterless Fiil; a Nesne is never runnable.
             if (stmt.Expression is V07NameExpr name)
             {
-                var sym = Lookup(scope, name.CanonicalName);
+                var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner);
+                if (sym is { Kind: SymKind.InnerVerb } && baseOwner is not null)
+                {
+                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                    LowerPipeCall(new V07PipeExpr([], synthEnter, false, null, name.Span, name.Span), scope, c, expectValue: false);
+                    Emit(c, new(IrOp.Drop, stmt.Span));
+                    return;
+                }
                 if (sym is { Kind: SymKind.Callable or SymKind.Import } &&
                     sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
                 {
@@ -1157,7 +1280,7 @@ internal static class V07Compiler
                     Emit(c, new(IrOp.Drop, stmt.Span));
                     return;
                 }
-                if (sym is { Kind: SymKind.Callable })
+                if (sym is { Kind: SymKind.Callable or SymKind.Import })
                     throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
                 if (sym is { Kind: SymKind.LiveObject or SymKind.NativeModule })
                     throw NotCallable(name.RawName, sym, name.Span);
@@ -1344,7 +1467,7 @@ internal static class V07Compiler
 
         private IrType? LowerNameValue(V07NameExpr name, Scope scope, LowerContext c, bool expectValue = true)
         {
-            var sym = Lookup(scope, name.CanonicalName);
+            var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner);
             if (sym is null)
             {
                 // Inside an inner verb, allow accessing owner's pure-data field seamlessly if unambiguous
@@ -1352,6 +1475,24 @@ internal static class V07Compiler
                     sym = ownerChild;
                 else
                     throw Fail("E_UNRESOLVED", $"Tanımsız ad: '{name.RawName}'.", name.Span);
+            }
+
+            if (baseOwner is not null)
+            {
+                if (sym.Kind == SymKind.InnerVerb)
+                {
+                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                    LowerPipeCall(new V07PipeExpr([], synthEnter, false, null, name.Span, name.Span), scope, c, expectValue);
+                    return null;
+                }
+                if (sym.Kind == SymKind.PureData || (sym.Kind == SymKind.LiveObject && sym.IsData))
+                {
+                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                    EmitEnterChain(synthEnter, scope, c, out _);
+                    Emit(c, new(IrOp.SlotRef, name.Span));
+                    Emit(c, new(IrOp.Read, name.Span, (uint)AbiRights.Read));
+                    return sym.Kind == SymKind.PureData ? sym.InferredType : sym.DataType;
+                }
             }
 
             switch (sym.Kind)
@@ -1401,6 +1542,14 @@ internal static class V07Compiler
                     // A Fiil that needs arguments cannot run by name alone: the bare name is a reference (alias).
                     EmitSymbolRef(sym, c, name.Span);
                     return IrType.Command;
+
+                case SymKind.Import:
+                    if (sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
+                    {
+                        LowerDirectCall(sym, [], name.Span, scope, c, expectValue);
+                        return null;
+                    }
+                    throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
 
                 default:
                     throw Fail("E_TYPE", $"'{name.RawName}' değer olarak okunamaz.", name.Span);
@@ -1556,8 +1705,15 @@ internal static class V07Compiler
             }
             if (operand is V07NameExpr name)
             {
-                var sym = Lookup(scope, name.CanonicalName)
+                var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner)
                     ?? throw Fail("E_UNRESOLVED", $"Tanımsız ad: '{name.RawName}'.", name.Span);
+                if (baseOwner is not null && sym.IsChildSlot)
+                {
+                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                    var child = EmitEnterChain(synthEnter, scope, c, out _);
+                    Emit(c, new(IrOp.SlotRef, name.Span));
+                    return child;
+                }
                 isHost = sym.Kind == SymKind.HostRef;
                 EmitSymbolRef(sym, c, name.Span);
                 return sym;
@@ -1643,7 +1799,7 @@ internal static class V07Compiler
         private void LowerPipeValue(V07PipeExpr pipe, Scope scope, LowerContext c, bool expectValue)
         {
             if (pipe.Fallback is not null && pipe.Callee is V07NameExpr n &&
-                Lookup(scope, n.CanonicalName) is not ({ Kind: SymKind.Callable or SymKind.Import } or
+                TryLookupWithBase(scope, n.CanonicalName, out _) is not ({ Kind: SymKind.Callable or SymKind.Import or SymKind.InnerVerb } or
                     { Kind: SymKind.LiveObject, IsData: false }))
             {
                 LowerValue(pipe.Fallback, scope, c, expectValue);
@@ -1663,8 +1819,14 @@ internal static class V07Compiler
             {
                 case V07NameExpr name:
                 {
-                    var sym = Lookup(scope, name.CanonicalName)
+                    var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner)
                         ?? throw Fail("E_UNRESOLVED", $"Tanımsız fiil: '{name.RawName}'.", name.Span);
+                    if (sym.Kind == SymKind.InnerVerb && baseOwner is not null)
+                    {
+                        var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                        LowerInnerPipeCall(synthEnter, sym, pipe.Args, pipe.Span, scope, c, expectValue);
+                        return;
+                    }
                     if (sym.Kind is not (SymKind.Callable or SymKind.Import))
                         throw NotCallable(name.RawName, sym, name.Span);
                     LowerDirectCall(sym, pipe.Args, pipe.Span, scope, c, expectValue);
@@ -1868,8 +2030,8 @@ internal static class V07Compiler
                 innerSym.Kind == SymKind.InnerVerb)
                 return (innerSym, explicitArgs.ToList(), true);
 
-            // 2. Check free / imported callable (exact full tail match)
-            var freeSym = Lookup(scope, fullVerbCanon);
+            // 2. Check free / imported callable (exact full tail match, including Temel Al bases)
+            var freeSym = LookupWithBase(scope, fullVerbCanon, tailWords[0].Span, out _);
             if (freeSym is not null && freeSym.Kind is SymKind.Callable or SymKind.Import)
                 return (freeSym, explicitArgs.ToList(), false);
 
@@ -1882,7 +2044,7 @@ internal static class V07Compiler
                 {
                     var argCanon = JoinCanonical(0, split);
                     var verbCanon = JoinCanonical(split, tailWords.Length - split);
-                    var argSym = Lookup(scope, argCanon);
+                    var argSym = TryLookupWithBase(scope, argCanon, out _);
                     if (argSym is null) continue;
 
                     Symbol? candVerb = null;
@@ -1892,7 +2054,7 @@ internal static class V07Compiler
                         candVerb = iv;
                         candInner = true;
                     }
-                    else if (Lookup(scope, verbCanon) is { Kind: SymKind.Callable or SymKind.Import } fv)
+                    else if (TryLookupWithBase(scope, verbCanon, out _) is { Kind: SymKind.Callable or SymKind.Import } fv)
                     {
                         candVerb = fv;
                     }
@@ -1913,7 +2075,7 @@ internal static class V07Compiler
         {
             V07GroupExpr g => PeekRefSymbol(g.Inner, scope, c),
             V07SelfExpr => c.SelfOwner,
-            V07NameExpr n => Lookup(scope, n.CanonicalName),
+            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out _),
             V07EnterExpr e => ResolveEnterChildSymbol(e, scope),
             V07ParamExpr p when (c.CallableScope ?? scope.EnclosingCallableScope) is { } cs &&
                 p.Ordinal >= 1 && p.Ordinal <= cs.ParametersByOrdinal.Count => cs.ParametersByOrdinal[p.Ordinal - 1],

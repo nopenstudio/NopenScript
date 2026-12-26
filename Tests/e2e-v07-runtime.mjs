@@ -811,6 +811,134 @@ try {
     expectCompileError('nst_with_var.ns', 'with: 5.', 'E_PARSE', null, ['--table', table]);
   });
 
+  test('STD-14-TEMEL-AL-VE-BOSLUKLU-NBL | `Topluyo\'yu Temel Al.`, boşluklu .nbl dışa aktarımları, canlı Nesne, E_AMBIG ve .nst', () => {
+    const topluyoLib = compileStandard(
+      'topluyo_ornek.ns',
+      `
+        fiil oluştur |Token Adı|: { "TOPLUYO_BOT_TOKEN" tut. }
+        fiil oluştur |Oturum Aç|: Yazı token { ("OTURUM:" + token) tut. }
+        fiil oluştur |Olay Al|: Tam Sayı sure { (sure + 1) tut. }
+        fiil oluştur |Ortak|: { "TOPLUYO_ORTAK" tut. }
+      `,
+      'topluyo_ornek.nbl',
+      [
+        '--module', 'topluyo',
+        '--export', 'Token Adı',
+        '--export', 'Oturum Aç',
+        '--export', 'Olay Al',
+        '--export', 'Ortak',
+      ]
+    );
+    verifyPackage(topluyoLib.outPath);
+
+    const yardimLib = compileStandard(
+      'yardim_ornek.ns',
+      `
+        fiil oluştur |Ortak|: { "YARDIM_ORTAK" tut. }
+        fiil oluştur |Selam|: { "MERHABA" tut. }
+      `,
+      'yardim_ornek.nbl',
+      ['--module', 'yardim', '--export', 'Ortak', '--export', 'Selam']
+    );
+    verifyPackage(yardimLib.outPath);
+
+    const commonArgs = [
+      '--module', 'temelalapp',
+      '--reference', topluyoLib.outPath,
+      '--import', 'Topluyo.Token Adı', 'topluyo', 'Token Adı',
+      '--import', 'Topluyo.Oturum Aç', 'topluyo', 'Oturum Aç',
+      '--import', 'Topluyo.Olay Al', 'topluyo', 'Olay Al',
+      '--import', 'Topluyo.Ortak', 'topluyo', 'Ortak',
+    ];
+
+    // 1. Both explicit `Topluyo'daki ...` and `Topluyo'yu Temel Al.` + short names + live Nesne `Ekran'ı Temel Al.`
+    const app = compileStandard(
+      'temel_al_app.ns',
+      `
+        Topluyo'yu Temel Al.
+
+        Temel Değer: 7.
+        Anahtar1: Topluyo'daki Token Adı.
+        Anahtar2: Token Adı.
+        Oturum: "gizli" >> Oturum Aç.
+        Olay: 10 ile Olay Al.
+
+        oluştur |Ekran|: {
+          Genislik: 100.
+          fiil oluştur |Büyüt|: Tam Sayı fark {
+            bu'daki Genislik: bu'daki Genislik + fark.
+            bu'daki Genislik tut.
+          }
+        }
+        Ekran'ı Temel Al.
+        Yeni: 25 >> Büyüt.
+
+        Anahtar1 tut.
+        Anahtar2 tut.
+        Oturum tut.
+        Olay tut.
+        Yeni tut.
+        Genislik tut.
+        Temel Değer tut.
+      `,
+      'temel_al_app.app',
+      commonArgs
+    );
+    verifyPackage(app.outPath, [topluyoLib.outPath]);
+    const run = runVm('run', ['--lib', topluyoLib.outPath, app.outPath]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(
+      extractLine(run.stdout, 'ROOT_OUTGOING:'),
+      '["TOPLUYO_BOT_TOKEN", "TOPLUYO_BOT_TOKEN", "OTURUM:gizli", 11, 125, 125, 7]'
+    );
+
+    // 2. .nst alias for `temel al`
+    const nstTable = writeSource('temel_al.nst', 'temel al kullan\n');
+    const nstApp = compileStandard(
+      'temel_al_nst.ns',
+      `
+        Topluyo'yu kullan.
+        Token Adı tut.
+      `,
+      'temel_al_nst.app',
+      [...commonArgs, '--table', nstTable]
+    );
+    verifyPackage(nstApp.outPath, [topluyoLib.outPath]);
+    const nstRun = runVm('run', ['--lib', topluyoLib.outPath, nstApp.outPath]);
+    assert.equal(nstRun.status, 0, nstRun.stderr);
+    assert.equal(extractLine(nstRun.stdout, 'ROOT_OUTGOING:'), '["TOPLUYO_BOT_TOKEN"]');
+
+    // 3. Ambiguity error when two Temel Al modules both define `Ortak`, resolved via explicit qualification
+    const dualArgs = [
+      ...commonArgs,
+      '--reference', yardimLib.outPath,
+      '--import', 'Yardim.Ortak', 'yardim', 'Ortak',
+      '--import', 'Yardim.Selam', 'yardim', 'Selam',
+    ];
+    expectCompileError(
+      'temel_al_ambig.ns',
+      "Topluyo'yu Temel Al.\nYardim'ı Temel Al.\nOrtak tut.\n",
+      'E_AMBIG',
+      null,
+      dualArgs
+    );
+    const disambig = compileStandard(
+      'temel_al_disambig.ns',
+      "Topluyo'yu Temel Al.\nYardim'ı Temel Al.\nSelam tut.\nTopluyo'daki Ortak tut.\nYardim'daki Ortak tut.\n",
+      'temel_al_disambig.app',
+      dualArgs
+    );
+    verifyPackage(disambig.outPath, [topluyoLib.outPath, yardimLib.outPath]);
+    const disRun = runVm('run', ['--lib', topluyoLib.outPath, '--lib', yardimLib.outPath, disambig.outPath]);
+    assert.equal(disRun.status, 0, disRun.stderr);
+    assert.equal(extractLine(disRun.stdout, 'ROOT_OUTGOING:'), '["MERHABA", "TOPLUYO_ORTAK", "YARDIM_ORTAK"]');
+
+    // 4. Negative checks: invalid target, missing suffix, forbidden macro name
+    expectCompileError('temel_al_pure.ns', "Sayi: 5.\nSayi'yı Temel Al.\n", 'E_TYPE');
+    expectCompileError('temel_al_nosuffix.ns', 'Topluyo Temel Al.\n', 'E_PARSE', null, commonArgs);
+    expectCompileError('temel_al_macro.ns', 'oluştur |Temel Al|: 1.\n', 'E_TAG');
+  });
+
   console.log(`STD_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);
   if (failed !== 0) process.exit(1);
 } finally {

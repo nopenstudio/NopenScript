@@ -11,6 +11,7 @@ public enum V07TokenKind
     KwOlustur,
     KwFiil,
     KwSil,
+    KwTemelAl,
     KwIse,
     KwDegil,
     KwTekrarla,
@@ -120,6 +121,8 @@ public sealed record V07BlockStmt(ImmutableArray<V07Stmt> Statements, SourceSpan
 public sealed record V07EmitStmt(V07Expr Value, bool HadConfigureSuffix, SourceSpan? RoleSpan, SourceSpan KeepSpan, SourceSpan Span) : V07Stmt(Span);
 
 public sealed record V07DestroyStmt(V07Expr Target, SourceSpan RoleSpan, SourceSpan Span) : V07Stmt(Span);
+
+public sealed record V07UseBaseStmt(V07Expr Target, SourceSpan RoleSpan, SourceSpan KeywordSpan, SourceSpan Span) : V07Stmt(Span);
 
 public sealed record V07RoleCommandStmt(
     V07Expr Target,
