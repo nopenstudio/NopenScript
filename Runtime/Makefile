@@ -10,6 +10,7 @@ EMBED_HDRS := $(CORE_HDRS)
 CLI_BIN    := build/nopen-runtime
 RUNTIME_SO := build/libnopen_runtime.so
 NATIVE_SO  := build/libnopen_std_native.so
+ECHO_SO    := build/libnopen_test_echo.so
 TEST_MVP   := build/test_mvp
 TEST_EMBED := build/test_embed
 
@@ -23,13 +24,16 @@ build:
 $(NATIVE_SO): src/nopen_std_native.c src/napp_native.h src/napp_common.h | build
 	$(CC) $(CFLAGS) -fPIC -shared src/nopen_std_native.c -o $@
 
+$(ECHO_SO): test/echo_native.c $(CORE_HDRS) | build
+	$(CC) $(CFLAGS) -fPIC -shared test/echo_native.c -o $@
+
 $(RUNTIME_SO): $(EMBED_SRCS) $(EMBED_HDRS) | build
 	$(CC) $(CFLAGS) -fPIC -shared $(EMBED_SRCS) -o $@ $(LDFLAGS)
 
 $(CLI_BIN): $(CORE_SRCS) src/main.c $(CORE_HDRS) | build
 	$(CC) $(CFLAGS) $(CORE_SRCS) src/main.c -o $@ $(LDFLAGS)
 
-$(TEST_MVP): $(CORE_SRCS) test/test_mvp.c $(CORE_HDRS) | build
+$(TEST_MVP): $(CORE_SRCS) test/test_mvp.c $(CORE_HDRS) | build $(NATIVE_SO) $(ECHO_SO)
 	$(CC) $(CFLAGS) $(CORE_SRCS) test/test_mvp.c -o $@ $(LDFLAGS)
 
 $(TEST_EMBED): $(EMBED_SRCS) test/test_embed.c $(EMBED_HDRS) | build

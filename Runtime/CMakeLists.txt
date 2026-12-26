@@ -119,4 +119,18 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOPEN_BUILD_CLI)
     add_test(NAME runtime-test-embed COMMAND test_embed WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(runtime-test-embed PROPERTIES
         PASS_REGULAR_EXPRESSION "EMBED_SUMMARY: PASS=5 FAIL=0 TOTAL=5")
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_library(nopen_test_echo SHARED test/echo_native.c)
+        target_include_directories(nopen_test_echo PRIVATE src)
+        nopen_apply_warnings(nopen_test_echo)
+        add_executable(test_mvp test/test_mvp.c)
+        target_link_libraries(test_mvp PRIVATE nopen_runtime_core)
+        nopen_apply_warnings(test_mvp)
+        add_dependencies(test_mvp test_embed nopen_test_echo)
+        add_custom_command(TARGET test_mvp POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:nopen_test_echo>
+                ${CMAKE_CURRENT_BINARY_DIR}/build/$<TARGET_FILE_NAME:nopen_test_echo>)
+        add_test(NAME runtime-test-mvp COMMAND test_mvp WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    endif()
 endif()

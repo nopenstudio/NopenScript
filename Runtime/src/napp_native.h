@@ -122,6 +122,9 @@ typedef struct {
     char                 *so_path;           /* NULL for in-process test providers */
     uint8_t               sha256[32];
     void                 *dl_handle;         /* NULL for in-process static providers */
+#ifndef _WIN32
+    int                   dl_fd;             /* verified POSIX file, held until dlclose */
+#endif
     const np_module_v1   *module_desc;
     napp_npm2_manifest_t  manifest;
     uint64_t              expected_epoch;    /* capability epoch captured at registration */
@@ -161,7 +164,7 @@ void napp_native_registry_free(napp_native_registry_t *reg);
  *  - Opens path with O_RDONLY | O_NOFOLLOW | O_CLOEXEC (rejects symlinks with NP_E_PERMISSION)
  *  - Verifies fstat() regular file and bounded size
  *  - Computes SHA-256 over the open fd and constant-time compares with expected_sha256_hex
- *  - Loads directly from /proc/self/fd/<fd> while fd remains open (no path re-open TOCTOU)
+ *  - Loads from the verified descriptor, which stays open until the provider is released
  *  - Resolves nopen_native_v1, validates ABI 1.1 struct sizes/version and NPM2 manifest
  */
 bool napp_native_registry_load_so(napp_native_registry_t *reg,

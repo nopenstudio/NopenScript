@@ -5,6 +5,7 @@
 #include "napp_native.h"
 
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <android/dlext.h>
+#endif
 #endif
 
 /* ---------------- Pure-C11 FIPS 180-4 SHA-256 ---------------- */
@@ -640,6 +644,7 @@ void napp_native_registry_free(napp_native_registry_t *reg) {
                 FreeLibrary((HMODULE)reg->providers[i].dl_handle);
 #else
                 dlclose(reg->providers[i].dl_handle);
+                close(reg->providers[i].dl_fd);
 #endif
             }
         }
@@ -750,6 +755,9 @@ static bool validate_and_insert_provider(napp_native_registry_t *reg,
     slot->so_path = path_dup;
     if (sha256) memcpy(slot->sha256, sha256, 32u);
     slot->dl_handle = dl_handle;
+#ifndef _WIN32
+    slot->dl_fd = -1;
+#endif
     slot->module_desc = mod_desc;
     slot->manifest = manifest;
     slot->live_epoch_ptr = live_epoch_ptr;
@@ -757,6 +765,35 @@ static bool validate_and_insert_provider(napp_native_registry_t *reg,
     slot->host_data = NULL;
     return true;
 }
+
+#ifndef _WIN32
+static void *load_verified_so(int fd) {
+    /* glibc remembers aliases even after one dlclose if another user still holds
+       the object. Give each load a distinct spelling of its procfs fd path. */
+    static _Atomic uint64_t serial;
+    uint64_t id = atomic_load_explicit(&serial, memory_order_relaxed);
+    do {
+        if (id == UINT64_MAX) return NULL;
+    } while (!atomic_compare_exchange_weak_explicit(&serial, &id, id + 1u,
+                                                      memory_order_relaxed, memory_order_relaxed));
+    char path[sizeof("/proc/self/fd/") + 64u * 2u + 16u];
+    char *suffix = path;
+    static const char prefix[] = "/proc/self/fd/";
+    memcpy(suffix, prefix, sizeof(prefix) - 1u);
+    suffix += sizeof(prefix) - 1u;
+    for (unsigned bit = 0; bit < 64u; ++bit) {
+        *suffix++ = (id & (UINT64_C(1) << bit)) ? '.' : '/';
+        *suffix++ = '/';
+    }
+    snprintf(suffix, sizeof(path) - (size_t)(suffix - path), "%d", fd);
+#ifdef __ANDROID__
+    const android_dlextinfo info = { .flags = ANDROID_DLEXT_USE_LIBRARY_FD, .library_fd = fd };
+    return android_dlopen_ext(path, RTLD_NOW | RTLD_LOCAL, &info);
+#else
+    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
+#endif
+}
+#endif
 
 bool napp_native_registry_load_so(napp_native_registry_t *reg,
                                   const char *expected_provider_name,
@@ -876,18 +913,10 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
      * Step 4: Load directly via /proc/self/fd/<fd> while fd remains open,
      * eliminating path-swap TOCTOU races between SHA-256 verification and dlopen().
      */
-    char fd_path[64];
-    snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", fd);
     dlerror();
-    void *handle = dlopen(fd_path, RTLD_NOW | RTLD_LOCAL);
-#ifdef __ANDROID__
+    void *handle = load_verified_so(fd);
     if (!handle) {
-        dlerror();
-        handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
-    }
-#endif
-    close(fd);
-    if (!handle) {
+        close(fd);
         set_native_err(diag, NP_E_LINK, 0u, false, "dlopen(/proc/self/fd) failed for verified native .so");
         return false;
     }
@@ -897,6 +926,7 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
     void *sym = dlsym(handle, "nopen_native_v1");
     if (!sym) {
         dlclose(handle);
+        close(fd);
         set_native_err(diag, NP_E_LINK, 0u, false, "Missing nopen_native_v1 entry symbol in native .so");
         return false;
     }
@@ -907,8 +937,10 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
     if (!validate_and_insert_provider(reg, expected_provider_name, so_path, actual_digest,
                                       handle, mod_desc, live_epoch_ptr, diag)) {
         dlclose(handle);
+        close(fd);
         return false;
     }
+    reg->providers[reg->count - 1u].dl_fd = fd;
     return true;
 #endif
 }
