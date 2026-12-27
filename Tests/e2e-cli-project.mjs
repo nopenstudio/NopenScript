@@ -367,6 +367,19 @@ try {
     });
   }
 
+  test('CLI-07-BAS-NO-NEWLINE | Built-in lowercase bas prints immediately without auto-newline', () => {
+    const projDir = join(workDir, 'basproj');
+    assert.equal(runNopen(['new', 'basproj']).status, 0);
+    writeFileSync(
+      join(projDir, 'src', 'main.ns'),
+      '"Merhaba " >> bas.\n"Dünya" >> bas.\n',
+      'utf8'
+    );
+    const ran = runNopen(['run', projDir]);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.ok(ran.stdout.startsWith('Merhaba DünyaRUN_OK:'), `Expected no auto-newline after bas, got:\n${ran.stdout}`);
+  });
+
   console.log(`CLI_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);
   if (failed !== 0) process.exit(1);
 } finally {

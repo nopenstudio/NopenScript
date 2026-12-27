@@ -215,7 +215,8 @@ internal sealed record CompilationProviders(
         try
         {
             var key = CanonicalNames.CanonicalSpelling(verb);
-            if (key is "oluştur" or "sil" || PackageCatalog.IsCanonicalName(key))
+            var words = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 0 && words.All(w => w is "oluştur" or "sil" || PackageCatalog.IsCanonicalName(w)))
                 return owner + "." + key;
         }
         catch (ArgumentException) { }

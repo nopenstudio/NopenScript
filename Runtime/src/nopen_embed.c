@@ -14,9 +14,10 @@
 /* Built-in std native provider hooks (defined in nopen_std_native.c). */
 typedef void (*nopen_std_stdout_hook_t)(void *user_data, const uint8_t *utf8, size_t len);
 typedef size_t (*nopen_std_stdin_hook_t)(void *user_data, uint8_t *buf, size_t cap);
-extern void nopen_std_native_set_io_hooks(nopen_std_stdout_hook_t on_stdout,
-                                          nopen_std_stdin_hook_t on_stdin,
-                                          void *user_data);
+extern void nopen_std_native_set_io_hooks_ex(nopen_std_stdout_hook_t on_stdout,
+                                             nopen_std_stdout_hook_t on_stdout_raw,
+                                             nopen_std_stdin_hook_t on_stdin,
+                                             void *user_data);
 extern const np_module_v1 *NP_CALL nopen_native_v1(void);
 
 #define EMBED_MAX_LIBS   64u
@@ -47,6 +48,7 @@ struct nopen_runtime {
 
     napp_native_registry_t  native_reg;
     bool                    builtin_std_native;
+    nopen_std_stdout_hook_t on_stdout_raw;
 
     atomic_bool             cancel_requested;
 
@@ -400,6 +402,13 @@ NOPEN_EMBED_API bool nopen_embed_register_builtin_std_native(nopen_runtime_t *rt
     return true;
 }
 
+NOPEN_EMBED_API void nopen_embed_set_stdout_raw_callback(
+    nopen_runtime_t *rt,
+    void (*on_stdout_raw)(void *user_data, const uint8_t *utf8, size_t len)) {
+    if (!rt) return;
+    rt->on_stdout_raw = on_stdout_raw;
+}
+
 NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt) {
     if (!rt) return;
     atomic_store_explicit(&rt->cancel_requested, true, memory_order_release);
@@ -447,13 +456,13 @@ NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *o
     };
 
     if (rt->builtin_std_native)
-        nopen_std_native_set_io_hooks(rt->cb.on_stdout, rt->cb.on_stdin_line, rt->cb.user_data);
+        nopen_std_native_set_io_hooks_ex(rt->cb.on_stdout, rt->on_stdout_raw, rt->cb.on_stdin_line, rt->cb.user_data);
 
     napp_vm_output_t out;
     bool ok = napp_vm_run_linked(&linked, ver_by_mod, &vm_opts, &out, &diag);
 
     if (rt->builtin_std_native)
-        nopen_std_native_set_io_hooks(NULL, NULL, NULL);
+        nopen_std_native_set_io_hooks_ex(NULL, NULL, NULL, NULL);
 
     if (!ok) {
         if (out_stats) {

@@ -532,7 +532,9 @@ internal static class ProjectCli
         for (int i = 0; i < tokens.Length; i++)
         {
             if (tokens[i].Kind != V07TokenKind.Identifier || tokens[i].Canonical is not { } w) continue;
-            if (w == "yazdır" && !existingLocals.Contains("yazdır") && seen.Add("yazdır"))
+            if (w == "bas" && !existingLocals.Contains("bas") && seen.Add("bas"))
+                result.Add(new(2, "bas", "demo", "bas"));
+            else if (w == "yazdır" && !existingLocals.Contains("yazdır") && seen.Add("yazdır"))
                 result.Add(new(2, "yazdır", "demo", "yazdır"));
             else if (w == "sayıyazdır" && !existingLocals.Contains("sayıyazdır") && seen.Add("sayıyazdır"))
                 result.Add(new(2, "sayıyazdır", "demo", "sayıyazdır"));

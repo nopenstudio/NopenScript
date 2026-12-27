@@ -67,6 +67,11 @@ typedef struct {
 NOPEN_EMBED_API nopen_runtime_t *nopen_embed_create(const nopen_embed_callbacks_t *callbacks);
 NOPEN_EMBED_API void             nopen_embed_destroy(nopen_runtime_t *rt);
 
+/* Optional: register raw stdout callback for demo.bas (writes immediately without auto-newline). */
+NOPEN_EMBED_API void nopen_embed_set_stdout_raw_callback(
+    nopen_runtime_t *rt,
+    void (*on_stdout_raw)(void *user_data, const uint8_t *utf8, size_t len));
+
 /* Configure deterministic VM execution & GC bounds (0 leaves default). */
 NOPEN_EMBED_API void nopen_embed_set_limits(nopen_runtime_t *rt,
                                             uint64_t max_steps,
