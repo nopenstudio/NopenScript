@@ -1,43 +1,70 @@
 # NopenScript
 
-NopenScript is a compiled programming language with a C# compiler (`Compiler/`) targeting the ABI 1.1 bytecode format (`.app` / `.nbl`) and a C11 virtual machine & embeddable runtime (`Runtime/`).
+NopenScript, C# (.NET 10) derleyicisine (`Compiler/`) ve C11 sanal makinesi / gömülebilir çalışma zamanına (`Runtime/`) sahip, **ABI 1.1** baytkod (`.app` / `.nbl`) hedefleyen doğal Türkçe derlemeli programlama dilidir.
 
-All `.ns` source files compile directly with the single unified NopenScript standard (there is no legacy v6.0 mode, `--lang` flag, or `.ns7` extension split).
+Tüm `.ns` kaynak dosyaları tek bir birleşik NopenScript standardıyla derlenir.
 
-## Core Language Model: Nesne – Veri – Operatör
+## Hızlı Bakış
 
-NopenScript is built around three core concepts:
+```nopenscript
+// Gömülü operatörler her zaman küçük harfle başlar.
+// `bas` ekrana anında yazar, otomatik satır atlamaz.
+"Merhaba " >> bas.
+"Dünya!\n" >> bas.
 
-1. **Veri (Pure Data)** — Plain immutable-by-value variables bound directly with `:` (e.g., `Toplam Puan: 42.`, `Devam: Doğru.`, `Kullanıcı Adı: "Ali".`). Multi-word Turkish identifiers are supported; apostrophes (`'` / `’`) are forbidden inside variable, object, or parameter names.
-2. **Nesne (Live Object)** — Persistent stateful entities created with `oluştur |Ad|.` / `oluştur |Ad|: <değer>.` / `oluştur |Ad|: { ... }` and inner verbs declared with `fiil oluştur |Fiil|: ... { ... }`. Live objects are accessed through five attached apostrophe role suffixes (`'in değeri` Read, `'daki`/`'taki` Enter, `'a`/`'e` Transfer, `'ı`/`'i`/`'u`/`'ü` Configure, `'dan`/`'den` Inner) and explicitly destroyed with the single-word **`sil`** operator (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`).
-3. **Operatör (Operator)** — Single-word core keywords in the lexer (`oluştur`, `fiil`, `sil`, `ise`, `tekrarla`, `tut`, `değil`, `Doğru`, `Yanlış`, plus `ile`, `bu`). Note that `fiil oluştur` is two independent operators (`fiil` + `oluştur`) working side by side so each can be aliased independently via `.nst`.
+// `yazdır` ekrana yazar ve satır atlar.
+"NopenScript hazır." >> yazdır.
 
-## Call Contract: Type Inference, Fiil vs Nesne, and the `>>` / `ile` Call Operator
+// Değişkenler ve fiiller boşluklu doğal Türkçe ile yazılır.
+oluştur |Topla|: Tam Sayı a, Tam Sayı b {
+    (a + b) tut.
+}
+30, 12 >> Topla tut.
+```
 
-**`oluştur` decides the kind from the right-hand side** (`[TÜR] oluştur |İSİM|: DEĞER.`):
+## NopenScript Kodlama Tertibi ve Dil Anayasası
 
-| Source | Result |
+Bu depoda ve tüm Nopen Studio projelerinde aşağıdaki kurallar bağlayıcıdır (ayrıntılı yapay zekâ ve geliştirici kılavuzu için [AGENTS.md](AGENTS.md)):
+
+1. **Gömülü Operatör Kanunu:** Tüm gömülü operatörler **küçük harfle** başlar:
+   - Çekirdek operatörler: `oluştur`, `fiil`, `sil`, `ise`, `değil`, `tekrarla`, `tut`, `ile`, `bu`, `temel al`
+   - Gömülü G/Ç operatörleri: `bas` (anında ekrana yazar, otomatik satır atlamaz), `yazdır` (satır atlayarak yazar), `sayıyazdır`, `satıroku`, `yazıyaçevir`
+2. **Boşluklu Doğal Türkçe (Kural A):** Geliştirici yüzeyinde bitişik `PascalCase`/`camelCase` (`İstekOluştur`, `MetinGönder`) kullanılmaz; doğrusu `İstek Oluştur`, `Metin Gönder` biçimindedir.
+3. **Eksiksiz Türkçe Karakter (Kural B):** ASCII bozması (`BAGLANDI`, `zaman_asimi`, `Sayac`) yasaktır; doğrusu `BAĞLANDI`, `zaman aşımı`, `Sayaç`.
+4. **Alt Çizgisiz Yüzey (Kural C):** Geliştirici yüzeyinde `snake_case` yasaktır; haricî protokol alanları yalnızca `// @wire` işaretli kapalı iç katmanda kalır.
+
+## Temel Dil Modeli: Nesne – Veri – Operatör
+
+1. **Veri (Pure Data)** — `:` ile bağlanan değer değişkenleri (`Toplam Puan: 42.`, `Kullanıcı Adı: "Ali".`). Çok sözcüklü Türkçe adlar desteklenir; değişken, nesne veya parametre adlarında kesme işareti (`'` / `’`) yasaktır.
+2. **Nesne (Live Object)** — `oluştur |Ad|.` / `oluştur |Ad|: <değer>.` / `oluştur |Ad|: { ... }` ile oluşturulan durumlu varlıklar ve `fiil oluştur |Fiil|: ... { ... }` ile tanımlanan iç fiiller. Beş kesme ekiyle erişilir (`'in değeri` Okuma, `'daki`/`'taki` Giriş, `'a`/`'e` Aktarım, `'ı`/`'i`/`'u`/`'ü` Yapılandırma, `'dan`/`'den` İç Çağrı) ve `sil` operatörüyle yok edilir (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`).
+3. **Operatör (Operator)** — Sözcük çözümleyicideki küçük harfli temel anahtar sözcükler (`oluştur`, `fiil`, `sil`, `ise`, `değil`, `tekrarla`, `tut`, `ile`, `bu`, `temel al`, `bas`, `yazdır`, `satıroku`, `sayıyazdır`, `yazıyaçevir`).
+
+## Çağrı Sözleşmesi (`>>` / `ile`) ve `temel al`
+
+**`oluştur` türü sağ taraftan belirler** (`[TÜR] oluştur |İSİM|: DEĞER.`):
+
+| Kaynak | Sonuç |
 | --- | --- |
-| `oluştur \|Sayac\|: 0.` | `Tam Sayı` |
+| `oluştur \|Sayaç\|: 0.` | `Tam Sayı` |
 | `oluştur \|Ad\|: "Ali".` | `Yazı` |
-| `oluştur \|Topla\|: Tam Sayı a, Tam Sayı b { ... }` | `Fiil` (parametered block) |
-| `oluştur \|Ekran\|: { ... }` | `Nesne` (parameterless block) |
-| `Fiil oluştur \|Selamla\|: { ... }` | parameterless `Fiil` (also valid nested, and inside a Nesne as an inner verb) |
+| `oluştur \|Topla\|: Tam Sayı a, Tam Sayı b { ... }` | `Fiil` (parametreli blok) |
+| `oluştur \|Ekran\|: { ... }` | `Nesne` (parametresiz blok) |
+| `fiil oluştur \|Selamla\|: { ... }` | parametresiz `Fiil` |
 
-- An explicit type locks the right-hand side: `Tam Sayı oluştur |X|: "abc".` → `E_TYPE`.
-- A created variable rejects a bare value of another type (`Sayac: "abc".` → `E_TYPE`). Change the type explicitly with `Sayac: Yazı "abc".`, or turn a Nesne/variable into a Fiil with `Ekran: Fiil { ... }`.
-- **Only a `Fiil` runs.** `Ekran.`, `>> Ekran.` and `1 >> Ekran.` are compile errors (`E_NOT_CALLABLE`: *Nesne doğrudan çalıştırılamaz; bir fiil çağırın.*).
-- **`func(arg, arg1)` is forbidden** (`E_PARSE`). Parentheses only group expressions (`(a + b)`, `10, (30, 12 >> Topla) >> Topla`). Call with the operator: `30, 12 >> Topla tut.` ≡ `30, 12 ile Topla tut.` (`>>` and `ile` lower to the same call), chain left to right with `30, 12 >> Topla >> İkiKatı tut.`, and call object verbs with `"Selam" >> Ekran'daki Yazdır.`. The built-in role flow `Konsol'a "Selam" yazdır.` is unchanged.
-- A parameterless `Fiil` runs when its name is written: `Selamla.`, `Ekran'daki Yenile.`.
-- `ile` is a canonical operator and can be renamed in a `.nst` table (`ile with` → `30, 12 with Topla tut.`). A plain `a ile b` result grouping still works when `b` is not a Fiil.
-- **`Temel Al` operator (scoped namespace / object base):** Avoid repeating `Topluyo'daki ...` or `HTTP'deki ...` by opening a module, `.nbl` library namespace, or live `Nesne` into the current lexical scope with the accusative suffix: `Topluyo'yu Temel Al.` (after which `Token Adı.`, `Token >> Oturum Aç.`, etc. resolve directly to `Topluyo'daki ...`; ambiguities across multiple bases fail fast with `E_AMBIG`).
+- **Yalnızca `Fiil` çalıştırılır.** Bir `Nesne` doğrudan çalıştırılamaz (`E_NOT_CALLABLE`).
+- **Parantezli çağrı (`func(a, b)`) yasaktır (`E_PARSE`).** Parantezler yalnızca ifade gruplar (`(a + b)`). Çağrılar `30, 12 >> Topla tut.` veya `30, 12 ile Topla tut.` biçiminde soldan sağa zincirlenir.
+- **`bas` vs `yazdır`:**
+  - `"Merhaba " >> bas.` ve `"Dünya" >> bas.` aynı satırda birleşik `Merhaba Dünya` çıktısı üretir (otomatik satır atlamaz).
+  - `"Merhaba Dünya" >> yazdır.` çıktıyı yazar ve satır atlar.
+- **`temel al` operatörü:** Sürekli `Topluyo'daki ...` veya `HTTP'deki ...` yazmamak için modül/kütüphane/nesne kapsamını açar: `Topluyo'yu temel al.` (büyük harfli yazım da geriye dönük uyumluluk için desteklenir). Çoklu kapsam çakışmaları `E_AMBIG` ile derleme anında yakalanır.
+- **Boşluklu Yerel Fiil Desteği:** `HTTP'deki İstek Oluştur`, `Sıkıştırma'daki Zip Oluştur`, `Koleksiyon'daki Sözlük'teki Sil` gibi `Oluştur`/`Sil` içeren çok sözcüklü yerel fiiller ayrıştırıcı ve bağlayıcı tarafından doğrudan desteklenir.
 
-## `.nst` — Nopen Script Table (N-Way Operator Replacement Table)
+## `.nst` — Nopen Script Tablosu (Çok Yönlü Operatör Eşleme)
 
-A `.nst` file is a plain-text UTF-8 table that binds additional single-word operator spellings to canonical NopenScript operators:
+`.nst` dosyası, NopenScript'in küçük harfli kanonik operatörlerine isteğe bağlı tek sözcüklü takma adlar ekler:
 
 ```text
-# Each non-empty, non-comment line maps: <canonical_operator> <binder>
+# Her etkin satır tam 2 alandan oluşur: <kanonik_operatör> <takma_ad>
 oluştur create
 oluştur yap
 fiil func
@@ -46,83 +73,58 @@ tut return
 ise if
 değil not
 tekrarla repeat
-Doğru true
-Yanlış false
 ile with
 temel al use
 ```
 
-Rules:
-- Empty lines and `#`-comment lines are ignored.
-- Every active line must have **exact 2 fields** (`<canonical_operator> <binder>`). Spaces, newlines, or apostrophes (`'` / `’`) inside names, unknown canonical operators, or lines with `< 2` or `> 2` columns are compile errors (`E_TABLE`).
-- **N-way mapping:** Original Turkish canonical operators always remain valid. Any number of binders (2, 10, 200+) may map to the same canonical operator; all lower to the canonical operator token in the Lexer.
-- **Collision rule:** Reusing a binder name or colliding with any existing canonical operator aborts compilation with the exact message: `İki aynı operatör adı bulunamaz`.
-- **Reserved keyword rule:** Every binder defined in `.nst` is a reserved keyword in that compilation and cannot be used as a variable, object, field, or parameter name.
-- **CLI & Project integration:**
-  - Single-file CLI: `nopen compile <source.ns> -o <out.app|out.nbl> [--table <file.nst>]` (also supported on `validate` and `diagnostics`).
-  - Project manifest (`nopen.project.json`): optional `"table": "nopen.nst"` field. `nopen new <name>` generates an empty `nopen.nst` and sets `"table": "nopen.nst"`. If the table file is empty or absent, standard Turkish is used.
-  - **Security:** `nopen.project.json` enforces project-root containment, relative-path-only checks, `..` traversal rejection, and symlink-escape protection (`E_SECURITY`) on `"table"`, `"entry"`, `"libsDir"`, `"assetsDir"`, and `"outDir"`.
+- Orijinal Türkçe operatörler her zaman geçerli kalır; aynı operatöre birden fazla takma ad bağlanabilir.
+- Çakışan takma adlar `İki aynı operatör adı bulunamaz` hatasıyla derlemeyi durdurur.
+- `nopen.project.json` içinde `"table": "nopen.nst"` ile proje genelinde (kütüphaneler dâhil) uygulanır; tüm yollar proje kökü dışına taşma (`..`) ve sembolik bağ kaçışına karşı korunur (`E_SECURITY`).
 
-## Components
+## Bileşenler
 
-- `Compiler/` — C# (.NET 10) unified `.ns` Lexer/Parser/Binder, `.nst` table loader, ABI 1.1 IR verifier & `.app`/`.nbl` emitter, and project CLI (`new`, `build`, `run`, `compile`, `validate`, `diagnostics`, `inspect-library`).
-- `Runtime/` — C11 ABI 1.1 bytecode verifier, VM, GC, native NPM2 plugin loader, and embeddable C API (`include/nopen_embed.h`).
-- `Specifications/FOUNDATION.md` — Language contract and architectural boundaries.
-- `Specifications/NS-004-ABI-v1.1.md` — ABI 1.1 binary package and opcode specification.
-- `Tests/` — Lexer/`.nst` conformance suite, Compiler & Runtime smoke scripts, and live Compiler → C11 Runtime E2E suites.
-- `.github/workflows/` — CI workflows for Compiler, Runtime, and live E2E gates.
+- `Compiler/` — C# (.NET 10) `.ns` sözcük çözümleyici/ayrıştırıcı/bağlayıcı, `.nst` tablo yükleyici, ABI 1.1 IR doğrulayıcı, `.app`/`.nbl` üretici ve proje CLI (`new`, `build`, `run`, `compile`, `validate`, `diagnostics`, `inspect-library`).
+- `Runtime/` — C11 ABI 1.1 baytkod doğrulayıcı, VM, GC, NPM2 yerel eklenti yükleyici ve gömülebilir C API (`include/nopen_embed.h`, `on_stdout` + satır atlamasız `on_stdout_raw`).
+- `Specifications/` — Dil sözleşmesi (`FOUNDATION.md`) ve ABI 1.1 ikili biçim belirtimi (`NS-004-ABI-v1.1.md`).
+- `Tests/` — Lexer/`.nst` uyumluluk testleri, derleyici/çalışma zamanı duman testleri ve canlı Derleyici → C11 Runtime E2E paketleri.
+- `AGENTS.md` — Yapay zekâ ajanları ve katkıcılar için NopenScript Dil Anayasası.
 
-## Prerequisites
+## Gereksinimler
 
 - .NET **10 SDK**
-- CMake **3.20+** and a C11-capable compiler (`gcc` / `clang` / MSVC)
-- Node.js **22+** (for E2E suites)
+- CMake **3.20+** ve C11 derleyici (`gcc` / `clang` / MSVC)
+- Node.js **22+** (E2E test paketleri için)
 
-## Quick Start
+## Hızlı Başlangıç ve Doğrulama
 
 ```sh
-# Build Compiler (Release)
+# Derleyiciyi (Release) derle
 dotnet build Compiler/Nopen.Compiler.csproj -c Release -nologo
 
-# Build & test C11 Runtime (ASan/UBSan + embed API + CLI smoke)
+# C11 çalışma zamanını (ASan/UBSan + embed API + CLI smoke) derle ve test et
 make -C Runtime CC=gcc clean all test cli-smoke
 
-# Create, build, and run a project
+# Proje oluştur, derle ve çalıştır
 dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- new merhaba
 dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- build merhaba
 dotnet run --project Compiler/Nopen.Compiler.csproj -c Release --no-build -- run merhaba
-```
 
-## Verification Gates
-
-```sh
+# Tüm doğrulama kapıları
 bash Tests/smoke-compiler.sh
 dotnet run --project Tests/Lexer --configuration Release
-make -C Runtime CC=gcc clean all test cli-smoke
 bash Tests/smoke-runtime.sh
 node Tests/e2e-compiler-runtime.mjs
 node Tests/e2e-v07-runtime.mjs
 node Tests/e2e-cli-project.mjs
 ```
 
-### Native module objects
+### Yerel Modül Nesneleri (NPM2)
 
-An NPM2 provider can use a qualified identity such as `os.metin`. Use
-`--native-manifest os.metin.npm2 --native-import Metin.Uzunluk os.metin metinuzunluk`
-to bind the export as a module verb.
+NPM2 sağlayıcıları `os.metin`, `os.ag` gibi nitelikli kimlikler kullanır ve boşluklu doğal Türkçe takma adlarla bağlanır:
 
 ```nopenscript
 Ölçü: "İzmir" >> Metin'deki Uzunluk.
 Ölçü tut.
 ```
 
-The module object can contain nested objects and is non-callable. Its verbs use
-`>>` or `ile` for arguments. A parameterless verb can use its qualified name alone.
-
-Host applications can register a trusted descriptor and its instance state with
-`nopen_embed_register_native`, or load a digest-verified module with
-`nopen_embed_load_native_with_context`. During the callback,
-`nopen_native_host_data` returns the registered state. Providers can require an
-exact host capability using `nopen_native_policy` on a borrowed Ref argument.
-Blocking adapters can poll `nopen_embed_cancel_pending`. These host functions
-leave the ABI 1.1 `np_api_v1` and NPM2 wire layouts intact.
+Gömülü uygulamalar `nopen_embed_register_native` veya `nopen_embed_load_native_with_context` ile yerel sağlayıcı kaydedebilir; `on_stdout` (`yazdır`/`sayıyazdır`) ve `on_stdout_raw` (`bas`, satır atlamasız anında çıktı) geri çağrılarıyla konsol akışını yönetebilir.
