@@ -170,7 +170,9 @@ public sealed class V07Parser
                 return false;
             p++;
         }
-        return p > index && p - index <= 2 && p < tokens.Length && tokens[p].Kind == V07TokenKind.KwOlustur;
+        return p > index && p - index <= 2 && p + 1 < tokens.Length &&
+               tokens[p].Kind == V07TokenKind.KwOlustur &&
+               tokens[p + 1].Kind == V07TokenKind.MacroName;
     }
 
     private V07Stmt ParseTypedDecl()
@@ -1012,7 +1014,10 @@ public sealed class V07Parser
         var first = Expect(V07TokenKind.Identifier, "Tanımlayıcı bekleniyor.");
         var last = first;
         var canon = new StringBuilder(first.Canonical!);
-        while (Current.Kind == V07TokenKind.Identifier && SameLine(last, Current))
+        while ((Current.Kind == V07TokenKind.Identifier ||
+                (Current.Kind is V07TokenKind.KwOlustur or V07TokenKind.KwSil &&
+                 Peek(1).Kind != V07TokenKind.MacroName)) &&
+               SameLine(last, Current))
         {
             last = Advance();
             canon.Append(' ');
