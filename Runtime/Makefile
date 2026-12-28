@@ -3,7 +3,7 @@ CFLAGS := -std=c11 -Wall -Wextra -Werror -O1 -g -fno-fast-math -ffp-contract=off
 LDFLAGS := -fsanitize=address,undefined -lm -ldl -pthread
 
 CORE_SRCS  := src/napp_loader.c src/napp_verifier.c src/napp_native.c src/napp_vm.c src/napp_disasm.c
-CORE_HDRS  := src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_native.h src/napp_vm.h src/napp_disasm.h include/nopen_native_context.h include/nopen_embed.h
+CORE_HDRS  := src/napp_common.h src/napp_loader.h src/napp_verifier.h src/napp_native.h src/napp_elf_policy.h src/napp_vm.h src/napp_disasm.h include/nopen_native_context.h include/nopen_embed.h
 EMBED_SRCS := $(CORE_SRCS) src/nopen_embed.c src/nopen_std_native.c
 EMBED_HDRS := $(CORE_HDRS)
 
@@ -13,6 +13,10 @@ NATIVE_SO  := build/libnopen_std_native.so
 ECHO_SO    := build/libnopen_test_echo.so
 TEST_MVP   := build/test_mvp
 TEST_EMBED := build/test_embed
+# Sanitizer startup inserts ELF constructors. The provider code also runs in
+# the instrumented embed library. Keep the ABI fixture DSOs constructor-free.
+NATIVE_CFLAGS = $(filter-out -fsanitize=%,$(CFLAGS))
+NATIVE_LDFLAGS = -nostartfiles -Wl,-z,relro,-z,now,-z,noexecstack
 
 .PHONY: all clean test cli-smoke
 
@@ -21,11 +25,11 @@ all: $(CLI_BIN) $(RUNTIME_SO) $(NATIVE_SO) $(TEST_MVP) $(TEST_EMBED)
 build:
 	mkdir -p build
 
-$(NATIVE_SO): src/nopen_std_native.c src/napp_native.h src/napp_common.h | build
-	$(CC) $(CFLAGS) -fPIC -shared src/nopen_std_native.c -o $@
+$(NATIVE_SO): src/nopen_std_native.c src/napp_native.h src/napp_common.h Makefile | build
+	$(CC) $(NATIVE_CFLAGS) -fPIC -shared $(NATIVE_LDFLAGS) src/nopen_std_native.c -o $@
 
-$(ECHO_SO): test/echo_native.c $(CORE_HDRS) | build
-	$(CC) $(CFLAGS) -fPIC -shared test/echo_native.c -o $@
+$(ECHO_SO): test/echo_native.c $(CORE_HDRS) Makefile | build
+	$(CC) $(NATIVE_CFLAGS) -fPIC -shared $(NATIVE_LDFLAGS) test/echo_native.c -o $@
 
 $(RUNTIME_SO): $(EMBED_SRCS) $(EMBED_HDRS) | build
 	$(CC) $(CFLAGS) -fPIC -shared $(EMBED_SRCS) -o $@ $(LDFLAGS)
@@ -95,3 +99,22 @@ cli-smoke: $(CLI_BIN) $(NATIVE_SO)
 
 clean:
 	rm -rf build
+
+build/elf-init.so: test/elf_fixture.c | build
+	$(CC) $(NATIVE_CFLAGS) -DFIXTURE_INIT -shared -fPIC $(NATIVE_LDFLAGS) $< -o $@
+
+build/elf-dependency.so: test/elf_fixture.c | build
+	$(CC) $(NATIVE_CFLAGS) -shared -fPIC $(NATIVE_LDFLAGS) -Wl,-soname,elf-dependency.so $< -o $@
+
+build/elf-needed.so: test/elf_fixture.c build/elf-dependency.so | build
+	$(CC) $(NATIVE_CFLAGS) -shared -fPIC $(NATIVE_LDFLAGS) $< -Wl,--no-as-needed build/elf-dependency.so -o $@
+
+build/elf-runpath.so: test/elf_fixture.c | build
+	$(CC) $(NATIVE_CFLAGS) -shared -fPIC $(NATIVE_LDFLAGS) -Wl,-rpath,/invalid-fixture $< -o $@
+
+build/test_elf_policy: test/test_elf_policy.c $(CORE_SRCS) $(CORE_HDRS) | build
+	$(CC) $(CFLAGS) $< $(CORE_SRCS) -o $@ $(LDFLAGS) -Wl,--wrap=dlopen
+
+.PHONY: test-elf-policy
+test-elf-policy: build/test_elf_policy build/elf-init.so build/elf-needed.so build/elf-runpath.so $(ECHO_SO)
+	./build/test_elf_policy
