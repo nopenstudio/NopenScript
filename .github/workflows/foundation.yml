@@ -41,7 +41,7 @@ jobs:
       - name: Build Compiler (Release)
         run: dotnet build Compiler/Nopen.Compiler.csproj -c Release -nologo
       - name: Build and test C11 Runtime (GCC ASan/UBSan + test_embed)
-        run: make -C Runtime CC=gcc clean all test cli-smoke
+        run: make -C Runtime CC=gcc clean all test test-elf-policy cli-smoke
       - name: Build and smoke C11 Runtime via CMake/CTest
         run: bash Tests/smoke-runtime.sh
       - name: Run Compiler ABI 1.1 -> C11 Runtime E2E

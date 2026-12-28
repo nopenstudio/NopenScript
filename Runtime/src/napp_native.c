@@ -1,4 +1,6 @@
-#ifndef _WIN32
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#elif !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -18,6 +20,11 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <linux/memfd.h>
+#include "napp_elf_policy.h"
+#endif
 #ifdef __ANDROID__
 #include <android/dlext.h>
 #endif
@@ -767,6 +774,38 @@ static bool validate_and_insert_provider(napp_native_registry_t *reg,
 }
 
 #ifndef _WIN32
+#ifdef __linux__
+/* Copy the bytes into a private snapshot. Hash and inspect only that snapshot. */
+static int sealed_library(int source, size_t size)
+{
+    int fd = (int)syscall(SYS_memfd_create, "napp-native", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0)
+        return -1;
+    uint8_t buffer[8192];
+    size_t remaining = size;
+    while (remaining) {
+        size_t chunk = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+        ssize_t bytes;
+        do bytes = read(source, buffer, chunk); while (bytes < 0 && errno == EINTR);
+        if (bytes <= 0)
+            goto failed;
+        for (ssize_t done = 0; done < bytes;) {
+            ssize_t written = write(fd, buffer + done, (size_t)(bytes - done));
+            if (written < 0 && errno == EINTR)
+                continue;
+            if (written <= 0)
+                goto failed;
+            done += written;
+        }
+        remaining -= (size_t)bytes;
+    }
+    if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL) == 0)
+        return fd;
+failed:
+    close(fd);
+    return -1;
+}
+
 static void *load_verified_so(int fd) {
     /* glibc remembers aliases even after one dlclose if another user still holds
        the object. Give each load a distinct spelling of its procfs fd path. */
@@ -793,6 +832,7 @@ static void *load_verified_so(int fd) {
     return dlopen(path, RTLD_NOW | RTLD_LOCAL);
 #endif
 }
+#endif /* __linux__ */
 #endif
 
 bool napp_native_registry_load_so(napp_native_registry_t *reg,
@@ -875,9 +915,9 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
         return false;
     }
     return true;
-#else
+#elif defined(__linux__)
     /* Step 1: Open strictly with O_NOFOLLOW to reject symlinks immediately */
-    int fd = open(so_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = open(so_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) {
         if (errno == ELOOP) {
             set_native_err(diag, NP_E_PERMISSION, 0u, false, "Symlink rejected by O_NOFOLLOW (TOCTOU guard)");
@@ -896,23 +936,34 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
         return false;
     }
 
-    /* Step 3: Compute SHA-256 directly over the open file descriptor */
-    uint8_t actual_digest[32];
-    if (!napp_sha256_fd(fd, actual_digest)) {
-        close(fd);
-        set_native_err(diag, NP_E_LINK, 0u, false, "Failed reading native .so for SHA-256 verification");
+    size_t size = (size_t)st.st_size;
+    int sealed = sealed_library(fd, size);
+    close(fd);
+    if (sealed < 0) {
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, "SIPAHI-001: could not seal native ELF snapshot");
         return false;
     }
-    if (!napp_sha256_consttime_eq(actual_digest, expected_digest)) {
+    fd = sealed;
+    uint8_t actual_digest[32];
+    if (!napp_sha256_fd(fd, actual_digest) || !napp_sha256_consttime_eq(actual_digest, expected_digest)) {
         close(fd);
         set_native_err(diag, NP_E_PERMISSION, 0u, false, "Native .so SHA-256 allowlist mismatch (DENY)");
         return false;
     }
+    const uint8_t *image = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (image == MAP_FAILED) {
+        close(fd);
+        set_native_err(diag, NP_E_LINK, 0u, false, "Failed mapping sealed native ELF snapshot");
+        return false;
+    }
+    const char *reason = native_elf_precheck(image, size);
+    munmap((void *)image, size);
+    if (reason) {
+        close(fd);
+        set_native_err(diag, NP_E_PERMISSION, 0u, false, reason);
+        return false;
+    }
 
-    /*
-     * Step 4: Load directly via /proc/self/fd/<fd> while fd remains open,
-     * eliminating path-swap TOCTOU races between SHA-256 verification and dlopen().
-     */
     dlerror();
     void *handle = load_verified_so(fd);
     if (!handle) {
@@ -942,6 +993,11 @@ bool napp_native_registry_load_so(napp_native_registry_t *reg,
     }
     reg->providers[reg->count - 1u].dl_fd = fd;
     return true;
+#else
+    (void)expected_provider_name;
+    (void)live_epoch_ptr;
+    set_native_err(diag, NP_E_PERMISSION, 0u, false, "Sealed native ELF loading is unavailable");
+    return false;
 #endif
 }
 
