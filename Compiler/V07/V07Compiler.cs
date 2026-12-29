@@ -40,6 +40,7 @@ internal static class V07Compiler
         bool strict = false)
     {
         var warnings = new List<V07Diagnostic>();
+        var sources = new List<SourceText> { source };
         int tokenCount = 0;
         V07CompileResult Failure(V07Diagnostic error) => strict
             ? new(null, [.. warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }), error], [], tokenCount)
@@ -48,9 +49,47 @@ internal static class V07Compiler
         {
             var tokens = V07Lexer.Lex(source, table);
             tokenCount = tokens.Length - 1;
-            var program = new V2Templates(source).Expand(V07Parser.Parse(source, tokens));
-            var builder = new Builder(source, module, providers, exports, optimize, primitives ?? [], trustedLibrary,
-                warnings, table ?? NstTable.Empty);
+            var operators = table ?? NstTable.Empty;
+            var libraryDeclarations = new List<V07Stmt>();
+            if (providers.SourceLibraries is { } libraries)
+                foreach (var library in libraries.Catalogs.OrderBy(catalog => catalog.Module, StringComparer.Ordinal))
+                    if (libraries.Opened.Contains(library.Module) && library.TemplateSource is { } metadata)
+                    {
+                        int index = sources.Count;
+                        sources.Add(metadata.Source);
+                        libraryDeclarations.AddRange(metadata.Parse(index).Statements.Where(IsLibraryDeclaration));
+                    }
+
+            var importedTemplates = libraryDeclarations.OfType<V07ObjectDeclStmt>().ToArray();
+            var program = V07Parser.Parse(source, tokens, importedTemplates.Select(item => item.CanonicalName));
+            if (providers.SourceLibraries is { } selected)
+                program = program with { Statements = program.Statements.Where(s => !selected.Directives.Contains(s.Span)).ToImmutableArray() };
+            byte[]? libraryMetadata = null;
+            if (exports is not null && program.Statements.Any(IsLibraryDeclaration))
+            {
+                libraryMetadata = LibraryTemplateSource.Encode(source, operators, program.Span);
+                var declarations = program.Statements.Where(IsLibraryDeclaration).ToArray();
+                var metadataNames = declarations.Select(item => Unicode15.Canonicalize(item switch
+                {
+                    V07ObjectDeclStmt obj => obj.CanonicalName,
+                    V07BindStmt bind => bind.Target.CanonicalName,
+                    _ => throw new InvalidOperationException("Invalid library declaration.")
+                })).ToHashSet(StringComparer.Ordinal);
+                exports = exports.Where(name => !metadataNames.Contains(name)).ToHashSet(StringComparer.Ordinal);
+                var validation = program with { Statements = program.Statements.Where(s => !LibraryTemplateSource.IsConstant(s)).ToImmutableArray() };
+                var checking = new Builder(sources, module, providers, null, optimize, [], false, warnings, operators);
+                checking.AddLibraryDeclarations(libraryDeclarations.Concat(declarations.OfType<V07BindStmt>()));
+                checking.Build(new V2Templates(sources).Expand(validation, importedTemplates), strict);
+                if (strict && warnings.Count != 0)
+                    return new(null, warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }).ToArray(), [], tokenCount);
+                libraryDeclarations.AddRange(declarations);
+                program = program with { Statements = program.Statements.Where(s => !IsLibraryDeclaration(s)).ToImmutableArray() };
+            }
+
+            var builder = new Builder(sources, module, providers, exports, optimize, primitives ?? [], trustedLibrary,
+                warnings, operators, libraryMetadata);
+            builder.AddLibraryDeclarations(libraryDeclarations, reportWarnings: libraryMetadata is null);
+            program = new V2Templates(sources).Expand(program, libraryDeclarations.OfType<V07ObjectDeclStmt>().ToArray());
             var ir = builder.Build(program, strict);
             if (strict && warnings.Count != 0)
                 return new(null, warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }).ToArray(), [], tokenCount);
@@ -67,11 +106,13 @@ internal static class V07Compiler
         }
         catch (EmissionException e)
         {
-            return Failure(new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, source.Name));
+            return Failure(new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, sources[e.Span.Start.SourceIndex].Name));
         }
     }
 
-    private enum SymKind { PureData, LiveObject, Callable, InnerVerb, Parameter, Import, Global, HostRef, NativeModule }
+    private static bool IsLibraryDeclaration(V07Stmt item) => item is V07ObjectDeclStmt || LibraryTemplateSource.IsConstant(item);
+
+    private enum SymKind { PureData, LiveObject, Callable, InnerVerb, Parameter, Import, Global, HostRef, NativeModule, Template, Constant }
 
     private sealed class Symbol
     {
@@ -95,6 +136,7 @@ internal static class V07Compiler
         internal bool ParamIsDestination { get; set; }
         internal AbiArgumentMode ParamMode { get; set; } = AbiArgumentMode.Value;
         internal V07CallableDeclStmt? CallableAst { get; set; }
+        internal V07Expr? Constant { get; set; }
         internal bool Rebound { get; set; }
         internal bool IsStaticEligible { get; set; }
         /// <summary>Static data type of an `oluştur |X|: value.` symbol (auto-inferred or explicit).</summary>
@@ -153,6 +195,8 @@ internal static class V07Compiler
     private sealed class Builder
     {
         private readonly SourceText source;
+        private readonly IReadOnlyList<SourceText> sources;
+        private readonly byte[]? libraryMetadata;
         private readonly string module;
         private readonly IReadOnlySet<string>? exports;
         private readonly bool optimize;
@@ -177,16 +221,18 @@ internal static class V07Compiler
         private Scope rootScope = null!;
 
         internal Builder(
-            SourceText source,
+            IReadOnlyList<SourceText> sources,
             string module,
             CompilationProviders providers,
             IReadOnlySet<string>? exports,
             bool optimize,
             IReadOnlyList<IrPrimitiveExport> primitives,
             bool trustedLibrary,
-            List<V07Diagnostic> warnings, NstTable table)
+            List<V07Diagnostic> warnings, NstTable table, byte[]? libraryMetadata = null)
         {
-            this.source = source;
+            this.source = sources[0];
+            this.sources = sources;
+            this.libraryMetadata = libraryMetadata;
             this.module = module;
             this.exports = exports;
             this.optimize = optimize;
@@ -227,6 +273,10 @@ internal static class V07Compiler
                 var localKey = binding.LocalName;
                 if (importIndexByEntity.TryGetValue(binding.EntityId, out int impIdx))
                 {
+                    if (binding.FromKat && table.TryGetLocation(Fold(localKey), out var alias))
+                        throw new V07CompileException(new("binder", "E_ÇAKIŞMA",
+                            $"'{localKey}' adı çakışıyor. İlk tanım {Location(table.SourceName, alias)}.",
+                            binding.DefinitionSpan, binding.DefinitionSource ?? source.Name));
                     var sym = new Symbol(localKey, localKey, SymKind.Import, rootScope, zeroSpan)
                     {
                         ImportIndex = impIdx,
@@ -269,6 +319,22 @@ internal static class V07Compiler
             }
         }
 
+        internal void AddLibraryDeclarations(IEnumerable<V07Stmt> declarations, bool reportWarnings = true)
+        {
+            foreach (var declaration in declarations)
+            {
+                var symbol = declaration switch
+                {
+                    V07ObjectDeclStmt obj => new Symbol(obj.RawName, obj.CanonicalName, SymKind.Template, rootScope, obj.NameSpan),
+                    V07BindStmt bind => new Symbol(bind.Target.TargetName, bind.Target.CanonicalName, SymKind.Constant,
+                        rootScope, bind.Target.Span) { Constant = bind.Value, InferredType = QuickInferExprType(bind.Value, rootScope) },
+                    _ => throw new InvalidOperationException("Invalid library declaration.")
+                };
+                ValidateDeclaration(rootScope, symbol, reportWarnings: reportWarnings);
+                rootScope.Symbols.Add(symbol.CanonicalName, symbol);
+            }
+        }
+
         private Scope NewScope(Scope? parent, Symbol? ownerObject = null, bool isObjectInit = false, bool isCallableBody = false)
         {
             var s = new Scope(allScopes.Count, parent, ownerObject, isObjectInit, isCallableBody);
@@ -277,22 +343,24 @@ internal static class V07Compiler
         }
 
         private V07CompileException Fail(string code, string message, SourceSpan span, string stage = "binder") =>
-            new(new(stage, code, message, span, source.Name, V07DiagnosticSeverity.Error));
+            new(new(stage, code, message, span, SourceAt(span).Name, V07DiagnosticSeverity.Error));
+
+        private SourceText SourceAt(SourceSpan span) => sources[span.Start.SourceIndex];
 
         private void Warn(string code, string message, SourceSpan span)
         {
             if (reportedWarnings.Add((code, span)))
-                warnings.Add(new("binder", code, message, span, source.Name, V07DiagnosticSeverity.Warning));
+                warnings.Add(new("binder", code, message, span, SourceAt(span).Name, V07DiagnosticSeverity.Warning));
         }
 
         private static string Location(string file, SourceSpan span) => $"{file}:{span.Start.Line}:{span.Start.Column}";
-        private string Location(Symbol symbol) => Location(symbol.DefinitionSource ?? source.Name, symbol.DefinitionSpan ?? symbol.Span);
+        private string Location(Symbol symbol) => Location(symbol.DefinitionSource ?? SourceAt(symbol.Span).Name, symbol.DefinitionSpan ?? symbol.Span);
         private static string Fold(string name) => Unicode15.Canonicalize(name);
 
         private V07CompileException Collision(string name, SourceSpan at, string first) =>
             Fail("E_ÇAKIŞMA", $"'{name}' adı çakışıyor. İlk tanım {first}.", at);
 
-        private void ValidateDeclaration(Scope scope, Symbol sym, bool reportCase = true)
+        private void ValidateDeclaration(Scope scope, Symbol sym, bool reportCase = true, bool reportWarnings = true)
         {
             var key = sym.CanonicalName;
             var folded = Fold(key);
@@ -309,14 +377,14 @@ internal static class V07Compiler
                 if (candidate.Symbols.TryGetValue(key, out var first))
                     throw Collision(sym.Name, sym.Span, Location(first));
             }
-            if (scope.SimilarNames.TryGetValue(folded, out var similar) && similar.CanonicalName != key)
+            if (reportWarnings && scope.SimilarNames.TryGetValue(folded, out var similar) && similar.CanonicalName != key)
                 Warn("U_BENZER_AD", $"'{sym.Name}' ve '{similar.Name}' yalnızca harf büyüklüğüyle ayrılıyor.", sym.Span);
-            if (reportCase && sym.Kind is SymKind.Callable or SymKind.InnerVerb && V2Naming.StartsUpper(sym.Name))
+            if (reportWarnings && reportCase && sym.Kind is SymKind.Callable or SymKind.InnerVerb && V2Naming.StartsUpper(sym.Name))
                 Warn("U_FİİL_AD", $"Fiil adı küçük harfle başlamalıdır: '{sym.Name}'.", sym.Span);
-            else if (reportCase && sym.Kind is SymKind.PureData or SymKind.LiveObject && !V2Naming.StartsUpper(sym.Name))
+            else if (reportWarnings && reportCase && sym.Kind is SymKind.PureData or SymKind.LiveObject or SymKind.Template or SymKind.Constant && !V2Naming.StartsUpper(sym.Name))
                 Warn("U_NESNE_AD", $"Nesne adı büyük harfle başlamalıdır: '{sym.Name}'.", sym.Span);
             scope.SimilarNames.TryAdd(folded, sym);
-            if (!V2Naming.IsShortSpelling(sym.Name))
+            if (reportWarnings && !V2Naming.IsShortSpelling(sym.Name))
                 Warn("U_KISA_AD", $"Kısa ve Türkçe bir ad kullanın: '{sym.Name}'.", sym.Span);
         }
 
@@ -375,15 +443,16 @@ internal static class V07Compiler
                     var fnIdx = EmitPrimitive(prim, zeroSpan);
                     exportRecords.Add(new(prim.ExportName, fnIdx));
                 }
-                if (declared.Count == 0 || !declared.SetEquals(exports))
+                if ((declared.Count == 0 && libraryMetadata is null) || !declared.SetEquals(exports))
                     throw Fail("E_EMIT_UNSUPPORTED", "Library exports do not match rootless declarations.", program.Span, "emit");
             }
 
-            var ir = new AppIr(functions, [new(source.Name, source.ByteLength)], entry, imports, exportRecords)
+            var ir = new AppIr(functions, sources.Select(s => new IrSource(s.Name, s.ByteLength)).ToArray(), entry, imports, exportRecords)
             {
                 Globals = globals,
                 Policies = policies,
-                IsTrustedLibrary = trustedLibrary
+                IsTrustedLibrary = trustedLibrary,
+                LibraryMetadata = libraryMetadata
             };
             IrVerifier.Verify(ir);
             return ir;
@@ -799,7 +868,7 @@ internal static class V07Compiler
 
         private Symbol ValidateUseBaseTarget(V07UseBaseStmt useBase, Scope scope)
         {
-            var rawTarget = source.GetText(useBase.Target.Span);
+            var rawTarget = SourceAt(useBase.Target.Span).GetText(useBase.Target.Span);
             var sym = ResolveBaseTargetSymbol(useBase.Target, scope)
                 ?? throw Fail("E_UNRESOLVED", $"Eklenecek modül veya nesne bulunamadı: '{rawTarget}'.", useBase.Target.Span);
             if (sym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || sym.IsData)
@@ -935,7 +1004,7 @@ internal static class V07Compiler
             if (++instructions > MaxRecords)
                 throw Fail("E_RESOURCE", "ABI komut sınırı aşıldı.", ins.Span, "emit");
             int pc = Code(c).Count;
-            Code(c).Add(ins);
+            Code(c).Add(ins with { Source = ins.Span.Start.SourceIndex });
             return pc;
         }
 
@@ -1282,7 +1351,7 @@ internal static class V07Compiler
         private static bool IsOuterLocalSymbol(Symbol? sym, Scope currentScope)
         {
             if (sym is null) return false;
-            if (sym.Kind is SymKind.Import or SymKind.Global or SymKind.HostRef or SymKind.Parameter)
+            if (sym.Kind is SymKind.Import or SymKind.Global or SymKind.HostRef or SymKind.Parameter or SymKind.Constant)
                 return false;
             // Check whether sym.DeclScope is inside or equal to the enclosing callable body
             var callable = currentScope.EnclosingCallableScope;
@@ -1341,7 +1410,7 @@ internal static class V07Compiler
 
             var targetSym = Lookup(scope, t.CanonicalName)
                 ?? throw Fail("E_UNRESOLVED", $"Tanımsız değişken: '{t.TargetName}'.", t.Span);
-            if (targetSym.Kind is SymKind.Import or SymKind.HostRef or SymKind.Parameter)
+            if (targetSym.Kind is SymKind.Import or SymKind.HostRef or SymKind.Parameter or SymKind.Constant or SymKind.Template)
                 throw Fail("E_PERMISSION", $"'{t.TargetName}' yeniden bağlanamaz.", t.Span);
 
             EmitSymbolPlace(targetSym, c, t.Span);
@@ -1652,6 +1721,9 @@ internal static class V07Compiler
 
             switch (sym.Kind)
             {
+                case SymKind.Constant:
+                    return LowerValue(sym.Constant!, scope, c, expectValue);
+
                 case SymKind.PureData:
                     EmitSymbolPlace(sym, c, name.Span);
                     Emit(c, new(IrOp.SlotRef, name.Span));
@@ -2176,9 +2248,9 @@ internal static class V07Compiler
             SourceSpan at)
         {
             string JoinCanonical(int start, int count) =>
-                V07Parser.NameKey(string.Join(' ', tailWords.Skip(start).Take(count).Select(t => source.GetText(t.Span))));
+                V07Parser.NameKey(string.Join(' ', tailWords.Skip(start).Take(count).Select(t => SourceAt(t.Span).GetText(t.Span))));
             string JoinRaw(int start, int count) =>
-                string.Join(' ', tailWords.Skip(start).Take(count).Select(t => source.GetText(t.Span)));
+                string.Join(' ', tailWords.Skip(start).Take(count).Select(t => SourceAt(t.Span).GetText(t.Span)));
 
             var fullVerbCanon = JoinCanonical(0, tailWords.Length);
 

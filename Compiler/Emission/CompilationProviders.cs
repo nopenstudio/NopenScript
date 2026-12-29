@@ -2,13 +2,14 @@ using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler.Emission;
 
-internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol);
+internal sealed record ImportSelection(uint Kind, string Local, string Provider, string Symbol, bool FromKat = false);
 internal sealed record GlobalSelection(string Name, IrType Type, IrConstant? Initial);
 internal sealed record HostRefSelection(string Local, string HostRoot, string Path, AbiRights Mask, IrType NominalType);
 internal sealed record NominalTypeSelection(string Local, IrType NominalType);
 internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
 internal sealed record ProviderExpectation(uint Kind, string Name, string LogicalPath);
-internal sealed record LocalProviderBinding(string LocalName, string EntityId, string? DefinitionSource = null, SourceSpan? DefinitionSpan = null);
+internal sealed record LocalProviderBinding(string LocalName, string EntityId, string? DefinitionSource = null,
+    SourceSpan? DefinitionSpan = null, bool FromKat = false);
 
 internal sealed record CompilationProviders(
     IReadOnlyList<LocalProviderBinding> LocalBindings,
@@ -18,6 +19,7 @@ internal sealed record CompilationProviders(
     internal IReadOnlyDictionary<string, IrGlobal> Globals { get; init; } = new Dictionary<string, IrGlobal>(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, IrPolicyRequest> Policies { get; init; } = new Dictionary<string, IrPolicyRequest>(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, IrType> NominalTypes { get; init; } = new Dictionary<string, IrType>(StringComparer.Ordinal);
+    internal LibraryInputs? SourceLibraries { get; init; }
 
     // Explicit inputs are the complete build-time provider inventory. Reading
     // a package's IMPORT section never causes filesystem discovery.
@@ -26,10 +28,12 @@ internal sealed record CompilationProviders(
         IReadOnlyDictionary<string, ProviderExpectation>? expectedProviders = null,
         IReadOnlyList<GlobalSelection>? globalSelections = null,
         IReadOnlyList<HostRefSelection>? hostRefSelections = null,
-        IReadOnlyList<NominalTypeSelection>? nominalTypeSelections = null)
+        IReadOnlyList<NominalTypeSelection>? nominalTypeSelections = null,
+        LibraryInputs? sourceLibraries = null)
     {
         var catalog = new Dictionary<(uint Kind, string Name), ProviderCatalog>();
-        foreach (var file in libraries) Register(PackageCatalog.ReadLibrary(file));
+        foreach (var library in sourceLibraries?.Catalogs ?? libraries.Select(PackageCatalog.ReadLibrary).ToArray())
+            Register(library);
         foreach (var file in natives) Register(NativeCatalog.Read(file));
 
         // Link all configured provider dependencies structurally. Walk the
@@ -84,7 +88,13 @@ internal sealed record CompilationProviders(
         var targets = new HashSet<(uint Kind, string Provider, string Symbol)>();
         var importDefinitions = new Dictionary<string, ProviderDefinition>(StringComparer.Ordinal);
 
-        foreach (var selection in selections)
+        var rawSelections = selections.ToList();
+        if (sourceLibraries is not null)
+            foreach (var library in sourceLibraries.Catalogs.Where(library => sourceLibraries.Opened.Contains(library.Module)))
+                foreach (var symbol in library.Exports.Keys)
+                    rawSelections.Add(new(1, symbol, library.Module, symbol, FromKat: true));
+        var localEntities = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var selection in rawSelections)
         {
             var local = selection.Local.Contains('.')
                 ? CanonicalNativeAlias(selection.Local, module)
@@ -100,6 +110,9 @@ internal sealed record CompilationProviders(
             if (signature.Convention == AbiCallConvention.Inner)
                 throw Link(catalog[key].Path, "Inner native callables need an explicit owner/child manifest, not a bare import.");
             var rawKey = V07.V07Parser.NameKey(selection.Local);
+            var identity = FormattableString.Invariant($"import:{selection.Kind}:{provider}:{symbol}");
+            if (selection.FromKat && localEntities.GetValueOrDefault(rawKey) == identity)
+                continue;
             var definition = catalog[key].Definitions?.GetValueOrDefault(symbol) ??
                 new ProviderDefinition(catalog[key].Path, new SourceSpan(new(0, 1, 1), new(0, 1, 1)));
             if (!importDefinitions.TryAdd(rawKey, definition))
@@ -109,12 +122,12 @@ internal sealed record CompilationProviders(
                     $"'{rawKey}' adı çakışıyor. İlk tanım {first.SourceName}:{first.Span.Start.Line}:{first.Span.Start.Column}.",
                     definition.SourceName, definition.Span));
             }
+            localEntities.Add(rawKey, identity);
             localNames.Add(local);
-            if (!targets.Add((key.Kind, provider, symbol)))
+            if (!targets.Add((key.Kind, provider, symbol)) && !selection.FromKat)
                 throw Link(module, "Duplicate provider/symbol mapping.");
-            var identity = FormattableString.Invariant($"import:{selection.Kind}:{provider}:{symbol}");
-            bindings.Add(new(rawKey, identity, definition.SourceName, definition.Span));
-            imports.Add(identity, new(selection.Kind, provider, symbol, signature));
+            bindings.Add(new(rawKey, identity, definition.SourceName, definition.Span, selection.FromKat));
+            imports.TryAdd(identity, new(selection.Kind, provider, symbol, signature));
         }
 
         if (globalSelections is not null)
@@ -176,7 +189,8 @@ internal sealed record CompilationProviders(
         {
             Globals = globals,
             Policies = policies,
-            NominalTypes = nominalTypes
+            NominalTypes = nominalTypes,
+            SourceLibraries = sourceLibraries
         };
 
         void Register(ProviderCatalog provider)

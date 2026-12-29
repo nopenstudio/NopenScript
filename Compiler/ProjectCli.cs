@@ -22,6 +22,8 @@ internal sealed class ProjectManifest
     public string AssetsDir { get; set; } = "assets";
     public string OutDir { get; set; } = "build";
     public List<string> Policies { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Dependencies { get; set; }
 }
 
 internal sealed record BuiltProject(
@@ -385,6 +387,24 @@ internal static class ProjectCli
 
         var libOutputs = new List<string>();
         var entryImports = new List<ImportSelection>();
+        foreach (var dependency in manifest.Dependencies ?? [])
+        {
+            if (!TryResolveProjectPath(projectDir, dependency, "dependencies", allowProjectRoot: false,
+                out var dependencyPath, out var dependencyError) ||
+                !string.Equals(Path.GetExtension(dependencyPath), ".nbl", StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(dependencyPath))
+            {
+                Console.Error.WriteLine($"E_IO: {dependencyError ?? $"Invalid .nbl dependency '{dependency}'."}");
+                return (false, null, 1);
+            }
+            libOutputs.Add(dependencyPath);
+        }
+
+        string? ResolveLibraryPath(string path)
+        {
+            var real = ResolveRealPath(path);
+            return real is not null && IsWithinRoot(real, projectDir, allowEqual: false) ? real : null;
+        }
 
         // 1. Compile all .ns library files in libsDir -> outDir/<stem>.nbl
         if (Directory.Exists(libsDir))
@@ -430,11 +450,13 @@ internal static class ProjectCli
                     .OfType<V07CallableDeclStmt>()
                     .Select(fn => (fn.RawName, fn.CanonicalName))
                     .ToArray();
-                if (exportNames.Length == 0)
+                if (exportNames.Length == 0 && !libAst.Statements.Any(s => s is V07ObjectDeclStmt || LibraryTemplateSource.IsConstant(s)))
                     continue;
 
                 var exportSet = exportNames.Select(e => CanonicalNames.CanonicalSpelling(e.CanonicalName)).ToHashSet(StringComparer.Ordinal);
-                var libProviders = CompilationProviders.Resolve(modName, libOutputs, [], entryImports);
+                var nblPath = Path.Combine(realOutDir, modName + ".nbl");
+                var inputs = LibraryInputs.Read(libSrc, operatorTable, libOutputs, libsDir, ResolveLibraryPath, nblPath);
+                var libProviders = CompilationProviders.Resolve(modName, libOutputs, [], entryImports, sourceLibraries: inputs);
                 var compiledLib = V07Compiler.Compile(libSrc, modName, libProviders, exportSet, optimize: true, table: operatorTable, strict: strict || manifest.Strict);
                 PrintWarnings(compiledLib.Warnings);
                 if (compiledLib.Errors.Count != 0)
@@ -443,13 +465,14 @@ internal static class ProjectCli
                     return (false, null, 1);
                 }
 
-                var nblPath = Path.Combine(realOutDir, modName + ".nbl");
                 if (!ValidateOutputFilePath(nblPath, realOutDir, projectDir, out var nblErr))
                 {
                     Console.Error.WriteLine($"E_SECURITY: {nblErr}");
                     return (false, null, 1);
                 }
                 WriteAtomic(nblPath, stream => AppEmitter.Write(stream, compiledLib.Program!, libSrc, modName));
+                foreach (var input in inputs.Catalogs)
+                    if (!libOutputs.Contains(input.Path)) libOutputs.Add(input.Path);
                 libOutputs.Add(nblPath);
 
                 foreach (var (rawName, canonName) in exportNames)
@@ -513,8 +536,9 @@ internal static class ProjectCli
             Console.Error.WriteLine($"E_SECURITY: {appErr}");
             return (false, null, 1);
         }
+        var entryLibraries = LibraryInputs.Read(entrySrc, operatorTable, libOutputs, libsDir, ResolveLibraryPath, appPath);
         var providers = CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,
-            hostRefSelections: hostRefs);
+            hostRefSelections: hostRefs, sourceLibraries: entryLibraries);
 
         var compiled = V07Compiler.Compile(entrySrc, appModule, providers, exports: null, optimize: true, table: operatorTable, strict: strict || manifest.Strict);
         PrintWarnings(compiled.Warnings);
@@ -526,7 +550,7 @@ internal static class ProjectCli
         WriteAtomic(appPath, stream => AppEmitter.Write(stream, compiled.Program!, entrySrc, appModule));
 
         _ = quiet;
-        return (true, new BuiltProject(projectDir, manifest, appPath, libOutputs, usesStdNative), 0);
+        return (true, new BuiltProject(projectDir, manifest, appPath, entryLibraries.Catalogs.Select(c => c.Path).ToArray(), usesStdNative), 0);
     }
 
     private static List<ImportSelection> DetectStdNativeImports(SourceText source, List<ImportSelection> existing, NstTable operatorTable)

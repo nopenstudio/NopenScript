@@ -16,7 +16,8 @@ internal sealed record ProviderDefinition(string SourceName, SourceSpan Span);
 
 internal sealed record ProviderCatalog(uint Kind, string Module, string Path,
     IReadOnlyDictionary<string, IrSignature> Exports, IReadOnlyList<IrImport> Imports,
-    IReadOnlyDictionary<string, ProviderDefinition>? Definitions = null);
+    IReadOnlyDictionary<string, ProviderDefinition>? Definitions = null,
+    LibraryTemplateSource? TemplateSource = null);
 
 // Offline, explicit package inputs only. This reader never loads a native
 // library, executes CODE, discovers paths, or asserts a Runtime grant.
@@ -27,7 +28,7 @@ internal static class PackageCatalog
     private const int MaxString = 16 * 1024 * 1024;
     private const uint None = uint.MaxValue;
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private static readonly int[] Strides = [0,16,0,16,24,40,16,8,32,24,8,12,16];
+    private static readonly int[] Strides = [0,16,0,16,24,40,16,8,32,24,8,12,16,0];
     private readonly record struct Section(int Start, int Length, int Count, int Stride)
     {
         internal int End => Start + Length;
@@ -75,7 +76,8 @@ internal static class PackageCatalog
     private sealed class Wire(string path)
     {
         private readonly byte[] bytes = ReadFile(path);
-        private readonly Section[] sections = new Section[13];
+        private readonly Section[] sections = new Section[14];
+        private int sectionCount;
         private string[] strings = [];
         private IrType[] types = [];
         private byte[] constantTags = [];
@@ -121,12 +123,15 @@ internal static class PackageCatalog
         private void Header()
         {
             if (bytes.Length < 464 || !bytes.AsSpan(0,4).SequenceEqual("NNBL"u8) ||
-                U16(4) != 1 || U16(6) != 1 || U(8) != 48 || U(12) != 13 ||
+                U16(4) != 1 || U16(6) is not (1 or 2) || U(8) != 48 ||
                 U64(16) != (ulong)bytes.Length || U(24) != None || U64(32) != 48 ||
                 U(40) != 0 || U(44) != 0)
-                throw Format("Invalid ABI 1.1 library header.");
-            int end = 464;
-            for (var i = 0; i < sections.Length; i++)
+                throw Format("Invalid library header.");
+            sectionCount = U16(6) == 1 ? 13 : 14;
+            int end = 48 + sectionCount * 32;
+            if (U(12) != sectionCount || end > bytes.Length)
+                throw Format("Invalid library section directory.", 12);
+            for (var i = 0; i < sectionCount; i++)
             {
                 int p = 48 + i * 32, stride = Strides[i];
                 uint count = U(p + 4);
@@ -250,6 +255,16 @@ internal static class PackageCatalog
             {
                 int at=src.At(i);sources[i]=new(Str(U(at),at),Int(U(at+4),at+4));
             }
+            byte[]? metadata = null;
+            LibraryTemplateSource? templateSource = null;
+            if (sectionCount == 14)
+            {
+                var entry = sections[13];
+                if (sources.Length == 0 || entry.Count != 1 || entry.Length > LibraryTemplateSource.MaxBytes)
+                    throw Format("Invalid template metadata section.", entry.Start);
+                metadata = bytes.AsSpan(entry.Start, entry.Length).ToArray();
+                templateSource = LibraryTemplateSource.Decode(metadata, sources[0], path, entry.Start);
+            }
             var imports=new List<IrImport>();var imp=sections[9];
             (uint Kind,uint Provider,uint Symbol)? priorImport=null;
             for(int i=0;i<imp.Count;i++)
@@ -291,7 +306,7 @@ internal static class PackageCatalog
             }
 
             var fn=sections[5];var code=sections[6];var map=sections[8];
-            if(fn.Count==0||map.Count!=code.Count||sources.Length==0)throw Format("Missing function/source/map.",fn.Start);
+            if((fn.Count==0&&metadata is null)||map.Count!=code.Count||sources.Length==0)throw Format("Missing function/source/map.",fn.Start);
             var functions=new List<IrFunction>();var starts=new int[fn.Count];var counts=new int[fn.Count];
             var declaredPeaks=new uint[fn.Count];int next=0;
             for(int i=0;i<fn.Count;i++)
@@ -315,7 +330,7 @@ internal static class PackageCatalog
             if(next!=code.Count)throw Format("FUNC does not partition CODE.",fn.Start);
             var exports=new List<IrExport>();var exportSigs=new Dictionary<string,IrSignature>(StringComparer.Ordinal);
             var exp=sections[10];last=0;
-            if(exp.Count==0)throw Format("NNBL requires an export.",exp.Start);
+            if(exp.Count==0&&metadata is null)throw Format("NNBL requires an export.",exp.Start);
             for(int i=0;i<exp.Count;i++)
             {
                 int at=exp.At(i);uint name=U(at);int f=Index(U(at+4),functions.Count,at+4);
@@ -364,7 +379,7 @@ internal static class PackageCatalog
                     functions[fi].Code.Add(new(op,span,x,y,z,Type:type,Signature:signature,Symbol:symbol,Source:source));
                 }
             var program=new AppIr(functions,sources,null,imports,exports)
-                {GlobalCount=global.Count,PolicyCount=policy.Count};
+                {GlobalCount=global.Count,PolicyCount=policy.Count,LibraryMetadata=metadata};
             try{IrVerifier.Verify(program);}
             catch(Exception e) when(e is InvalidOperationException or EmissionException)
             {throw VerifyError(e.Message,code.Start);}
@@ -376,7 +391,7 @@ internal static class PackageCatalog
                 var instruction = functions[export.Function].Code[^1];
                 definitions.Add(export.Symbol, new(sources[instruction.Source].Name, instruction.Span));
             }
-            return new(1,module,path,exportSigs,imports,definitions);
+            return new(1,module,path,exportSigs,imports,definitions,templateSource);
         }
     }
 }

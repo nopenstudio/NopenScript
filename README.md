@@ -1,8 +1,8 @@
 # NopenScript
 
-NopenScript, C# (.NET 10) derleyicisine (`Compiler/`) ve C11 sanal makinesi / gömülebilir çalışma zamanına (`Runtime/`) sahip, **ABI 1.1** baytkod (`.app` / `.nbl`) hedefleyen doğal Türkçe derlemeli programlama dilidir.
+NopenScript, C# (.NET 10) derleyicisine (`Compiler/`) ve C11 sanal makinesi / gömülebilir çalışma zamanına (`Runtime/`) sahip, doğal Türkçe derlemeli programlama dilidir.
 
-Dil ön yüzü NopenScript v2 sözdizimini kullanır. Derlenen `.app` ve `.nbl` dosyaları ABI 1.1 biçimindedir.
+Dil ön yüzü NopenScript v2 sözdizimini kullanır. `.app` ve fiil kitaplıkları ABI 1.1, şablon içeren `.nbl` kitaplıkları ABI 1.2 kitaplık uzantısıyla yazılır. [Paket belirtimi](Specifications/NS-004-ABI-v1.1.md)
 
 ## Başlangıç
 
@@ -15,7 +15,7 @@ Sayı oluştur Sayaç: 12.
 30, Sayaç'ın değeri >> topla tut.
 ```
 
-Nesne ve şablon adları büyük harfle, fiil adları küçük harfle başlar. Adlarda Türkçe karakterler ve doğal kelime araları kullanılır. `oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile` ve `kat` tek kelimeli operatörlerdir. Kapsama kütüphane eklemek için `Matematik'i kat.` yazın. [Dil anayasası](AGENTS.md)
+Nesne ve şablon adları büyük harfle, fiil adları küçük harfle başlar. Adlarda Türkçe karakterler ve doğal kelime araları kullanılır. `oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile` ve `kat` tek kelimeli operatörlerdir. Kapsama kütüphane eklemek için `kat "matematik".` veya `Matematik'i kat.` yazın. [Dil anayasası](AGENTS.md)
 
 `Fiil` ve diğer türlerden sonra `oluştur` gerekir. `|Sayaç|` ile `Sayaç` aynı adı bildirir. `30, 12 ile topla` ve `30, 12 >> topla` aynı çağrıyı yapar. Parantezler ifadeleri gruplar. Parantezli çağrılar `E_CALL_SYNTAX` alır.
 
@@ -42,6 +42,26 @@ Ekran'daki Gönder'deki Renk tut.
 ```
 
 Her şablon örneği miras alanlarını ve fiillerini kendi kapsamında alır. `İçerik: [][]` ilk satırı boş olan bir iç içe liste oluşturur. Blokta oluşturulan nesnelere `'daki` ile üst nesne üzerinden erişilir. Çakışan bildirim ve birden fazla üst şablon derlemeyi durdurur.
+
+### Şablon kitaplıkları
+
+`.nbl` kaynağındaki üst düzey nesne bildirimleri şablon olarak dışa açılır. `Sağ Alt Köşe: "Sağ Alt Köşe".` gibi üst düzey değişmez bildirimleri sabit olarak dışa açılır. Şablon gövdesi varsayılan alanları, iç fiilleri ve alt nesneleri tanımlar. Üst düzey fiiller `--export` ile seçilir.
+
+```nopenscript
+Kızıl Işıltı: "Kızıl Işıltı".
+Nesne oluştur Düğme: {
+    Başlık: "Düğme".
+    Fiil oluştur metin: Yazı İleti { Başlık: İleti. }
+}
+```
+
+`compile arayüz.ns --module arayüz -o libs/arayüz.nbl --katı` komutuyla bu kitaplığı oluşturun. `kat "arayüz".` kaynak dosyaya göre `libs/arayüz.nbl` dosyasını veya `--reference` ile verilen aynı modülü açar. Projeler `libsDir` ve proje köküne göre çözümlenen `"dependencies": ["paketler/arayüz.nbl"]` yollarını kullanabilir. `kat` bildirimi dosya kapsamında yazılır.
+
+```nopenscript
+kat "arayüz".
+Düğme oluştur Gönder: { "Kaydet" >> metin. }
+Gönder'deki Başlık tut.
+```
 
 ## Uyarılar ve `--katı`
 
@@ -100,6 +120,7 @@ bash Tests/smoke-runtime.sh
 node Tests/e2e-compiler-runtime.mjs
 node Tests/e2e-v07-runtime.mjs
 node Tests/e2e-cli-project.mjs
+node Tests/e2e-v2-runtime.mjs
 ```
 
 ### Yerel Modül Nesneleri (NPM2)

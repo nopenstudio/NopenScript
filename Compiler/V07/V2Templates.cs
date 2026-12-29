@@ -4,7 +4,7 @@ using Nopen.Compiler.Syntax;
 namespace Nopen.Compiler.V07;
 
 /// <summary>Expands the initializer of a single prototype into each instance's own receiver scope.</summary>
-internal sealed class V2Templates(SourceText source)
+internal sealed class V2Templates(IReadOnlyList<SourceText> sources)
 {
     private const int MaxExpansion = 65_535;
     private sealed record Layer(
@@ -12,8 +12,13 @@ internal sealed class V2Templates(SourceText source)
     private readonly HashSet<V07ObjectDeclStmt> visiting = new(ReferenceEqualityComparer.Instance);
     private int statements;
 
-    internal V07Program Expand(V07Program program) =>
-        program with { Statements = Block(program.Statements, null) };
+    internal V07Program Expand(V07Program program, IReadOnlyList<V07ObjectDeclStmt> templates)
+    {
+        var external = new Layer(null, new(StringComparer.Ordinal));
+        foreach (var template in templates)
+            external.Declarations.TryAdd(template.CanonicalName, template);
+        return program with { Statements = Block(program.Statements, external) };
+    }
 
     private ImmutableArray<V07Stmt> Block(ImmutableArray<V07Stmt> nodes, Layer? parent)
     {
@@ -134,5 +139,5 @@ internal sealed class V2Templates(SourceText source)
     }
 
     private SourceException Error(string code, string message, SourceSpan span) =>
-        new(new(code, message, source.Name, span));
+        new(new(code, message, sources[span.Start.SourceIndex].Name, span));
 }

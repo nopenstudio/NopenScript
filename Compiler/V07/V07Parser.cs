@@ -21,6 +21,7 @@ public sealed class V07Parser
     private readonly HashSet<string> objectTypes = new(StringComparer.Ordinal)
         { "nesne", "pencere", "tablo", "düğme", "konsol", "fiil", "tam", "tam sayı", "sayı",
           "ondalıklı sayı", "yazı", "liste", "byte", "karakter" };
+    private int maxTypeWords = 2;
 
     private static bool IsOperator(V07TokenKind kind) => kind is >= V07TokenKind.KwOlustur and <= V07TokenKind.KwYanlis;
 
@@ -39,9 +40,13 @@ public sealed class V07Parser
         return Parse(source, tokens);
     }
 
-    public static V07Program Parse(SourceText source, ImmutableArray<V07Token> tokens)
+    public static V07Program Parse(SourceText source, ImmutableArray<V07Token> tokens) => Parse(source, tokens, []);
+
+    internal static V07Program Parse(SourceText source, ImmutableArray<V07Token> tokens, IEnumerable<string> templateNames)
     {
         var parser = new V07Parser(source, tokens);
+        foreach (var name in templateNames)
+            parser.RegisterType(name);
         return parser.ParseProgram();
     }
 
@@ -118,6 +123,9 @@ public sealed class V07Parser
             if (IsFiil && Peek(1).Kind == V07TokenKind.KwOlustur)
                 return ParseCallableDecl();
 
+            if (Current.Kind == V07TokenKind.KwKat && Peek(1).Kind == V07TokenKind.TextLiteral)
+                return ParseLibraryImport();
+
             if (Current.Kind == V07TokenKind.Identifier)
             {
                 int typeEnd = FindTypeOperator();
@@ -138,6 +146,16 @@ public sealed class V07Parser
         {
             depth--;
         }
+    }
+
+    private V07LibraryImportStmt ParseLibraryImport()
+    {
+        var keyword = Advance();
+        if (depth != 1)
+            throw Error("E_PARSE", "Tırnaklı 'kat' deyimi dosya kapsamında yazılır.", keyword.Span);
+        var name = Advance();
+        var dot = Expect(V07TokenKind.Dot, "'kat' deyimi '.' ile bitmelidir.");
+        return new(name.Literal!.Value.DecodedText!, name.Span, new(keyword.Span.Start, dot.Span.End));
     }
 
     private V07Stmt ParseRepeatStmt()
@@ -196,16 +214,24 @@ public sealed class V07Parser
 
     private void CheckMissingCreate()
     {
-        if (!objectTypes.Contains(Current.Canonical!))
-            return;
-        int p = index + 1;
-        if (Current.Canonical is "tam" or "ondalıklı" && Peek(1).Canonical == "sayı")
-            p++;
-        if (!SameLine(Current, tokens[p]) || !IsName(tokens[p].Kind))
-            return;
-        for (; p < tokens.Length && IsName(tokens[p].Kind) && SameLine(Current, tokens[p]); p++) { }
-        if (p < tokens.Length && tokens[p].Kind == V07TokenKind.Colon)
-            throw Error("E_TUR_OLUSTUR", "Tür veya şablon adından sonra 'oluştur' yazın.", Current.Span);
+        int end = index + 1;
+        while (IsName(tokens[end].Kind) && SameLine(Current, tokens[end])) end++;
+        if (tokens[end].Kind != V07TokenKind.Colon || end <= index + 1) return;
+
+        int minTypeWords = Current.Canonical is "tam" or "ondalıklı" && Peek(1).Canonical == "sayı" ? 2 : 1;
+        int limit = Math.Min(maxTypeWords, end - index - 1);
+        for (int length = minTypeWords; length <= limit; length++)
+        {
+            var span = new SourceSpan(Current.Span.Start, tokens[index + length - 1].Span.End);
+            if (objectTypes.Contains(Unicode15.Canonicalize(NameKey(Raw(span)))))
+                throw Error("E_TUR_OLUSTUR", "Tür veya şablon adından sonra 'oluştur' yazın.", span);
+        }
+    }
+
+    private void RegisterType(string name)
+    {
+        if (objectTypes.Add(Unicode15.Canonicalize(name)))
+            maxTypeWords = Math.Max(maxTypeWords, 1 + name.Count(character => character == ' '));
     }
 
     private V07Stmt ParseTypedDecl(int typeEnd)
@@ -261,7 +287,7 @@ public sealed class V07Parser
         // 1. Nesne: oluştur |Ekran|: { ... }
         if (Current.Kind == V07TokenKind.LeftBrace)
         {
-            objectTypes.Add(Unicode15.Canonicalize(canonName));
+            RegisterType(canonName);
             var body = ParseBlockBody(out var bodySpan);
             return new V07ObjectDeclStmt(rawName, canonName, nameSpan, body, null,
                 new(createKw.Span.Start, bodySpan.End), declared);

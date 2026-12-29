@@ -109,6 +109,7 @@ internal sealed record AppIr(IReadOnlyList<IrFunction> Functions, IReadOnlyList<
     internal IReadOnlyList<IrGlobal> Globals { get; init; } = [];
     internal IReadOnlyList<IrPolicyRequest> Policies { get; init; } = [];
     internal bool IsTrustedLibrary { get; init; }
+    internal byte[]? LibraryMetadata { get; init; }
     // Counts default to materialized lists; wire-only package catalog checks may set counts directly.
     internal int GlobalCount { get => globalCount ?? Globals.Count; init => globalCount = value; }
     internal int PolicyCount { get => policyCount ?? Policies.Count; init => policyCount = value; }
