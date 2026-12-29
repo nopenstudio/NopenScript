@@ -38,7 +38,8 @@ function runCompiler(cmd, sourcePath, extraArgs = []) {
 function compileStandard(sourceName, sourceText, outName, extraArgs = [], { allowWarnings = false } = {}) {
   const srcPath = writeSource(sourceName, sourceText);
   const outPath = join(workDir, outName);
-  const args = ['-o', outPath, ...extraArgs];
+  const lint = allowWarnings ? [] : ['--katı'];
+  const args = ['-o', outPath, ...extraArgs, ...lint];
   const p = runCompiler('compile', srcPath, args);
   assert.equal(p.status, 0, `compile failed for ${sourceName}:\n${p.stderr}`);
   if (!allowWarnings) {
@@ -47,7 +48,7 @@ function compileStandard(sourceName, sourceText, outName, extraArgs = [], { allo
   const bytes = readFileSync(outPath);
   // Deterministic reproducibility check
   const twinPath = join(workDir, `twin_${outName}`);
-  const p2 = runCompiler('compile', srcPath, ['-o', twinPath, ...extraArgs]);
+  const p2 = runCompiler('compile', srcPath, ['-o', twinPath, ...extraArgs, ...lint]);
   assert.equal(p2.status, 0, p2.stderr);
   assert.deepEqual(readFileSync(twinPath), bytes, `Non-deterministic output for ${outName}`);
   return { srcPath, outPath, bytes, stderr: p.stderr };
@@ -101,21 +102,21 @@ function test(name, fn) {
 }
 
 try {
-  test('STD-01-HESAP-MAKINESI | Kalıcı Hesap, EkBakiye, Topla/Bol, Doğru/Yanlış, tekrarla, NPM2 yazdır', () => {
+  test('STD-01-HESAP-MAKINESI | Kalıcı Hesap, Ek Bakiye, topla/böl, Doğru/Yanlış, tekrarla, NPM2 yazdır', () => {
     const src = `
-      // Kalıcı Hesap nesnesi ve tek değerli EkBakiye (tekrarla döngüsünde sıfırlanmaz)
+      // Kalıcı Hesap nesnesi ve tek değerli Ek Bakiye (tekrarla döngüsünde sıfırlanmaz)
       oluştur |Hesap|: {
-        Sonuc: 0.
-        Adim: 0.
+        Sonuç: 0.
+        Adım: 0.
         Rapor: "hesap_tamam".
       }
-      oluştur |EkBakiye|: 10.
+      oluştur |Ek Bakiye|: 10.
 
       // İsimli parametreli fonksiyonlar + geriye uyumlu 1. Parametre fonksiyonu + esnek tut
-      oluştur |Topla|: Tam Sayı a, Tam Sayı b {
+      Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b {
         (a + b) tut.
       }
-      oluştur |Bol|: Tam Sayı a, Tam Sayı b {
+      Fiil oluştur |böl|: Tam Sayı a, Tam Sayı b {
         b = 0 ise {
           0 tut.
         }
@@ -123,37 +124,37 @@ try {
           (a / b)'yi tut.
         }
       }
-      oluştur |Fark|: Tam Sayı, Tam Sayı {
+      Fiil oluştur |fark|: Tam Sayı, Tam Sayı {
         (1. Parametre - 2. Parametre) tut.
       }
 
       Devam: Doğru.
-      Hesap'taki Adim: Hesap'taki Adim + 1.
-      Hesap'taki Sonuc: Hesap'taki Sonuc, EkBakiye'nin değeri >> Topla.
-      EkBakiye: EkBakiye'nin değeri + 5.
-      Hesap'taki Adim = 3 ise {
+      Hesap'taki Adım: Hesap'taki Adım + 1.
+      Hesap'taki Sonuç: Hesap'taki Sonuç, Ek Bakiye'nin değeri >> topla.
+      Ek Bakiye: Ek Bakiye'nin değeri + 5.
+      Hesap'taki Adım = 3 ise {
         Devam: Yanlış.
       }
       Devam ise tekrarla.
 
-      // 3 adım sonunda: EkBakiye: 10+15+20 = 45 (Sonuc), EkBakiye=25
+      // 3 adım sonunda: Ek Bakiye: 10+15+20 = 45 (Sonuç), Ek Bakiye=25
       Devam değil ise {
-        Bolum: Hesap'taki Sonuc, 5 >> Bol.
-        Sifira Bolum: Hesap'taki Sonuc, 0 >> Bol.
-        Fark Sonucu: Bolum, 2 >> Fark.
-        Kdv Orani: 1.5 + 2.5.
+        Bölüm: Hesap'taki Sonuç, 5 >> böl.
+        Sıfıra Bölüm: Hesap'taki Sonuç, 0 >> böl.
+        Fark Sonucu: Bölüm, 2 >> fark.
+        Vergi Oranı: 1.5 + 2.5.
         Bayt Kodu: 0x2A.
-        Liste Verisi: [10, 20].
+        Veriler: [10, 20].
 
-        Hesap'taki Sonuc tut.
-        EkBakiye'nin değeri tut.
-        Bolum tut.
-        Sifira Bolum tut.
+        Hesap'taki Sonuç tut.
+        Ek Bakiye'nin değeri tut.
+        Bölüm tut.
+        Sıfıra Bölüm tut.
         Fark Sonucu tut.
-        Kdv Orani tut.
+        Vergi Oranı tut.
         Bayt Kodu tut.
-        Liste Verisi tut.
-        Konsol'a (Hesap'taki Rapor) yazdır.
+        Veriler tut.
+        Konsol'a (Hesap'taki Rapor) yaz.
       }
     `;
 
@@ -161,12 +162,12 @@ try {
       '--module', 'hesapapp',
       '--optimize',
       '--native-manifest', nativeManifest,
-      '--native-import', 'yazdır', 'demo', 'yazdır',
+      '--native-import', 'yaz', 'demo', 'yazdır',
       '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
     ]);
 
     const ops = parseCodeOps(built.bytes);
-    assert.ok(ops.includes(0x40), 'Topla/Bol/Fark must emit CALL_STATIC (0x40)');
+    assert.ok(ops.includes(0x40), 'topla/böl/fark must emit CALL_STATIC (0x40)');
     assert.ok(ops.includes(0x41), "Konsol'a ... yazdır must emit CALL_IMPORT (0x41)");
     assert.ok(ops.includes(0x0b), 'Konsol host ref must emit HOST_REF (0x0B)');
     assert.ok(ops.includes(0x32), 'tekrarla must emit REPEAT_MARK (0x32)');
@@ -187,52 +188,52 @@ try {
     assert.match(badLang.stderr, /E_USAGE/);
   });
 
-  test('STD-02-NOPEN-SHELL | Oturum iç fiilleri (fiil oluştur Yardim/Kapat), CALL_INNER, SELF, temiz döngü çıkışı', () => {
+  test('STD-02-NOPEN-SHELL | Oturum iç fiilleri (Fiil oluştur yardım/kapat), CALL_INNER, SELF, temiz döngü çıkışı', () => {
     const src = `
       oluştur |Oturum|: {
-        Acik: Doğru.
-        Komut Sayisi: 0.
+        Açık: Doğru.
+        Komut Puansi: 0.
         Son Mesaj: "basladi".
 
-        fiil oluştur |Yardim|: {
-          bu'daki Komut Sayisi: bu'daki Komut Sayisi + 1.
+        Fiil oluştur |yardım|: {
+          bu'daki Komut Puansi: bu'daki Komut Puansi + 1.
           bu'daki Son Mesaj: "yardim_gosterildi".
         }
 
-        fiil oluştur |Kapat|: {
-          bu'daki Komut Sayisi: bu'daki Komut Sayisi + 1.
+        Fiil oluştur |kapat|: {
+          bu'daki Komut Puansi: bu'daki Komut Puansi + 1.
           bu'daki Son Mesaj: "oturum_kapandi".
-          bu'daki Acik: Yanlış.
+          bu'daki Açık: Yanlış.
         }
       }
 
       {
-        Adim: Oturum'daki Komut Sayisi.
-        Adim = 0 ise {
-          Oturum'u Yardim.
+        Adım: Oturum'daki Komut Puansi.
+        Adım = 0 ise {
+          Oturum'u yardım.
         }
-        Adim = 1 ise {
-          Oturum'u Kapat.
+        Adım = 1 ise {
+          Oturum'u kapat.
         }
-        Oturum'daki Acik ise tekrarla.
+        Oturum'daki Açık ise tekrarla.
       }
 
-      Oturum'daki Komut Sayisi tut.
-      Oturum'daki Acik tut.
+      Oturum'daki Komut Puansi tut.
+      Oturum'daki Açık tut.
       Oturum'daki Son Mesaj tut.
-      Konsol'a (Oturum'daki Son Mesaj) yazdır.
+      Konsol'a (Oturum'daki Son Mesaj) yaz.
     `;
 
     const built = compileStandard('nopen_shell.ns', src, 'nopen_shell.app', [
       '--module', 'shellapp',
       '--native-manifest', nativeManifest,
-      '--native-import', 'yazdır', 'demo', 'yazdır',
+      '--native-import', 'yaz', 'demo', 'yazdır',
       '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
     ]);
 
     const ops = parseCodeOps(built.bytes);
-    assert.ok(ops.includes(0x2b), "Oturum'u Yardim/Kapat must emit PREP_INNER (0x2B)");
-    assert.ok(ops.includes(0x43), "Oturum'u Yardim/Kapat must emit CALL_INNER (0x43)");
+    assert.ok(ops.includes(0x2b), "Oturum'u yardım/kapat must emit PREP_INNER (0x2B)");
+    assert.ok(ops.includes(0x43), "Oturum'u yardım/kapat must emit CALL_INNER (0x43)");
     assert.ok(ops.includes(0x0d), "bu'daki inside inner verbs must emit SELF (0x0D)");
     assert.ok(ops.includes(0x32), 'loop block must emit REPEAT_MARK (0x32)');
     verifyPackage(built.outPath);
@@ -260,13 +261,13 @@ try {
 
       Toplam Puan tut.
       Kullanıcı Adı tut.
-      Konsol'a Kullanıcı Adı yazdır.
+      Konsol'a Kullanıcı Adı yaz.
     `;
 
     const built = compileStandard('turkce_sil.ns', posSrc, 'turkce_sil.app', [
       '--module', 'turkceapp',
       '--native-manifest', nativeManifest,
-      '--native-import', 'yazdır', 'demo', 'yazdır',
+      '--native-import', 'yaz', 'demo', 'yazdır',
       '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
     ]);
     const ops = parseCodeOps(built.bytes);
@@ -306,10 +307,10 @@ try {
     assert.match(silPure.stderr, /E_TYPE/);
 
     // Negative D: reserved keywords (`ise`, `sil`) inside macro name rejected
-    for (const bad of ['oluştur |Toplam ise|.', 'oluştur |sil|.']) {
+    for (const bad of ['oluştur |ise|.', 'oluştur |sil|.']) {
       const badKw = runCompiler('validate', writeSource('bad_kw.ns', bad));
       assert.equal(badKw.status, 1, badKw.stderr);
-      assert.match(badKw.stderr, /E_TAG/);
+      assert.match(badKw.stderr, /E_ÇAKIŞMA/);
     }
   });
 
@@ -339,7 +340,7 @@ try {
     // Negative A: direct math on a Nesne (typed data like `oluştur |X|: 100.` is plain Tam Sayı now) -> compile error E_TYPE
     const badMath = runCompiler(
       'compile',
-      writeSource('nesne_math_err.ns', 'oluştur |Panel|: { Alan: 100. } Sonuc: Panel + 5.'),
+      writeSource('nesne_math_err.ns', 'oluştur |Panel|: { Alan: 100. } Sonuç: Panel + 5.'),
       ['-o', join(workDir, 'nesne_math_err.app')]
     );
     assert.equal(badMath.status, 1, badMath.stderr);
@@ -356,7 +357,7 @@ try {
     // Positive contrast: live NESNE with 'nin değeri -> 0 warnings, PASS
     const goodObj = compileStandard(
       'nesne_math_ok.ns',
-      "oluştur |EkBakiye|: 100. Sonuc: EkBakiye'nin değeri + 5. Sonuc tut.",
+      "oluştur |Ek Bakiye|: 100. Sonuç: Ek Bakiye'nin değeri + 5. Sonuç tut.",
       'nesne_math_ok.app',
       ['--module', 'warnapp']
     );
@@ -382,21 +383,21 @@ try {
     assert.equal(negBindMulti.status, 1, negBindMulti.stderr);
     assert.match(negBindMulti.stderr, /E_PARSE/);
 
-    const negParam = runCompiler('validate', writeSource('apos_param.ns', "oluştur |F|: Tam Sayı a'b { a tut. }"));
+    const negParam = runCompiler('validate', writeSource('apos_param.ns', "Fiil oluştur |F|: Tam Sayı a'b { a tut. }"));
     assert.equal(negParam.status, 1, negParam.stderr);
     assert.match(negParam.stderr, /E_PARSE/);
 
     // Positive 1: curly apostrophe (’) normalized to straight (') across all roles + inner verb
     const curlySrc = `
-      oluştur |EkBakiye|: 50.
+      oluştur |Ek Bakiye|: 50.
       oluştur |Oturum|: {
         Puan: 10.
-        fiil oluştur |Artir|: {
+        Fiil oluştur |artır|: {
           bu’daki Puan: bu’daki Puan + 5.
         }
       }
-      Oturum’u Artir.
-      (Oturum’daki Puan + EkBakiye’nin değeri)’yi tut.
+      Oturum’u artır.
+      (Oturum’daki Puan + Ek Bakiye’nin değeri)’yi tut.
     `;
     const curlyBuilt = compileStandard('curly_apos.ns', curlySrc, 'curly_apos.app', ['--module', 'aposapp']);
     verifyPackage(curlyBuilt.outPath);
@@ -426,9 +427,9 @@ try {
   test('STD-06-NBL-KUTUPHANE-VE-PARAMETRELI-IC-FIIL | .nbl export/import + parametreli iç fiil çağrısı', () => {
     const lib = compileStandard(
       'mat_kutuphane.ns',
-      'oluştur |Katla|: Tam Sayı sayi { (sayi * 2) tut. }',
+      'Fiil oluştur |katla|: Tam Sayı Değer { (Değer * 2) tut. }',
       'mat_kutuphane.nbl',
-      ['--module', 'matlib', '--export', 'Katla']
+      ['--module', 'matlib', '--export', 'katla']
     );
     verifyPackage(lib.outPath);
 
@@ -436,22 +437,22 @@ try {
       'ekran_app.ns',
       `
         oluştur |Ekran|: {
-          Genislik: 800.
-          fiil oluştur |Yenile|: Tam Sayı artis {
-            bu'daki Genislik: bu'daki Genislik + artis.
-            bu'daki Genislik tut.
+          Genişlik: 800.
+          Fiil oluştur |yenile|: Tam Sayı Ek {
+            bu'daki Genişlik: bu'daki Genişlik + Ek.
+            bu'daki Genişlik tut.
           }
         }
-        Yeni Genislik: (40 >> Ekran'daki Yenile).
-        Katlanmis: Yeni Genislik >> Katla.
-        Ekran'daki Genislik tut.
+        Yeni Genişlik: (40 >> Ekran'daki yenile).
+        Katlanmis: Yeni Genişlik >> katla.
+        Ekran'daki Genişlik tut.
         Katlanmis tut.
       `,
       'ekran_app.app',
       [
         '--module', 'ekranapp',
         '--reference', lib.outPath,
-        '--import', 'Katla', 'matlib', 'Katla',
+        '--import', 'katla', 'matlib', 'katla',
       ]
     );
     const ops = parseCodeOps(app.bytes);
@@ -464,7 +465,7 @@ try {
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[840, 1680]');
   });
 
-  test('STD-07-NST-NWAY-AND-EMPTY | .nst N-yönlü eşleme (oluştur/create/yap, fiil/func, sil/destroy, tut/return, 200+ alias) + boş .nst', () => {
+  test('STD-07-NST-NWAY-AND-EMPTY | .nst N-yönlü eşleme (oluştur/create/yap, sil/destroy, tut/return, 200+ alias) + boş .nst', () => {
     // 1. Empty .nst works cleanly in standard Turkish
     const emptyTable = writeSource('empty.nst', '# yalnızca yorum\n\n   \n');
     const emptyBuilt = compileStandard(
@@ -483,55 +484,54 @@ try {
       '# N-yönlü .nst tablosu',
       'oluştur create',
       'oluştur yap',
-      'fiil func',
       'sil destroy',
       'tut return',
       'ise if',
       'değil not',
       'tekrarla repeat',
-      'Doğru true',
-      'Yanlış false',
+      'doğru true',
+      'yanlış false',
     ];
     for (let i = 0; i < 205; i++) lines.push(`oluştur maker${i}`);
     const nwayTable = writeSource('nway.nst', lines.join('\n') + '\n');
 
     const nwaySrc = `
-      oluştur |KutuA|: 10.
-      create |KutuB|: 20.
-      yap |KutuC|: 30.
+      oluştur |İlk Kutu|: 10.
+      create |İkinci Kutu|: 20.
+      yap |Son Kutu|: 30.
       maker204 |Panel|: {
-        Sayi: 0.
-        Acik: true.
-        fiil oluştur |ArtirTr|: {
-          bu'daki Sayi: bu'daki Sayi + 1.
+        Puan: 0.
+        Açık: true.
+        Fiil oluştur |artır|: {
+          bu'daki Puan: bu'daki Puan + 1.
         }
-        func create |ArtirEn|: {
-          bu'daki Sayi: bu'daki Sayi + 2.
+        Fiil create |ekle|: {
+          bu'daki Puan: bu'daki Puan + 2.
         }
-        func yap |KapatMix|: {
-          bu'daki Acik: false.
+        Fiil yap |kapat|: {
+          bu'daki Açık: false.
         }
       }
 
       {
-        Adim: Panel'daki Sayi.
-        Adim = 0 if {
-          Panel'i ArtirTr.
+        Adım: Panel'daki Puan.
+        Adım = 0 if {
+          Panel'i artır.
         }
-        Adim = 1 ise {
-          Panel'i ArtirEn.
+        Adım = 1 ise {
+          Panel'i ekle.
         }
-        Adim = 3 if {
-          Panel'i KapatMix.
+        Adım = 3 if {
+          Panel'i kapat.
         }
-        Panel'daki Acik if repeat.
+        Panel'daki Açık if repeat.
       }
 
-      Panel'daki Acik not if {
-        Toplam: KutuA'nın değeri + KutuB'nin değeri + KutuC'nin değeri + Panel'daki Sayi.
+      Panel'daki Açık not if {
+        Toplam: İlk Kutu'nın değeri + İkinci Kutu'nin değeri + Son Kutu'nin değeri + Panel'daki Puan.
         Toplam return.
-        KutuA'yı sil.
-        KutuB'yi destroy.
+        İlk Kutu'yı sil.
+        İkinci Kutu'yi destroy.
         "ok" tut.
       }
     `;
@@ -542,12 +542,12 @@ try {
     ]);
     const ops = parseCodeOps(nwayBuilt.bytes);
     assert.ok(ops.includes(0x15), 'both sil and destroy must emit DESTROY (0x15)');
-    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'inner verbs via fiil oluştur / func create / func yap must emit PREP_INNER/CALL_INNER');
+    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'inner verbs via Fiil oluştur / Fiil create / Fiil yap must emit PREP_INNER/CALL_INNER');
     verifyPackage(nwayBuilt.outPath);
 
     const nwayRun = runVm('run', [nwayBuilt.outPath]);
     assert.equal(nwayRun.status, 0, nwayRun.stderr);
-    // KutuA(10) + KutuB(20) + KutuC(30) + Panel.Sayi(3) = 63
+    // İlk Kutu(10) + İkinci Kutu(20) + Son Kutu(30) + Panel.Puan(3) = 63
     assert.equal(extractLine(nwayRun.stdout, 'ROOT_OUTGOING:'), '[63, "ok"]');
 
     // Verify destroy alias actually destroys live object at runtime -> E_NULL (7)
@@ -609,15 +609,15 @@ try {
     const validTable = writeSource('valid.nst', 'oluştur create\ntut return\nsil destroy\n');
     const binderAsVar = runCompiler('validate', writeSource('binder_var.ns', 'create: 10.'), ['--table', validTable]);
     assert.equal(binderAsVar.status, 1, binderAsVar.stderr);
-    assert.match(binderAsVar.stderr, /E_PARSE/);
+    assert.match(binderAsVar.stderr, /E_ÇAKIŞMA/);
 
     const binderAsVar2 = runCompiler('validate', writeSource('binder_var2.ns', 'return: 10.'), ['--table', validTable]);
     assert.equal(binderAsVar2.status, 1, binderAsVar2.stderr);
-    assert.match(binderAsVar2.stderr, /E_PARSE/);
+    assert.match(binderAsVar2.stderr, /E_ÇAKIŞMA/);
 
     const binderAsObj = runCompiler('validate', writeSource('binder_obj.ns', 'oluştur |destroy|: 10.'), ['--table', validTable]);
     assert.equal(binderAsObj.status, 1, binderAsObj.stderr);
-    assert.match(binderAsObj.stderr, /E_TAG/);
+    assert.match(binderAsObj.stderr, /E_ÇAKIŞMA/);
   });
 
   // ===================== CALL CONTRACT (otomatik tür, Fiil/Nesne, >> / ile) =====================
@@ -631,26 +631,26 @@ try {
 
   test('STD-09-OTOMATIK-TUR-CIKARIMI | oluştur sağ taraftan Tam Sayı/Yazı/Fiil/Nesne çıkarır; açık tür kilidi; tür değişimi', () => {
     const src = `
-      oluştur |Sayac|: 0.
+      oluştur |Sayaç|: 0.
       oluştur |Ad|: "Ali".
       Tam Sayı oluştur |Limit|: 10.
       Yazı oluştur |Etiket|: "etiket".
-      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
-      oluştur |Ekran|: { Genislik: 5. }
-      Fiil oluştur |Selamla|: { "selam" tut. }
+      Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      oluştur |Ekran|: { Genişlik: 5. }
+      Fiil oluştur |selamla|: { "selam" tut. }
 
-      Sayac: Sayac + Limit.
-      Sayac tut.
+      Sayaç: Sayaç + Limit.
+      Sayaç tut.
       Ad tut.
       Etiket tut.
-      30, 12 >> Topla tut.
-      Selamla.
+      30, 12 >> topla tut.
+      selamla.
 
-      // Açık tür dönüşümü: Sayac artık Yazı
-      Sayac: Yazı "abc".
-      Sayac tut.
-      Sayac: "def".
-      Sayac tut.
+      // Açık tür dönüşümü: Sayaç artık Yazı
+      Sayaç: Yazı "abc".
+      Sayaç tut.
+      Sayaç: "def".
+      Sayaç tut.
 
       // Nesne -> Fiil dönüşümü
       Ekran: Fiil { 77 tut. }
@@ -666,14 +666,14 @@ try {
     expectCompileError('tur_kilit.ns', 'Tam Sayı oluştur |X|: "abc".', 'E_TYPE');
     expectCompileError('tur_kilit2.ns', 'Yazı oluştur |X|: 5.', 'E_TYPE');
     expectCompileError('tur_kilit3.ns', 'Nesne oluştur |X|: 5.', 'E_TYPE');
-    expectCompileError('tur_kilit4.ns', 'Tam Sayı oluştur |F|: Tam Sayı a { a tut. }', 'E_TYPE');
-    expectCompileError('tur_atama.ns', 'oluştur |Sayac|: 0. Sayac: "abc".', 'E_TYPE');
+    expectCompileError('tur_kilit4.ns', 'Tam Sayı Fiil oluştur |F|: Tam Sayı a { a tut. }', 'E_TYPE');
+    expectCompileError('tur_atama.ns', 'oluştur |Sayaç|: 0. Sayaç: "abc".', 'E_TYPE');
     expectCompileError('tur_atama2.ns', 'oluştur |Ad|: "Ali". Ad: 5.', 'E_TYPE');
     expectCompileError('tur_atama3.ns', 'Yazı oluştur |Ad|: "Ali". Ad: Tam Sayı "x".', 'E_TYPE');
   });
 
   test('STD-10-NESNE-CALISTIRILAMAZ | Nesne asla çalıştırılamaz: Ekran. / >> Ekran. / 1 >> Ekran. -> E_NOT_CALLABLE', () => {
-    const nesne = 'oluştur |Ekran|: { Genislik: 5. }\n';
+    const nesne = 'oluştur |Ekran|: { Genişlik: 5. }\n';
     for (const [name, stmt] of [
       ['nc_bare.ns', 'Ekran.'],
       ['nc_pipe0.ns', '>> Ekran.'],
@@ -689,21 +689,21 @@ try {
     expectCompileError('nc_child.ns', 'oluştur |Ekran|: { oluştur |Alt|: { A: 1. } } Ekran\'daki Alt.', 'E_NOT_CALLABLE', /Nesne doğrudan/);
   });
 
-  test('STD-11-PARANTEZLI-CAGRI-YASAK | Topla(30, 12) / Selamla() / Ekran\'ı Yenile(1) reddedilir; parantez yalnız gruplama', () => {
+  test('STD-11-PARANTEZLI-CAGRI-YASAK | topla(30, 12) / selamla() / Ekran\'ı yenile(1) reddedilir; parantez yalnız gruplama', () => {
     const msg = /Parantezli çağrı yasaktır; 'arg1, arg2 >> Fiil' veya 'arg1, arg2 ile Fiil' kullanın\./;
-    const decl = 'oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }\nFiil oluştur |Selamla|: { 1 tut. }\n';
-    expectCompileError('paren1.ns', decl + 'Topla(30, 12) tut.', 'E_PARSE', msg);
-    expectCompileError('paren2.ns', decl + 'Topla(30, 12).', 'E_PARSE', msg);
-    expectCompileError('paren3.ns', decl + 'Selamla().', 'E_PARSE', msg);
-    expectCompileError('paren4.ns', decl + 'X: Topla(1, 2).', 'E_PARSE', msg);
-    expectCompileError('paren5.ns', "oluştur |Ekran|: { fiil oluştur |Yenile|: Tam Sayı n { n tut. } }\nEkran'ı Yenile(1).", 'E_PARSE', msg);
+    const decl = 'Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }\nFiil oluştur |selamla|: { 1 tut. }\n';
+    expectCompileError('paren1.ns', decl + 'topla(30, 12) tut.', 'E_CALL_SYNTAX', msg);
+    expectCompileError('paren2.ns', decl + 'topla(30, 12).', 'E_CALL_SYNTAX', msg);
+    expectCompileError('paren3.ns', decl + 'selamla().', 'E_CALL_SYNTAX', msg);
+    expectCompileError('paren4.ns', decl + 'X: topla(1, 2).', 'E_CALL_SYNTAX', msg);
+    expectCompileError('paren5.ns', "oluştur |Ekran|: { Fiil oluştur |yenile|: Tam Sayı n { n tut. } }\nEkran'ı yenile(1).", 'E_CALL_SYNTAX', msg);
     // Virgüllü argüman listesi çağrı operatörü olmadan geçersiz
-    expectCompileError('paren6.ns', decl + '30, 12 Topla.', 'E_PARSE');
+    expectCompileError('paren6.ns', decl + '30, 12 topla.', 'E_PARSE');
 
-    // Parantez yalnızca gruplama içindir: (a + b), 10, (30, 12 >> Topla) >> Topla
+    // Parantez yalnızca gruplama içindir: (a + b), 10, (30, 12 >> topla) >> topla
     const built = compileStandard('paren_group.ns', `
-      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
-      10, (30, 12 >> Topla) >> Topla tut.
+      Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      10, (30, 12 >> topla) >> topla tut.
       (2 + 3) * 2 tut.
     `, 'paren_group.app', ['--module', 'parenapp']);
     const run = runVm('run', [built.outPath]);
@@ -711,52 +711,52 @@ try {
     assert.equal(extractLine(run.stdout, 'ROOT_OUTGOING:'), '[52, 10]');
   });
 
-  test('STD-12-CAGRI-OPERATORU | >> == ile, zincirleme, iç içe fiil, parametresiz Selamla., nesne içi fiil, Konsol rol akışı', () => {
+  test('STD-12-CAGRI-OPERATORU | >> == ile, zincirleme, iç içe fiil, parametresiz selamla., nesne içi fiil, Konsol rol akışı', () => {
     const decls = `
-      oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
-      oluştur |İkiKatı|: Tam Sayı x { (x * 2) tut. }
-      Fiil oluştur |Selamla|: { "selam" tut. }
+      Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      Fiil oluştur |iki katına çıkar|: Tam Sayı x { (x * 2) tut. }
+      Fiil oluştur |selamla|: { "selam" tut. }
       oluştur |Ekran|: {
-        Genislik: 800.
+        Genişlik: 800.
         Son: "yok".
-        fiil oluştur |Yazdır|: Yazı mesaj { bu'daki Son: mesaj. }
-        fiil oluştur |Yenile|: { bu'daki Genislik: bu'daki Genislik + 1. }
-        fiil oluştur |Artır|: Tam Sayı n {
-          bu'daki Genislik: bu'daki Genislik + n.
-          bu'daki Genislik tut.
+        Fiil oluştur |göster|: Yazı mesaj { bu'daki Son: mesaj. }
+        Fiil oluştur |yenile|: { bu'daki Genişlik: bu'daki Genişlik + 1. }
+        Fiil oluştur |artır|: Tam Sayı n {
+          bu'daki Genişlik: bu'daki Genişlik + n.
+          bu'daki Genişlik tut.
         }
       }
-      Fiil oluştur |Dis|: Tam Sayı a {
-        Fiil oluştur |Ic|: Tam Sayı b { (b * 3) tut. }
-        (a >> Ic) tut.
+      Fiil oluştur |dış|: Tam Sayı a {
+        Fiil oluştur |iç|: Tam Sayı b { (b * 3) tut. }
+        (a >> iç) tut.
       }
     `;
     const body = `
-      30, 12 >> Topla tut.
-      30, 12 ile Topla tut.
-      30, 12 >> Topla >> İkiKatı tut.
-      30, 12 ile Topla >> İkiKatı tut.
-      Selamla.
-      "Selam" >> Ekran'daki Yazdır.
+      30, 12 >> topla tut.
+      30, 12 ile topla tut.
+      30, 12 >> topla >> iki katına çıkar tut.
+      30, 12 ile topla >> iki katına çıkar tut.
+      selamla.
+      "selam" >> Ekran'daki göster.
       Ekran'daki Son tut.
-      "Merhaba" ile Ekran'daki Yazdır.
+      "Merhaba" ile Ekran'daki göster.
       Ekran'daki Son tut.
-      Ekran'daki Yenile.
-      10 >> Ekran'daki Artır tut.
-      7 >> Dis tut.
-      Konsol'a "Selam" yazdır.
-      Konsol'a (Ekran'daki Son) yazdır.
+      Ekran'daki yenile.
+      10 >> Ekran'daki artır tut.
+      7 >> dış tut.
+      Konsol'a "selam" yaz.
+      Konsol'a (Ekran'daki Son) yaz.
     `;
     const args = [
       '--module', 'cagriapp',
       '--native-manifest', nativeManifest,
-      '--native-import', 'yazdır', 'demo', 'yazdır',
+      '--native-import', 'yaz', 'demo', 'yazdır',
       '--host-ref', 'Konsol', 'sys', 'konsol', '7', 'sys:konsol',
     ];
     const built = compileStandard('cagri.ns', decls + body, 'cagri.app', args);
     const ops = parseCodeOps(built.bytes);
     assert.ok(ops.includes(0x40), 'parametreli üst düzey çağrı CALL_STATIC (0x40) üretmeli');
-    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'Ekran\'daki Yazdır çağrısı PREP_INNER/CALL_INNER üretmeli');
+    assert.ok(ops.includes(0x2b) && ops.includes(0x43), 'Ekran\'daki göster çağrısı PREP_INNER/CALL_INNER üretmeli');
     assert.ok(ops.includes(0x41), "Konsol'a ... yazdır CALL_IMPORT (0x41) üretmeli");
     verifyPackage(built.outPath);
     const run = runVm('run', [
@@ -767,33 +767,33 @@ try {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(
       extractLine(run.stdout, 'ROOT_OUTGOING:'),
-      '[42, 42, 84, 84, "Selam", "Merhaba", 811, 21]'
+      '[42, 42, 84, 84, "selam", "Merhaba", 811, 21]'
     );
     assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"selam"/);
-    assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:Selam"/);
+    assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:selam"/);
     assert.match(extractLine(run.stdout, 'ROOT_INCOMING:'), /"LOG:Merhaba"/);
 
     // `>>` ve `ile` birebir aynı baytları üretir
-    const viaShift = compileStandard('esdeger_shift.ns', decls + "30, 12 >> Topla tut.\n\"x\" >> Ekran'daki Yazdır.\n", 'esdeger_shift.app', ['--module', 'cagriapp']);
-    const viaIle = compileStandard('esdeger_shift.ns', decls + "30, 12 ile Topla tut.\n\"x\" ile Ekran'daki Yazdır.\n", 'esdeger_ile.app', ['--module', 'cagriapp']);
+    const viaShift = compileStandard('esdeger_shift.ns', decls + "30, 12 >> topla tut.\n\"x\" >> Ekran'daki göster.\n", 'esdeger_shift.app', ['--module', 'cagriapp']);
+    const viaIle = compileStandard('esdeger_shift.ns', decls + "30, 12 ile topla tut.\n\"x\" ile Ekran'daki göster.\n", 'esdeger_ile.app', ['--module', 'cagriapp']);
     assert.deepEqual(parseCodeOps(viaShift.bytes), parseCodeOps(viaIle.bytes), '>> ve ile aynı çağrı operatörüne inmeli');
 
     // Parametreli çağrıda argüman sayısı uyuşmazlığı
-    expectCompileError('arity.ns', decls + '1 >> Topla.', 'E_ARITY');
+    expectCompileError('arity.ns', decls + '1 >> topla.', 'E_ARITY');
     // Bilinmeyen fiil
     expectCompileError('unres.ns', decls + '1 >> Yok.', 'E_UNRESOLVED');
   });
 
   test('STD-13-NST-ILE-ESLEME | .nst içinde `ile with` eşlemesi: with ve >> aynı çağrı operatörü', () => {
-    const table = writeSource('ile.nst', 'ile with\noluştur create\nfiil func\n');
+    const table = writeSource('ile.nst', 'ile with\noluştur create\n');
     const decls = `
-      func create |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
+      Fiil create |topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }
       create |Ekran|: {
-        Genislik: 1.
-        func create |Artir|: Tam Sayı n { bu'daki Genislik: bu'daki Genislik + n. bu'daki Genislik tut. }
+        Genişlik: 1.
+        Fiil create |artır|: Tam Sayı n { bu'daki Genişlik: bu'daki Genişlik + n. bu'daki Genişlik tut. }
       }
     `;
-    const withSrc = decls + "30, 12 with Topla tut.\n5 with Ekran'daki Artir tut.\n30, 12 >> Topla tut.\n";
+    const withSrc = decls + "30, 12 with topla tut.\n5 with Ekran'daki artır tut.\n30, 12 >> topla tut.\n";
     const built = compileStandard('nst_with.ns', withSrc, 'nst_with.app', ['--module', 'withapp', '--table', table]);
     verifyPackage(built.outPath);
     const run = runVm('run', [built.outPath]);
@@ -802,31 +802,31 @@ try {
 
     // Aynı kaynak `ile` ile ve .nst ile birebir aynı IR
     const plain = compileStandard('nst_plain.ns',
-      decls.replaceAll('func create', 'fiil oluştur').replace('create |Ekran|', 'oluştur |Ekran|') +
-      "30, 12 ile Topla tut.\n5 ile Ekran'daki Artir tut.\n30, 12 >> Topla tut.\n",
+      decls.replaceAll('Fiil create', 'Fiil oluştur').replace('create |Ekran|', 'oluştur |Ekran|') +
+      "30, 12 ile topla tut.\n5 ile Ekran'daki artır tut.\n30, 12 >> topla tut.\n",
       'nst_plain.app', ['--module', 'withapp']);
     assert.deepEqual(parseCodeOps(plain.bytes), parseCodeOps(built.bytes));
 
     // `ile` takma adı tanımlıysa değişken adı olarak kullanılamaz
-    expectCompileError('nst_with_var.ns', 'with: 5.', 'E_PARSE', null, ['--table', table]);
+    expectCompileError('nst_with_var.ns', 'with: 5.', 'E_ÇAKIŞMA', null, ['--table', table]);
   });
 
-  test('STD-14-TEMEL-AL-VE-BOSLUKLU-NBL | `Topluyo\'yu Temel Al.`, boşluklu .nbl dışa aktarımları, canlı Nesne, E_AMBIG ve .nst', () => {
+  test('STD-14-TEMEL-AL-VE-BOSLUKLU-NBL | `Topluyo\'yu kat.`, boşluklu .nbl dışa aktarımları, canlı Nesne, E_ÇAKIŞMA ve .nst', () => {
     const topluyoLib = compileStandard(
       'topluyo_ornek.ns',
       `
-        fiil oluştur |Token Adı|: { "TOPLUYO_BOT_TOKEN" tut. }
-        fiil oluştur |Oturum Aç|: Yazı token { ("OTURUM:" + token) tut. }
-        fiil oluştur |Olay Al|: Tam Sayı sure { (sure + 1) tut. }
-        fiil oluştur |Ortak|: { "TOPLUYO_ORTAK" tut. }
+        Fiil oluştur |anahtarı al|: { "TOPLUYO_BOT_TOKEN" tut. }
+        Fiil oluştur |oturum aç|: Yazı token { ("OTURUM:" + token) tut. }
+        Fiil oluştur |olay al|: Tam Sayı sure { (sure + 1) tut. }
+        Fiil oluştur |ortak|: { "TOPLUYO_ORTAK" tut. }
       `,
       'topluyo_ornek.nbl',
       [
         '--module', 'topluyo',
-        '--export', 'Token Adı',
-        '--export', 'Oturum Aç',
-        '--export', 'Olay Al',
-        '--export', 'Ortak',
+        '--export', 'anahtarı al',
+        '--export', 'oturum aç',
+        '--export', 'olay al',
+        '--export', 'ortak',
       ]
     );
     verifyPackage(topluyoLib.outPath);
@@ -834,51 +834,51 @@ try {
     const yardimLib = compileStandard(
       'yardim_ornek.ns',
       `
-        fiil oluştur |Ortak|: { "YARDIM_ORTAK" tut. }
-        fiil oluştur |Selam|: { "MERHABA" tut. }
+        Fiil oluştur |ortak|: { "YARDIM_ORTAK" tut. }
+        Fiil oluştur |selam|: { "MERHABA" tut. }
       `,
       'yardim_ornek.nbl',
-      ['--module', 'yardim', '--export', 'Ortak', '--export', 'Selam']
+      ['--module', 'yardim', '--export', 'ortak', '--export', 'selam']
     );
     verifyPackage(yardimLib.outPath);
 
     const commonArgs = [
       '--module', 'temelalapp',
       '--reference', topluyoLib.outPath,
-      '--import', 'Topluyo.Token Adı', 'topluyo', 'Token Adı',
-      '--import', 'Topluyo.Oturum Aç', 'topluyo', 'Oturum Aç',
-      '--import', 'Topluyo.Olay Al', 'topluyo', 'Olay Al',
-      '--import', 'Topluyo.Ortak', 'topluyo', 'Ortak',
+      '--import', 'Topluyo.anahtarı al', 'topluyo', 'anahtarı al',
+      '--import', 'Topluyo.oturum aç', 'topluyo', 'oturum aç',
+      '--import', 'Topluyo.olay al', 'topluyo', 'olay al',
+      '--import', 'Topluyo.ortak', 'topluyo', 'ortak',
     ];
 
-    // 1. Both explicit `Topluyo'daki ...` and `Topluyo'yu Temel Al.` + short names + live Nesne `Ekran'ı Temel Al.`
+    // 1. Both explicit `Topluyo'daki ...` and `Topluyo'yu kat.` + short names + live Nesne `Ekran'ı kat.`
     const app = compileStandard(
       'temel_al_app.ns',
       `
-        Topluyo'yu Temel Al.
+        Topluyo'yu kat.
 
         Temel Değer: 7.
-        Anahtar1: Topluyo'daki Token Adı.
-        Anahtar2: Token Adı.
-        Oturum: "gizli" >> Oturum Aç.
-        Olay: 10 ile Olay Al.
+        Anahtar1: Topluyo'daki anahtarı al.
+        Anahtar2: anahtarı al.
+        Oturum: "gizli" >> oturum aç.
+        Olay: 10 ile olay al.
 
         oluştur |Ekran|: {
-          Genislik: 100.
-          fiil oluştur |Büyüt|: Tam Sayı fark {
-            bu'daki Genislik: bu'daki Genislik + fark.
-            bu'daki Genislik tut.
+          Genişlik: 100.
+          Fiil oluştur |büyüt|: Tam Sayı fark {
+            bu'daki Genişlik: bu'daki Genişlik + fark.
+            bu'daki Genişlik tut.
           }
         }
-        Ekran'ı Temel Al.
-        Yeni: 25 >> Büyüt.
+        Ekran'ı kat.
+        Yeni: 25 >> büyüt.
 
         Anahtar1 tut.
         Anahtar2 tut.
         Oturum tut.
         Olay tut.
         Yeni tut.
-        Genislik tut.
+        Genişlik tut.
         Temel Değer tut.
       `,
       'temel_al_app.app',
@@ -893,12 +893,12 @@ try {
     );
 
     // 2. .nst alias for `temel al`
-    const nstTable = writeSource('temel_al.nst', 'temel al kullan\n');
+    const nstTable = writeSource('temel_al.nst', 'kat kullan\n');
     const nstApp = compileStandard(
       'temel_al_nst.ns',
       `
         Topluyo'yu kullan.
-        Token Adı tut.
+        anahtarı al tut.
       `,
       'temel_al_nst.app',
       [...commonArgs, '--table', nstTable]
@@ -908,23 +908,23 @@ try {
     assert.equal(nstRun.status, 0, nstRun.stderr);
     assert.equal(extractLine(nstRun.stdout, 'ROOT_OUTGOING:'), '["TOPLUYO_BOT_TOKEN"]');
 
-    // 3. Ambiguity error when two Temel Al modules both define `Ortak`, resolved via explicit qualification
+    // 3. Ambiguity error when two kat modules both define `ortak`, resolved via explicit qualification
     const dualArgs = [
       ...commonArgs,
       '--reference', yardimLib.outPath,
-      '--import', 'Yardim.Ortak', 'yardim', 'Ortak',
-      '--import', 'Yardim.Selam', 'yardim', 'Selam',
+      '--import', 'Yardım.ortak', 'yardim', 'ortak',
+      '--import', 'Yardım.selam', 'yardim', 'selam',
     ];
     expectCompileError(
       'temel_al_ambig.ns',
-      "Topluyo'yu Temel Al.\nYardim'ı Temel Al.\nOrtak tut.\n",
-      'E_AMBIG',
+      "Topluyo'yu kat.\nYardım'ı kat.\nOrtak tut.\n",
+      'E_ÇAKIŞMA',
       null,
       dualArgs
     );
     const disambig = compileStandard(
       'temel_al_disambig.ns',
-      "Topluyo'yu Temel Al.\nYardim'ı Temel Al.\nSelam tut.\nTopluyo'daki Ortak tut.\nYardim'daki Ortak tut.\n",
+      "yardım'daki selam tut.\nTopluyo'daki ortak tut.\nYardım'daki ortak tut.\n",
       'temel_al_disambig.app',
       dualArgs
     );
@@ -934,9 +934,9 @@ try {
     assert.equal(extractLine(disRun.stdout, 'ROOT_OUTGOING:'), '["MERHABA", "TOPLUYO_ORTAK", "YARDIM_ORTAK"]');
 
     // 4. Negative checks: invalid target, missing suffix, forbidden macro name
-    expectCompileError('temel_al_pure.ns', "Sayi: 5.\nSayi'yı Temel Al.\n", 'E_TYPE');
-    expectCompileError('temel_al_nosuffix.ns', 'Topluyo Temel Al.\n', 'E_PARSE', null, commonArgs);
-    expectCompileError('temel_al_macro.ns', 'oluştur |Temel Al|: 1.\n', 'E_TAG');
+    expectCompileError('temel_al_pure.ns', "Puan: 5.\nPuan'yı kat.\n", 'E_TYPE');
+    expectCompileError('temel_al_nosuffix.ns', 'Topluyo Temel Al.\n', 'E_UNRESOLVED', null, commonArgs);
+    expectCompileError('temel_al_macro.ns', 'oluştur |kat|: 1.\n', 'E_ÇAKIŞMA');
   });
 
   console.log(`STD_E2E_SUMMARY: PASS=${passed} FAIL=${failed} TOTAL=${passed + failed}`);

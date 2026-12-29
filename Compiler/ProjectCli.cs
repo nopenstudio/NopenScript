@@ -14,6 +14,7 @@ internal sealed class ProjectManifest
     public string Name { get; set; } = "app";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Lang { get; set; }
+    public bool Strict { get; set; }
     public string Entry { get; set; } = "src/main.ns";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Table { get; set; }
@@ -80,6 +81,7 @@ internal static class ProjectCli
         {
             Name = projectName,
             Lang = null,
+            Strict = true,
             Entry = "src/main.ns",
             Table = "nopen.nst",
             LibsDir = "libs",
@@ -95,12 +97,12 @@ internal static class ProjectCli
 
         const string starterSource = """
             // NopenScript başlangıç projesi
-            oluştur |Topla|: Tam Sayı a, Tam Sayı b {
-                (a + b) tut.
+            Fiil oluştur |topla|: Tam Sayı A, Tam Sayı B {
+                (A + B) tut.
             }
 
-            oluştur |Sayac|: 10.
-            Toplam Puan: Sayac'ın değeri, 32 >> Topla.
+            oluştur |Sayaç|: 10.
+            Toplam Puan: Sayaç'ın değeri, 32 >> topla.
             Toplam Puan tut.
             "Merhaba NopenScript" tut.
             """;
@@ -120,13 +122,14 @@ internal static class ProjectCli
 
     internal static int BuildCommand(string[] args, bool printSummary = true)
     {
-        if (args.Length > 2)
+        var positionals = args.Skip(1).Where(arg => arg != "--katı").ToArray();
+        if (positionals.Length > 1 || positionals.Any(arg => arg.StartsWith("--", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("E_USAGE: Usage: nopen build [project_dir | nopen.project.json]");
+            Console.Error.WriteLine("E_USAGE: Usage: nopen build [project_dir | nopen.project.json] [--katı]");
             return 2;
         }
-        var target = args.Length == 2 ? args[1] : ".";
-        var (ok, built, errorCode) = BuildInternal(target, quiet: !printSummary);
+        var target = positionals.FirstOrDefault() ?? ".";
+        var (ok, built, errorCode) = BuildInternal(target, quiet: !printSummary, strict: args.Contains("--katı"));
         if (!ok || built is null)
             return errorCode;
         if (printSummary)
@@ -150,12 +153,16 @@ internal static class ProjectCli
     {
         string? targetArg = null;
         bool allowManifestPolicies = false;
+        bool strict = false;
         var explicitPolicies = new List<string>();
 
         for (int i = 1; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "--katı":
+                    strict = true;
+                    break;
                 case "--allow-manifest-policies":
                     allowManifestPolicies = true;
                     break;
@@ -184,7 +191,7 @@ internal static class ProjectCli
         }
 
         var target = targetArg ?? ".";
-        var (ok, built, errorCode) = BuildInternal(target, quiet: true);
+        var (ok, built, errorCode) = BuildInternal(target, quiet: true, strict: strict);
         if (!ok || built is null)
             return errorCode;
 
@@ -275,7 +282,7 @@ internal static class ProjectCli
         return proc.ExitCode;
     }
 
-    private static (bool Ok, BuiltProject? Built, int ExitCode) BuildInternal(string target, bool quiet)
+    private static (bool Ok, BuiltProject? Built, int ExitCode) BuildInternal(string target, bool quiet, bool strict)
     {
         var manifestPath = ResolveManifestPath(target);
         if (manifestPath is null || !File.Exists(manifestPath))
@@ -426,9 +433,9 @@ internal static class ProjectCli
                 if (exportNames.Length == 0)
                     continue;
 
-                var exportSet = exportNames.Select(e => e.CanonicalName).ToHashSet(StringComparer.Ordinal);
+                var exportSet = exportNames.Select(e => CanonicalNames.CanonicalSpelling(e.CanonicalName)).ToHashSet(StringComparer.Ordinal);
                 var libProviders = CompilationProviders.Resolve(modName, libOutputs, [], entryImports);
-                var compiledLib = V07Compiler.Compile(libSrc, modName, libProviders, exportSet, optimize: true, table: operatorTable);
+                var compiledLib = V07Compiler.Compile(libSrc, modName, libProviders, exportSet, optimize: true, table: operatorTable, strict: strict || manifest.Strict);
                 PrintWarnings(compiledLib.Warnings);
                 if (compiledLib.Errors.Count != 0)
                 {
@@ -446,7 +453,7 @@ internal static class ProjectCli
                 libOutputs.Add(nblPath);
 
                 foreach (var (rawName, canonName) in exportNames)
-                    entryImports.Add(new ImportSelection(1, rawName, modName, canonName));
+                    entryImports.Add(new ImportSelection(1, rawName, modName, CanonicalNames.CanonicalSpelling(canonName)));
             }
         }
 
@@ -509,7 +516,7 @@ internal static class ProjectCli
         var providers = CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,
             hostRefSelections: hostRefs);
 
-        var compiled = V07Compiler.Compile(entrySrc, appModule, providers, exports: null, optimize: true, table: operatorTable);
+        var compiled = V07Compiler.Compile(entrySrc, appModule, providers, exports: null, optimize: true, table: operatorTable, strict: strict || manifest.Strict);
         PrintWarnings(compiled.Warnings);
         if (compiled.Errors.Count != 0)
         {
@@ -534,6 +541,8 @@ internal static class ProjectCli
             if (tokens[i].Kind != V07TokenKind.Identifier || tokens[i].Canonical is not { } w) continue;
             if (w == "bas" && !existingLocals.Contains("bas") && seen.Add("bas"))
                 result.Add(new(2, "bas", "demo", "bas"));
+            else if (w == "yaz" && !existingLocals.Contains("yaz") && seen.Add("yaz"))
+                result.Add(new(2, "yaz", "demo", "yazdır"));
             else if (w == "yazdır" && !existingLocals.Contains("yazdır") && seen.Add("yazdır"))
                 result.Add(new(2, "yazdır", "demo", "yazdır"));
             else if (w == "sayıyazdır" && !existingLocals.Contains("sayıyazdır") && seen.Add("sayıyazdır"))

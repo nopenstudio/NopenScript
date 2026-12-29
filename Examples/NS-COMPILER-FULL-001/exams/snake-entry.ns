@@ -1,9 +1,6 @@
-oluştur |Saha|: {
-    oluştur |Konum|.
-    Konum: [2, 3].
-}
-X: ((2 ile 3)ın Adim)_1_.
-X_1_ tut.
-X_2_ tut.
-((9)ın Sinir)_1_ ise { "Sınır" tut. }
-Saha daki Konum in tut.
+Nesne oluştur Saha: { Konum: [2, 3]. }
+Yeni: 2, 3 >> ilerle.
+Yeni₁ tut.
+Yeni₂ tut.
+(9 >> sınırda) ise { "Sınır" tut. }
+Saha'daki Konum tut.

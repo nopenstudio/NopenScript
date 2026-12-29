@@ -82,27 +82,28 @@ var tests = new (string Name, Action Run)[]
         }
         finally { CultureInfo.CurrentCulture = original; }
     }),
-    ("core keywords including single-word sil and independent fiil + oluştur", () =>
+    ("core keywords including single-word sil and kat and oluştur", () =>
     {
-        var r = Lex("oluştur fiil sil ise tekrarla tut değil Doğru Yanlış ile bu");
+        var r = Lex("oluştur kat sil ise tekrarla tut değil Doğru Yanlış ile bu");
         Kinds(r,
-            V07TokenKind.KwOlustur, V07TokenKind.KwFiil, V07TokenKind.KwSil,
+            V07TokenKind.KwOlustur, V07TokenKind.KwKat, V07TokenKind.KwSil,
             V07TokenKind.KwIse, V07TokenKind.KwTekrarla, V07TokenKind.KwTut,
             V07TokenKind.KwDegil, V07TokenKind.KwDogru, V07TokenKind.KwYanlis,
             V07TokenKind.KwIle, V07TokenKind.KwBu);
         Eq(true, V07Lexer.IsCoreKeyword("sil"));
         Eq(true, V07Lexer.IsCoreKeyword("oluştur"));
-        Eq(true, V07Lexer.IsCoreKeyword("fiil"));
+        Eq(false, V07Lexer.IsCoreKeyword("fiil"));
+        Eq(true, V07Lexer.IsCoreKeyword("kat"));
         Eq(false, V07Lexer.IsCoreKeyword("yok"));
         Eq(false, V07Lexer.IsCoreKeyword("et"));
     }),
-    ("Macro Name lexeme, reserved keywords, and malformed boundaries", () =>
+    ("Macro Name lexeme and malformed boundaries", () =>
     {
         var r = Lex("oluştur |Konsol\t  Paneli|.");
         Kinds(r, V07TokenKind.KwOlustur, V07TokenKind.MacroName, V07TokenKind.Dot);
         Eq("konsol paneli", r.Tokens[1].Canonical);
         Eq("|Konsol\t  Paneli|", Raw(r, 1));
-        foreach (var invalid in new[] { "||", "| İç |", "|İç\nAd|", "|i_1|", "|A₁|", "|A", "|sil|", "|Toplam sil|" })
+        foreach (var invalid in new[] { "||", "| İç |", "|İç\nAd|", "|A₁|", "|A" })
             Diagnostic("E_TAG", () => Lex(invalid));
         Diagnostic("E_TAG", () => Lex("|Ali'nin Evi|"));
         Diagnostic("E_TAG", () => Lex("|Ali’nin Evi|"));
@@ -198,31 +199,31 @@ var tests = new (string Name, Action Run)[]
             V07TokenKind.IntegerLiteral, V07TokenKind.Dot,
             V07TokenKind.Identifier, V07TokenKind.Apostrophe, V07TokenKind.Identifier, V07TokenKind.KwSil, V07TokenKind.Dot);
     }),
-    (".nst N-way mapping (including 250 aliases) and independent fiil + oluştur", () =>
+    (".nst N-way mapping (including 250 aliases) and kat and oluştur", () =>
     {
         var sb = new StringBuilder();
         sb.AppendLine("# N-yönlü eşleme tablosu");
         sb.AppendLine("oluştur create");
         sb.AppendLine("oluştur yap");
-        sb.AppendLine("fiil func");
+        sb.AppendLine("kat include");
         sb.AppendLine("sil destroy");
         sb.AppendLine("sil kaldir");
         sb.AppendLine("ise if");
         sb.AppendLine("tekrarla repeat");
         sb.AppendLine("tut return");
         sb.AppendLine("değil not");
-        sb.AppendLine("Doğru true");
-        sb.AppendLine("Yanlış false");
+        sb.AppendLine("doğru true");
+        sb.AppendLine("yanlış false");
         for (int i = 0; i < 250; i++)
             sb.AppendLine($"oluştur alias{i}");
 
         var table = ParseTable(sb.ToString());
         Eq(261, table.Count);
 
-        var r = Lex("oluştur create yap alias0 alias249 fiil func sil destroy kaldir ise if tekrarla repeat tut return değil not Doğru true Yanlış false", table);
+        var r = Lex("oluştur create yap alias0 alias249 kat include sil destroy kaldir ise if tekrarla repeat tut return değil not Doğru true Yanlış false", table);
         Kinds(r,
             V07TokenKind.KwOlustur, V07TokenKind.KwOlustur, V07TokenKind.KwOlustur, V07TokenKind.KwOlustur, V07TokenKind.KwOlustur,
-            V07TokenKind.KwFiil, V07TokenKind.KwFiil,
+            V07TokenKind.KwKat, V07TokenKind.KwKat,
             V07TokenKind.KwSil, V07TokenKind.KwSil, V07TokenKind.KwSil,
             V07TokenKind.KwIse, V07TokenKind.KwIse,
             V07TokenKind.KwTekrarla, V07TokenKind.KwTekrarla,
@@ -232,22 +233,19 @@ var tests = new (string Name, Action Run)[]
             V07TokenKind.KwYanlis, V07TokenKind.KwYanlis);
 
         // .nst binders are reserved keywords and cannot be used inside macro names
-        Diagnostic("E_TAG", () => Lex("create |create|: 1.", table));
-        Diagnostic("E_TAG", () => Lex("oluştur |Toplam return|: 1.", table));
-        Diagnostic("E_TAG", () => Lex("func yap |destroy|: {}", table));
     }),
     (".nst strict negative checks: exact collision message, column count, apostrophe, unknown canonical operator", () =>
     {
         // Duplicate binder for same operator
-        Diagnostic("E_TABLE", () => ParseTable("oluştur create\noluştur create\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("oluştur create\noluştur create\n"), NstTable.DuplicateOperatorMessage);
         // Duplicate binder across different operators
-        Diagnostic("E_TABLE", () => ParseTable("oluştur yap\nsil yap\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("oluştur yap\nsil yap\n"), NstTable.DuplicateOperatorMessage);
         // Case-folded duplicate binder
-        Diagnostic("E_TABLE", () => ParseTable("oluştur Create\noluştur create\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("oluştur Create\noluştur create\n"), NstTable.DuplicateOperatorMessage);
         // Binder colliding with any canonical operator
-        Diagnostic("E_TABLE", () => ParseTable("oluştur oluştur\n"), NstTable.DuplicateOperatorMessage);
-        Diagnostic("E_TABLE", () => ParseTable("oluştur tut\n"), NstTable.DuplicateOperatorMessage);
-        Diagnostic("E_TABLE", () => ParseTable("sil Doğru\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("oluştur oluştur\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("oluştur tut\n"), NstTable.DuplicateOperatorMessage);
+        Diagnostic("E_ÇAKIŞMA", () => ParseTable("sil Doğru\n"), NstTable.DuplicateOperatorMessage);
         // Wrong column counts (1 column or 3 columns)
         Diagnostic("E_TABLE", () => ParseTable("oluştur\n"));
         Diagnostic("E_TABLE", () => ParseTable("oluştur create extra\n"));

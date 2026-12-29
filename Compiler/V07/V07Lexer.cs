@@ -49,7 +49,7 @@ public sealed class V07Lexer
         kind = canonical switch
         {
             "oluştur" => V07TokenKind.KwOlustur,
-            "fiil" => V07TokenKind.KwFiil,
+            "kat" => V07TokenKind.KwKat,
             "sil" => V07TokenKind.KwSil,
             "ise" => V07TokenKind.KwIse,
             "değil" => V07TokenKind.KwDegil,
@@ -149,7 +149,7 @@ public sealed class V07Lexer
     }
 
     private static bool IsApostropheHost(V07TokenKind kind) => kind is
-        V07TokenKind.Identifier or V07TokenKind.KwBu or V07TokenKind.RightParen or
+        V07TokenKind.Identifier or V07TokenKind.MacroName or V07TokenKind.KwBu or V07TokenKind.RightParen or
         V07TokenKind.SubscriptDigits or V07TokenKind.Underscore or
         V07TokenKind.KwDogru or V07TokenKind.KwYanlis;
 
@@ -158,41 +158,36 @@ public sealed class V07Lexer
         var first = cursor;
         ReadWord();
         var canonical = Unicode15.Canonicalize(text[first..cursor]);
-        if (canonical == "temel" && TryConsumeSameLineSecondWord("al"))
-            return new(V07TokenKind.KwTemelAl, new(start, Position), "temel al", AdjacentToPrevious: adjacent);
-        if (!TryResolveCoreKeyword(canonical, out var kind) && !table.TryResolve(canonical, out kind))
-            kind = V07TokenKind.Identifier;
+        var raw = text[first..cursor];
+        if ((!string.Equals(raw.Normalize(NormalizationForm.FormC), canonical, StringComparison.Ordinal) &&
+             canonical is not ("doğru" or "yanlış")) ||
+            (!TryResolveCoreKeyword(canonical, out _) && !table.ContainsAlias(canonical)))
+            return new(V07TokenKind.Identifier, new(start, Position), canonical, AdjacentToPrevious: adjacent);
+        if (!TryResolveCoreKeyword(canonical, out var kind))
+            table.TryResolve(canonical, out kind);
         return new(kind, new(start, Position), canonical, AdjacentToPrevious: adjacent);
-    }
-
-    private bool TryConsumeSameLineSecondWord(string expectedCanonical)
-    {
-        int p = cursor;
-        while (p < text.Length && text[p] is ' ' or '\t')
-            p++;
-        if (p == cursor || p >= text.Length || !Unicode15.IsLetter(Rune.GetRuneAt(text, p)))
-            return false;
-        int wordStart = p;
-        while (p < text.Length)
-        {
-            var r = Rune.GetRuneAt(text, p);
-            if (p == wordStart ? !Unicode15.IsLetter(r) : !Unicode15.IsContinuation(r))
-                break;
-            p += r.Utf16SequenceLength;
-        }
-        // If immediately followed by an attached apostrophe (e.g. `Temel Al'ın değeri`), keep as identifier.
-        if (p < text.Length && text[p] is '\'' or '\u2019')
-            return false;
-        if (Unicode15.Canonicalize(text[wordStart..p]) != expectedCanonical)
-            return false;
-        while (cursor < p)
-            Advance();
-        return true;
     }
 
     private void ReadWord()
     {
-        do Advance(); while (cursor < text.Length && Unicode15.IsContinuation(CurrentRune));
+        do Advance(); while (cursor < text.Length &&
+            (Unicode15.IsContinuation(CurrentRune) || IsNameUnderscore()));
+    }
+
+    private bool IsNameUnderscore()
+    {
+        if (Peek() != '_' || cursor + 1 >= text.Length ||
+            !Unicode15.IsLetter(Rune.GetRuneAt(text, cursor + 1)))
+            return false;
+
+        // A closing underscore on the same statement distinguishes selectors
+        // such as A_i+1_ from underscore spellings such as Ad_Parçası.
+        for (int pos = cursor + 2; pos < text.Length && text[pos] is not
+             ('\r' or '\n' or '.' or ':' or ';' or '}' or '|' or '"' or '\''); pos++)
+            if (text[pos] == '_' && (pos + 1 == text.Length ||
+                !Unicode15.IsContinuation(Rune.GetRuneAt(text, pos + 1))))
+                return false;
+        return true;
     }
 
     private V07Token ReadMacroName(SourcePosition start, bool adjacent)
@@ -201,21 +196,15 @@ public sealed class V07Lexer
         var canonical = new StringBuilder();
         while (cursor < text.Length && Unicode15.IsLetter(CurrentRune))
         {
-            var wordStart = Position;
             var first = cursor;
-            ReadWord();
+            do Advance(); while (cursor < text.Length && (Unicode15.IsContinuation(CurrentRune) || Peek() == '_'));
             var word = Unicode15.Canonicalize(text[first..cursor]);
-            if (IsReservedKeyword(word, table))
-                throw Error("E_TAG", $"Ayrılmış anahtar kelime ('{word}') değişken veya nesne adında kullanılamaz.", wordStart);
             if (canonical.Length != 0)
                 canonical.Append(' ');
             canonical.Append(word);
             if (Peek() == '|')
             {
                 var full = canonical.ToString();
-                if (full == "temel al" || full.StartsWith("temel al ", StringComparison.Ordinal) ||
-                    full.EndsWith(" temel al", StringComparison.Ordinal) || full.Contains(" temel al ", StringComparison.Ordinal))
-                    throw Error("E_TAG", "Ayrılmış operatör ('temel al') değişken veya nesne adında kullanılamaz.", start);
                 Advance();
                 return new(V07TokenKind.MacroName, new(start, Position), full, AdjacentToPrevious: adjacent);
             }

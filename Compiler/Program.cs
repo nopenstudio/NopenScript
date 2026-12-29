@@ -9,7 +9,7 @@ namespace Nopen.Compiler;
 
 internal static class Program
 {
-    private const string Version = "0.0.0-foundation";
+    private const string Version = "2.0.0";
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -25,6 +25,7 @@ internal static class Program
           nopen validate|diagnostics <source.ns> [options]
           nopen inspect-library <file.nbl>
         Options (explicit, no automatic provider discovery):
+          --katı                            treat every warning as a compilation error
           --table <file.nst>                 optional N-way operator replacement table (.nst)
           --module <name>                    default main
           --reference <file.nbl>             repeat for all linked library dependencies
@@ -50,6 +51,7 @@ internal static class Program
         internal string? TablePath { get; set; }
         internal string Module { get; set; } = "main";
         internal bool Optimize { get; set; }
+        internal bool Strict { get; set; }
         internal bool TrustedLibrary { get; set; }
         internal List<string> Libraries { get; } = [];
         internal List<string> Natives { get; } = [];
@@ -93,6 +95,12 @@ internal static class Program
             var options = Parse(args);
             return Execute(options);
         }
+        catch (SourceException e)
+        {
+            var d = e.Diagnostic;
+            Report(d.SourceName, d.Span, "source", d.Code, d.Message);
+            return 1;
+        }
         catch (UsageException e)
         {
             Console.Error.WriteLine("E_USAGE: " + e.Message);
@@ -106,7 +114,7 @@ internal static class Program
                 {
                     new
                     {
-                        languageVersion = "1.0",
+                        languageVersion = "2.0",
                         stage = e.Stage,
                         code = e.Code,
                         severity = "error",
@@ -151,6 +159,7 @@ internal static class Program
                 case "-o":
                     if (result.Output is not null) throw new UsageException("Duplicate output.");
                     result.Output = Path.GetFullPath(Next()); break;
+                case "--katı": result.Strict = true; break;
                 case "--table":
                     if (result.TablePath is not null) throw new UsageException("Duplicate --table option.");
                     result.TablePath = Path.GetFullPath(Next()); break;
@@ -222,7 +231,7 @@ internal static class Program
                 throw new UsageException("Duplicate canonical export name.");
 
             var compiled = V07Compiler.Compile(source, options.Module, provider, exports, options.Optimize,
-                options.Primitives, options.TrustedLibrary, operatorTable);
+                options.Primitives, options.TrustedLibrary, operatorTable, options.Strict);
 
             if (options.Command == "diagnostics")
             {
@@ -283,7 +292,7 @@ internal static class Program
 
     private static object FormatDiagnostic(V07Diagnostic d) => new
     {
-        languageVersion = "1.0",
+        languageVersion = "2.0",
         stage = d.Stage,
         code = d.Code,
         severity = d.Severity == V07DiagnosticSeverity.Warning ? "warning" : "error",

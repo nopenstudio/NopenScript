@@ -1,8 +1,7 @@
-oluştur |A|. oluştur |B|. oluştur |C|. oluştur |D|.
-A: ((7)ın NblF)_1_.
-B: ((A in ile 25)u NatF)_1_.
-C: ((4 ile 2)ın Hesap)_1_.
-D: (("oturum_42")ın Yazdır)_1_.
-B in tut.
-C in tut.
-D in tut.
+İlk: 7 >> ekle.
+Toplam: İlk, 25 >> hesap.
+İşlem: 4, 2 >> hesap.
+Yankı: "oturum_42" >> yaz.
+Toplam tut.
+İşlem tut.
+Yankı tut.

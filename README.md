@@ -2,84 +2,68 @@
 
 NopenScript, C# (.NET 10) derleyicisine (`Compiler/`) ve C11 sanal makinesi / gömülebilir çalışma zamanına (`Runtime/`) sahip, **ABI 1.1** baytkod (`.app` / `.nbl`) hedefleyen doğal Türkçe derlemeli programlama dilidir.
 
-Tüm `.ns` kaynak dosyaları tek bir birleşik NopenScript standardıyla derlenir.
+Dil ön yüzü NopenScript v2 sözdizimini kullanır. Derlenen `.app` ve `.nbl` dosyaları ABI 1.1 biçimindedir.
 
-## Hızlı Bakış
+## Başlangıç
 
 ```nopenscript
-// Gömülü operatörler her zaman küçük harfle başlar.
-// `bas` ekrana anında yazar, otomatik satır atlamaz.
-"Merhaba " >> bas.
-"Dünya!\n" >> bas.
-
-// `yazdır` ekrana yazar ve satır atlar.
-"NopenScript hazır." >> yazdır.
-
-// Değişkenler ve fiiller boşluklu doğal Türkçe ile yazılır.
-oluştur |Topla|: Tam Sayı a, Tam Sayı b {
-    (a + b) tut.
+Fiil oluştur topla: Tam A, Tam B {
+    (A + B) tut.
 }
-30, 12 >> Topla tut.
+
+Sayı oluştur Sayaç: 12.
+30, Sayaç'ın değeri >> topla tut.
 ```
 
-## NopenScript Kodlama Tertibi ve Dil Anayasası
+Nesne ve şablon adları büyük harfle, fiil adları küçük harfle başlar. Adlarda Türkçe karakterler ve doğal kelime araları kullanılır. `oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile` ve `kat` tek kelimeli operatörlerdir. Kapsama kütüphane eklemek için `Matematik'i kat.` yazın. [Dil anayasası](AGENTS.md)
 
-Bu depoda ve tüm Nopen Studio projelerinde aşağıdaki kurallar bağlayıcıdır (ayrıntılı yapay zekâ ve geliştirici kılavuzu için [AGENTS.md](AGENTS.md)):
+`Fiil` ve diğer türlerden sonra `oluştur` gerekir. `|Sayaç|` ile `Sayaç` aynı adı bildirir. `30, 12 ile topla` ve `30, 12 >> topla` aynı çağrıyı yapar. Parantezler ifadeleri gruplar. Parantezli çağrılar `E_CALL_SYNTAX` alır.
 
-1. **Gömülü Operatör Kanunu:** Tüm gömülü operatörler **küçük harfle** başlar:
-   - Çekirdek operatörler: `oluştur`, `fiil`, `sil`, `ise`, `değil`, `tekrarla`, `tut`, `ile`, `bu`, `temel al`
-   - Gömülü G/Ç operatörleri: `bas` (anında ekrana yazar, otomatik satır atlamaz), `yazdır` (satır atlayarak yazar), `sayıyazdır`, `satıroku`, `yazıyaçevir`
-2. **Boşluklu Doğal Türkçe (Kural A):** Geliştirici yüzeyinde bitişik `PascalCase`/`camelCase` (`İstekOluştur`, `MetinGönder`) kullanılmaz; doğrusu `İstek Oluştur`, `Metin Gönder` biçimindedir.
-3. **Eksiksiz Türkçe Karakter (Kural B):** ASCII bozması (`BAGLANDI`, `zaman_asimi`, `Sayac`) yasaktır; doğrusu `BAĞLANDI`, `zaman aşımı`, `Sayaç`.
-4. **Alt Çizgisiz Yüzey (Kural C):** Geliştirici yüzeyinde `snake_case` yasaktır; haricî protokol alanları yalnızca `// @wire` işaretli kapalı iç katmanda kalır.
+Standart konsol sağlayıcısını kullanan projelerde `"Merhaba" >> yaz.` satır sonu ekler ve `"Merhaba " >> bas.` aynı satırda kalır. Açık native bağlamada kaynak adı `yaz`, ABI sembolü `yazdır` olarak seçilir.
 
-## Temel Dil Modeli: Nesne – Veri – Operatör
+## Tekli şablon mirası
 
-1. **Veri (Pure Data)** — `:` ile bağlanan değer değişkenleri (`Toplam Puan: 42.`, `Kullanıcı Adı: "Ali".`). Çok sözcüklü Türkçe adlar desteklenir; değişken, nesne veya parametre adlarında kesme işareti (`'` / `’`) yasaktır.
-2. **Nesne (Live Object)** — `oluştur |Ad|.` / `oluştur |Ad|: <değer>.` / `oluştur |Ad|: { ... }` ile oluşturulan durumlu varlıklar ve `fiil oluştur |Fiil|: ... { ... }` ile tanımlanan iç fiiller. Beş kesme ekiyle erişilir (`'in değeri` Okuma, `'daki`/`'taki` Giriş, `'a`/`'e` Aktarım, `'ı`/`'i`/`'u`/`'ü` Yapılandırma, `'dan`/`'den` İç Çağrı) ve `sil` operatörüyle yok edilir (`Panel'i sil.` → ABI 1.1 `DESTROY 0x15`).
-3. **Operatör (Operator)** — Sözcük çözümleyicideki küçük harfli temel anahtar sözcükler (`oluştur`, `fiil`, `sil`, `ise`, `değil`, `tekrarla`, `tut`, `ile`, `bu`, `temel al`, `bas`, `yazdır`, `satıroku`, `sayıyazdır`, `yazıyaçevir`).
+```nopenscript
+Düğme oluştur Kırmızı Düğme: {
+    Renk: "Kırmızı".
+}
 
-## Çağrı Sözleşmesi (`>>` / `ile`) ve `temel al`
+Pencere oluştur Ekran: {
+    Tablo oluştur Reçete: {
+        Sağ Alt Köşe >> sabitle.
+        120 >> yükselt.
+        60 >> genişlet.
+        İçerik: [][]
+    }
+    Kırmızı Düğme oluştur Gönder: { Başlık: "Gönder". }
+}
 
-**`oluştur` türü sağ taraftan belirler** (`[TÜR] oluştur |İSİM|: DEĞER.`):
+Ekran'daki Gönder'deki Renk tut.
+```
 
-| Kaynak | Sonuç |
-| --- | --- |
-| `oluştur \|Sayaç\|: 0.` | `Tam Sayı` |
-| `oluştur \|Ad\|: "Ali".` | `Yazı` |
-| `oluştur \|Topla\|: Tam Sayı a, Tam Sayı b { ... }` | `Fiil` (parametreli blok) |
-| `oluştur \|Ekran\|: { ... }` | `Nesne` (parametresiz blok) |
-| `fiil oluştur \|Selamla\|: { ... }` | parametresiz `Fiil` |
+Her şablon örneği miras alanlarını ve fiillerini kendi kapsamında alır. `İçerik: [][]` ilk satırı boş olan bir iç içe liste oluşturur. Blokta oluşturulan nesnelere `'daki` ile üst nesne üzerinden erişilir. Çakışan bildirim ve birden fazla üst şablon derlemeyi durdurur.
 
-- **Yalnızca `Fiil` çalıştırılır.** Bir `Nesne` doğrudan çalıştırılamaz (`E_NOT_CALLABLE`).
-- **Parantezli çağrı (`func(a, b)`) yasaktır (`E_PARSE`).** Parantezler yalnızca ifade gruplar (`(a + b)`). Çağrılar `30, 12 >> Topla tut.` veya `30, 12 ile Topla tut.` biçiminde soldan sağa zincirlenir.
-- **`bas` vs `yazdır`:**
-  - `"Merhaba " >> bas.` ve `"Dünya" >> bas.` aynı satırda birleşik `Merhaba Dünya` çıktısı üretir (otomatik satır atlamaz).
-  - `"Merhaba Dünya" >> yazdır.` çıktıyı yazar ve satır atlar.
-- **`temel al` operatörü:** Sürekli `Topluyo'daki ...` veya `HTTP'deki ...` yazmamak için modül/kütüphane/nesne kapsamını açar: `Topluyo'yu temel al.` (büyük harfli yazım da geriye dönük uyumluluk için desteklenir). Çoklu kapsam çakışmaları `E_AMBIG` ile derleme anında yakalanır.
-- **Boşluklu Yerel Fiil Desteği:** `HTTP'deki İstek Oluştur`, `Sıkıştırma'daki Zip Oluştur`, `Koleksiyon'daki Sözlük'teki Sil` gibi `Oluştur`/`Sil` içeren çok sözcüklü yerel fiiller ayrıştırıcı ve bağlayıcı tarafından doğrudan desteklenir.
+## Uyarılar ve `--katı`
 
-## `.nst` — Nopen Script Tablosu (Çok Yönlü Operatör Eşleme)
+Adın yanlış harf büyüklüğü, yalnızca harf büyüklüğüyle ayrılan adlar ve kısa Türkçe adlandırma kusurları varsayılan derlemede uyarı olarak gösterilir. `--katı` ya da `nopen.project.json` içindeki `"strict": true` bunları hataya dönüştürür.
 
-`.nst` dosyası, NopenScript'in küçük harfli kanonik operatörlerine isteğe bağlı tek sözcüklü takma adlar ekler:
+```sh
+dotnet Compiler/bin/Release/net10.0/Nopen.Compiler.dll compile Örnek.ns -o Örnek.app --katı
+```
+
+`E_ÇAKIŞMA` ilk ve çakışan bildirimlerin konumlarını gösterir. Eksik `oluştur` için `E_TUR_OLUSTUR`, nesneyi çağırma için `E_NOT_CALLABLE`, çoklu miras için `E_COKLU_MIRAS` ve uygunsuz atama için `E_TYPE` kullanılır.
+
+## `.nst` operatör eşlemeleri
 
 ```text
-# Her etkin satır tam 2 alandan oluşur: <kanonik_operatör> <takma_ad>
-oluştur create
 oluştur yap
-fiil func
-sil destroy
-tut return
-ise if
-değil not
-tekrarla repeat
-ile with
-temel al use
+sil kaldır
+tut dön
+ile bağla
+kat ekle
 ```
 
-- Orijinal Türkçe operatörler her zaman geçerli kalır; aynı operatöre birden fazla takma ad bağlanabilir.
-- Çakışan takma adlar `İki aynı operatör adı bulunamaz` hatasıyla derlemeyi durdurur.
-- `nopen.project.json` içinde `"table": "nopen.nst"` ile proje genelinde (kütüphaneler dâhil) uygulanır; tüm yollar proje kökü dışına taşma (`..`) ve sembolik bağ kaçışına karşı korunur (`E_SECURITY`).
+Her satır bir kanonik operatör ve bir takma ad taşır. Proje manifestinde `"table": "nopen.nst"` ile tablo kaynaklara ve kütüphanelere uygulanır. Çakışan takma adlar `E_ÇAKIŞMA` alır. Proje yolları kök dizini dışına taşamaz.
 
 ## Bileşenler
 

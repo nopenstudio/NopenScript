@@ -14,14 +14,22 @@ public sealed class NstTable
 {
     public const string DuplicateOperatorMessage = "İki aynı operatör adı bulunamaz";
 
-    public static readonly NstTable Empty = new(ImmutableDictionary<string, V07TokenKind>.Empty);
+    public static readonly NstTable Empty = new(ImmutableDictionary<string, V07TokenKind>.Empty, "", ImmutableDictionary<string, SourceSpan>.Empty);
 
     private readonly ImmutableDictionary<string, V07TokenKind> bindings;
 
-    private NstTable(ImmutableDictionary<string, V07TokenKind> bindings)
+    private readonly ImmutableDictionary<string, SourceSpan> locations;
+    internal string SourceName { get; }
+
+    private NstTable(ImmutableDictionary<string, V07TokenKind> bindings, string sourceName,
+        ImmutableDictionary<string, SourceSpan> locations)
     {
         this.bindings = bindings;
+        this.locations = locations;
+        SourceName = sourceName;
     }
+
+    internal bool TryGetLocation(string alias, out SourceSpan span) => locations.TryGetValue(alias, out span);
 
     public int Count => bindings.Count;
 
@@ -43,6 +51,7 @@ public sealed class NstTable
         ArgumentNullException.ThrowIfNull(source);
         var text = source.Text;
         var builder = ImmutableDictionary.CreateBuilder<string, V07TokenKind>(StringComparer.Ordinal);
+        var locations = ImmutableDictionary.CreateBuilder<string, SourceSpan>(StringComparer.Ordinal);
 
         int cursor = source.BomLength == 0 ? 0 : 1;
         int byteOffset = source.BomLength;
@@ -90,74 +99,58 @@ public sealed class NstTable
             }
 
             var rawLine = text[lineStartCursor..lineEndCursor];
-            ParseLine(rawLine, lineSpan, source.Name, builder);
+            ParseLine(rawLine, lineSpan, source.Name, builder, locations);
             lineNumber++;
         }
 
-        return builder.Count == 0 ? Empty : new NstTable(builder.ToImmutable());
+        return builder.Count == 0 ? Empty : new NstTable(builder.ToImmutable(), source.Name, locations.ToImmutable());
     }
 
     private static void ParseLine(
         string rawLine,
         SourceSpan lineSpan,
         string sourceName,
-        ImmutableDictionary<string, V07TokenKind>.Builder builder)
+        ImmutableDictionary<string, V07TokenKind>.Builder builder,
+        ImmutableDictionary<string, SourceSpan>.Builder locations)
     {
         var trimmed = rawLine.Trim(' ', '\t');
         if (trimmed.Length == 0 || trimmed[0] == '#')
             return;
 
         var fields = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-        V07TokenKind targetKind;
-        string rawBinder;
-        if (fields.Length == 3 &&
-            Unicode15.Canonicalize(fields[0]) == "temel" &&
-            Unicode15.Canonicalize(fields[1]) == "al")
-        {
-            ValidateSingleWord(fields[0], "Kanonik operatör", sourceName, lineSpan);
-            ValidateSingleWord(fields[1], "Kanonik operatör", sourceName, lineSpan);
-            rawBinder = fields[2];
-            ValidateSingleWord(rawBinder, "Bağlayıcı", sourceName, lineSpan);
-            targetKind = V07TokenKind.KwTemelAl;
-        }
-        else if (fields.Length == 2)
-        {
-            var rawOp = fields[0];
-            rawBinder = fields[1];
+        if (fields.Length != 2)
+            throw new SourceException(new("E_TABLE", "Bir kanonik operatör ve bir bağlayıcı bekleniyor.",
+                sourceName, lineSpan));
 
-            ValidateSingleWord(rawOp, "Kanonik operatör", sourceName, lineSpan);
-            ValidateSingleWord(rawBinder, "Bağlayıcı", sourceName, lineSpan);
-
-            var canonOp = Unicode15.Canonicalize(rawOp);
-            if (!V07Lexer.TryResolveCoreKeyword(canonOp, out targetKind))
-            {
-                throw new SourceException(new(
-                    "E_TABLE",
-                    $"Bilinmeyen kanonik operatör: '{rawOp}'.",
-                    sourceName,
-                    lineSpan));
-            }
-        }
+        var op = fields[0];
+        var binder = fields[1];
+        ValidateSingleWord(binder, "Bağlayıcı", sourceName, lineSpan);
+        V07TokenKind kind;
+        if (op == ">>")
+            kind = V07TokenKind.KwIle;
         else
         {
-            throw new SourceException(new(
-                "E_TABLE",
-                $"Geçersiz .nst satırı: tam olarak 2 alan (<kanonik_operatör> <bağlayıcı>) bekleniyor, {fields.Length} alan bulundu.",
-                sourceName,
-                lineSpan));
+            ValidateSingleWord(op, "Kanonik operatör", sourceName, lineSpan);
+            if (op != Unicode15.Canonicalize(op) || !V07Lexer.TryResolveCoreKeyword(op, out kind))
+                throw new SourceException(new("E_TABLE", $"Bilinmeyen kanonik operatör: '{op}'.", sourceName, lineSpan));
         }
 
-        var canonBinder = Unicode15.Canonicalize(rawBinder);
-        if (V07Lexer.IsCoreKeyword(canonBinder) || builder.ContainsKey(canonBinder))
+        var key = Unicode15.Canonicalize(binder);
+        int column = rawLine.LastIndexOf(binder, StringComparison.Ordinal);
+        var start = new SourcePosition(lineSpan.Start.ByteOffset + Encoding.UTF8.GetByteCount(rawLine.AsSpan(0, column)),
+            lineSpan.Start.Line, 1 + rawLine[..column].EnumerateRunes().Count());
+        var span = new SourceSpan(start, new(start.ByteOffset + Encoding.UTF8.GetByteCount(binder),
+            start.Line, start.Column + binder.EnumerateRunes().Count()));
+        if (V07Lexer.IsCoreKeyword(key) || locations.TryGetValue(key, out _))
         {
-            throw new SourceException(new(
-                "E_TABLE",
-                DuplicateOperatorMessage,
-                sourceName,
-                lineSpan));
+            var first = locations.TryGetValue(key, out var prior)
+                ? $"{sourceName}:{prior.Start.Line}:{prior.Start.Column}" : "<yerleşik>:1:1";
+            throw new SourceException(new("E_ÇAKIŞMA", $"{DuplicateOperatorMessage}. İlk tanım {first}.",
+                sourceName, span));
         }
 
-        builder.Add(canonBinder, targetKind);
+        builder.Add(key, kind);
+        locations.Add(key, span);
     }
 
     private static void ValidateSingleWord(string word, string label, string sourceName, SourceSpan span)
