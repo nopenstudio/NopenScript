@@ -9,9 +9,8 @@ public enum V07TokenKind
     Identifier,
     MacroName,
     KwOlustur,
-    KwFiil,
     KwSil,
-    KwTemelAl,
+    KwKat,
     KwIse,
     KwDegil,
     KwTekrarla,
@@ -91,7 +90,8 @@ public sealed record V07ObjectDeclStmt(
     ImmutableArray<V07Stmt>? Body,
     V07Expr? InitialValue,
     SourceSpan Span,
-    V07TypeRef? DeclaredType = null) : V07Stmt(Span);
+    V07TypeRef? DeclaredType = null,
+    V07Expr? PrototypeDefault = null) : V07Stmt(Span);
 
 public sealed record V07CallableDeclStmt(
     string RawName,

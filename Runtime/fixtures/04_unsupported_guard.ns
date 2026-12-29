@@ -1,1 +1,2 @@
-oluştur |Ekran|: { oluştur |Panel|. Panel: 7. } Ekran daki Panel in tut.
+Nesne oluştur Ekran: { Panel: 7. }
+Ekran'daki Panel tut.

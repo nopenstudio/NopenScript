@@ -12,8 +12,11 @@ internal sealed class PackageException(string code, string path, string message,
     internal long? Offset { get; } = offset;
     internal string Stage => Code == "E_LINK" ? "link" : Code == "E_VERIFY" ? "verify" : "format";
 }
+internal sealed record ProviderDefinition(string SourceName, SourceSpan Span);
+
 internal sealed record ProviderCatalog(uint Kind, string Module, string Path,
-    IReadOnlyDictionary<string, IrSignature> Exports, IReadOnlyList<IrImport> Imports);
+    IReadOnlyDictionary<string, IrSignature> Exports, IReadOnlyList<IrImport> Imports,
+    IReadOnlyDictionary<string, ProviderDefinition>? Definitions = null);
 
 // Offline, explicit package inputs only. This reader never loads a native
 // library, executes CODE, discovers paths, or asserts a Runtime grant.
@@ -367,7 +370,13 @@ internal static class PackageCatalog
             {throw VerifyError(e.Message,code.Start);}
             for(int i=0;i<functions.Count;i++)
                 if(functions[i].MaxStack>declaredPeaks[i])throw VerifyError("Declared maximum stack is too small.",fn.At(i)+20);
-            return new(1,module,path,exportSigs,imports);
+            var definitions = new Dictionary<string, ProviderDefinition>(StringComparer.Ordinal);
+            foreach (var export in exports)
+            {
+                var instruction = functions[export.Function].Code[^1];
+                definitions.Add(export.Symbol, new(sources[instruction.Source].Name, instruction.Span));
+            }
+            return new(1,module,path,exportSigs,imports,definitions);
         }
     }
 }

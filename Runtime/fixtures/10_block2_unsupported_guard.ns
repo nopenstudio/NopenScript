@@ -1,1 +1,3 @@
-oluştur |X|. oluştur |F|: () { X in tut. } X: 5. F.
+Sayı oluştur Değer: 5.
+Fiil oluştur oku: { Değer'in değeri tut. }
+oku.

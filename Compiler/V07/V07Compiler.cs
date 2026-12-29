@@ -36,31 +36,38 @@ internal static class V07Compiler
         bool optimize,
         IReadOnlyList<IrPrimitiveExport>? primitives = null,
         bool trustedLibrary = false,
-        NstTable? table = null)
+        NstTable? table = null,
+        bool strict = false)
     {
         var warnings = new List<V07Diagnostic>();
         int tokenCount = 0;
+        V07CompileResult Failure(V07Diagnostic error) => strict
+            ? new(null, [.. warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }), error], [], tokenCount)
+            : new(null, [error], warnings, tokenCount);
         try
         {
             var tokens = V07Lexer.Lex(source, table);
             tokenCount = tokens.Length - 1;
-            var program = V07Parser.Parse(source, tokens);
-            var builder = new Builder(source, module, providers, exports, optimize, primitives ?? [], trustedLibrary, warnings);
-            var ir = builder.Build(program);
+            var program = new V2Templates(source).Expand(V07Parser.Parse(source, tokens));
+            var builder = new Builder(source, module, providers, exports, optimize, primitives ?? [], trustedLibrary,
+                warnings, table ?? NstTable.Empty);
+            var ir = builder.Build(program, strict);
+            if (strict && warnings.Count != 0)
+                return new(null, warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }).ToArray(), [], tokenCount);
             return new(ir, [], warnings, tokenCount);
         }
         catch (SourceException e)
         {
             var d = e.Diagnostic;
-            return new(null, [new("source", d.Code, d.Message, d.Span, d.SourceName)], warnings, tokenCount);
+            return Failure(new("source", d.Code, d.Message, d.Span, d.SourceName));
         }
         catch (V07CompileException e)
         {
-            return new(null, [e.Diagnostic], warnings, tokenCount);
+            return Failure(e.Diagnostic);
         }
         catch (EmissionException e)
         {
-            return new(null, [new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, source.Name)], warnings, tokenCount);
+            return Failure(new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, source.Name));
         }
     }
 
@@ -70,6 +77,7 @@ internal static class V07Compiler
     {
         internal string Name { get; }
         internal string CanonicalName { get; }
+        internal string WireName { get; set; }
         internal SymKind Kind { get; }
         internal Scope DeclScope { get; }
         internal int LocalSlot { get; set; } = -1;
@@ -96,11 +104,14 @@ internal static class V07Compiler
         /// <summary>Created through `oluştur`: bare assignments of another type are rejected (E_TYPE).</summary>
         internal bool TypeLocked { get; set; }
         internal SourceSpan Span { get; }
+        internal string? DefinitionSource { get; set; }
+        internal SourceSpan? DefinitionSpan { get; set; }
 
         internal Symbol(string name, string canonicalName, SymKind kind, Scope declScope, SourceSpan span)
         {
             Name = name;
             CanonicalName = canonicalName;
+            WireName = Unicode15.Canonicalize(canonicalName);
             Kind = kind;
             DeclScope = declScope;
             Span = span;
@@ -115,6 +126,7 @@ internal static class V07Compiler
         internal bool IsObjectInit { get; }
         internal bool IsCallableBody { get; }
         internal Dictionary<string, Symbol> Symbols { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, Symbol> SimilarNames { get; } = new(StringComparer.Ordinal);
         internal List<Symbol> LocalSlots { get; } = [];
         internal List<Symbol> ChildPureSlots { get; } = [];
         internal List<Symbol> ParametersByOrdinal { get; } = [];
@@ -147,6 +159,8 @@ internal static class V07Compiler
         private readonly IReadOnlyList<IrPrimitiveExport> primitives;
         private readonly bool trustedLibrary;
         private readonly List<V07Diagnostic> warnings;
+        private readonly NstTable table;
+        private readonly HashSet<(string, SourceSpan)> reportedWarnings = [];
 
         private readonly List<IrFunction> functions = [];
         private readonly List<IrImport> imports = [];
@@ -170,7 +184,7 @@ internal static class V07Compiler
             bool optimize,
             IReadOnlyList<IrPrimitiveExport> primitives,
             bool trustedLibrary,
-            List<V07Diagnostic> warnings)
+            List<V07Diagnostic> warnings, NstTable table)
         {
             this.source = source;
             this.module = module;
@@ -179,6 +193,7 @@ internal static class V07Compiler
             this.primitives = primitives;
             this.trustedLibrary = trustedLibrary;
             this.warnings = warnings;
+            this.table = table;
 
             rootScope = NewScope(null);
 
@@ -215,7 +230,9 @@ internal static class V07Compiler
                     var sym = new Symbol(localKey, localKey, SymKind.Import, rootScope, zeroSpan)
                     {
                         ImportIndex = impIdx,
-                        Signature = imports[impIdx].Signature
+                        Signature = imports[impIdx].Signature,
+                        DefinitionSource = binding.DefinitionSource,
+                        DefinitionSpan = binding.DefinitionSpan
                     };
                     var parts = localKey.Split('.');
                     var symbols = rootScope.Symbols;
@@ -233,7 +250,9 @@ internal static class V07Compiler
                     var sym = new Symbol(localKey, localKey, SymKind.Global, rootScope, zeroSpan)
                     {
                         GlobalIndex = globIdx,
-                        InferredType = g.Type
+                        InferredType = g.Type,
+                        DataType = g.Type,
+                        TypeLocked = true
                     };
                     rootScope.Symbols[localKey] = sym;
                 }
@@ -260,13 +279,55 @@ internal static class V07Compiler
         private V07CompileException Fail(string code, string message, SourceSpan span, string stage = "binder") =>
             new(new(stage, code, message, span, source.Name, V07DiagnosticSeverity.Error));
 
-        private void Warn(string code, string message, SourceSpan span) =>
-            warnings.Add(new("binder", code, message, span, source.Name, V07DiagnosticSeverity.Warning));
-
-        internal AppIr Build(V07Program program)
+        private void Warn(string code, string message, SourceSpan span)
         {
-            // Phase 1: Collect scopes, declarations, pure-data slots, and signatures
+            if (reportedWarnings.Add((code, span)))
+                warnings.Add(new("binder", code, message, span, source.Name, V07DiagnosticSeverity.Warning));
+        }
+
+        private static string Location(string file, SourceSpan span) => $"{file}:{span.Start.Line}:{span.Start.Column}";
+        private string Location(Symbol symbol) => Location(symbol.DefinitionSource ?? source.Name, symbol.DefinitionSpan ?? symbol.Span);
+        private static string Fold(string name) => Unicode15.Canonicalize(name);
+
+        private V07CompileException Collision(string name, SourceSpan at, string first) =>
+            Fail("E_ÇAKIŞMA", $"'{name}' adı çakışıyor. İlk tanım {first}.", at);
+
+        private void ValidateDeclaration(Scope scope, Symbol sym, bool reportCase = true)
+        {
+            var key = sym.CanonicalName;
+            var folded = Fold(key);
+            if (V07Lexer.IsCoreKeyword(folded))
+                throw Collision(sym.Name, sym.Span, "<yerleşik>:1:1");
+            if (table.TryGetLocation(folded, out var alias))
+                throw Collision(sym.Name, sym.Span, Location(table.SourceName, alias));
+
+            for (var candidate = scope; candidate is not null; candidate = candidate.Parent)
+            {
+                // Fields on distinct receivers can share a name without shadowing each other.
+                if (scope.IsObjectInit && candidate != scope && candidate.IsObjectInit)
+                    continue;
+                if (candidate.Symbols.TryGetValue(key, out var first))
+                    throw Collision(sym.Name, sym.Span, Location(first));
+            }
+            if (scope.SimilarNames.TryGetValue(folded, out var similar) && similar.CanonicalName != key)
+                Warn("U_BENZER_AD", $"'{sym.Name}' ve '{similar.Name}' yalnızca harf büyüklüğüyle ayrılıyor.", sym.Span);
+            if (reportCase && sym.Kind is SymKind.Callable or SymKind.InnerVerb && V2Naming.StartsUpper(sym.Name))
+                Warn("U_FİİL_AD", $"Fiil adı küçük harfle başlamalıdır: '{sym.Name}'.", sym.Span);
+            else if (reportCase && sym.Kind is SymKind.PureData or SymKind.LiveObject && !V2Naming.StartsUpper(sym.Name))
+                Warn("U_NESNE_AD", $"Nesne adı büyük harfle başlamalıdır: '{sym.Name}'.", sym.Span);
+            scope.SimilarNames.TryAdd(folded, sym);
+            if (!V2Naming.IsShortSpelling(sym.Name))
+                Warn("U_KISA_AD", $"Kısa ve Türkçe bir ad kullanın: '{sym.Name}'.", sym.Span);
+        }
+
+        internal AppIr? Build(V07Program program, bool strict)
+        {
             CollectStatements(program.Statements, rootScope, inObjectBody: false);
+            ValidateOuterScopes();
+            ValidateBaseScopes();
+            AssignChildWireNames();
+            if (strict && warnings.Count != 0)
+                return null;
 
             var exportRecords = new List<IrExport>();
             int? entry = 0;
@@ -297,11 +358,12 @@ internal static class V07Compiler
                     if (stmt is not V07CallableDeclStmt decl)
                         throw Fail("E_EMIT_UNSUPPORTED", "Kütüphane (.nbl) yalnızca üst düzey fonksiyon bildirimleri içerebilir.", stmt.Span, "emit");
                     var sym = callableSymbols[decl];
-                    if (!exports.Contains(sym.CanonicalName))
+                    var exportName = Fold(sym.CanonicalName);
+                    if (!exports.Contains(exportName))
                         throw Fail("E_EMIT_UNSUPPORTED", $"Üst düzey bildirim '{decl.RawName}' --export ile dışa aktarılmalıdır.", decl.Span, "emit");
                     var fnIdx = LowerCallableFunction(decl, sym, parentCtx: null, capturePc: null);
-                    exportRecords.Add(new(sym.CanonicalName, fnIdx));
-                    declared.Add(sym.CanonicalName);
+                    exportRecords.Add(new(exportName, fnIdx));
+                    declared.Add(exportName);
                 }
                 foreach (var prim in primitives)
                 {
@@ -337,8 +399,6 @@ internal static class V07Compiler
                 {
                     case V07ObjectDeclStmt obj:
                     {
-                        if (scope.Symbols.ContainsKey(obj.CanonicalName))
-                            throw Fail("E_DUPLICATE", $"Aynı kapsamda '{obj.RawName}' zaten tanımlı.", obj.NameSpan);
                         var sym = new Symbol(obj.RawName, obj.CanonicalName, SymKind.LiveObject, scope, obj.NameSpan);
                         RegisterSlotOrChild(scope, sym, inObjectBody);
                         objectSymbols[obj] = sym;
@@ -349,7 +409,7 @@ internal static class V07Compiler
                             nodeScopes[obj] = objScope;
                             CollectStatements(body, objScope, inObjectBody: true);
                             if (sym.HasInnerVerbs)
-                                sym.InferredType = new IrType(9, sym.CanonicalName, module);
+                                sym.InferredType = new IrType(9, Fold(sym.CanonicalName), module);
                             else
                                 sym.InferredType = IrType.List;
                         }
@@ -362,8 +422,6 @@ internal static class V07Compiler
 
                     case V07CallableDeclStmt fn:
                     {
-                        if (scope.Symbols.ContainsKey(fn.CanonicalName))
-                            throw Fail("E_DUPLICATE", $"Aynı kapsamda '{fn.RawName}' zaten tanımlı.", fn.NameSpan);
                         CollectCallable(fn, scope, inObjectBody, register: true);
                         break;
                     }
@@ -380,7 +438,7 @@ internal static class V07Compiler
                         }
                         if (bind.Target.Owner is null && !bind.Target.StartsFromSelf)
                         {
-                            var existing = Lookup(scope, bind.Target.CanonicalName);
+                            var existing = LookupExact(scope, bind.Target.CanonicalName, inObjectBody);
                             if (existing is not null)
                                 CheckBareAssignment(existing, bind.Value, scope, bind.Span);
                             if (existing is null)
@@ -388,13 +446,15 @@ internal static class V07Compiler
                                 var sym = new Symbol(bind.Target.TargetName, bind.Target.CanonicalName, SymKind.PureData, scope, bind.Target.Span);
                                 RegisterSlotOrChild(scope, sym, inObjectBody);
                                 sym.InferredType = QuickInferExprType(bind.Value, scope);
+                                sym.DataType = sym.InferredType;
+                                sym.TypeLocked = true;
                             }
                             else
                             {
                                 if (existing.Kind is SymKind.Callable or SymKind.InnerVerb)
                                     existing.Rebound = true;
                                 if (existing.Kind == SymKind.PureData && existing.InferredType is null)
-                                    existing.InferredType = QuickInferExprType(bind.Value, scope);
+                                    existing.DataType = existing.InferredType = QuickInferExprType(bind.Value, scope);
                             }
                         }
                         break;
@@ -470,7 +530,7 @@ internal static class V07Compiler
         /// <summary>Maps a built-in data type word to its IR type; null for Nesne/Fiil. Throws E_TYPE for unknown names.</summary>
         private IrType? ResolveDataType(V07TypeRef typeRef) => typeRef.CanonicalName switch
         {
-            "tam sayı" => new IrType(1),
+            "tam" or "sayı" or "tam sayı" => new IrType(1),
             "ondalıklı sayı" => new IrType(2),
             "byte" => new IrType(3),
             "karakter" => new IrType(4),
@@ -498,11 +558,15 @@ internal static class V07Compiler
             sym.IsData = true;
             sym.TypeLocked = true;
             var inferred = QuickInferExprType(initial, scope);
+            if (declared is null && obj.PrototypeDefault is { } defaultValue)
+                declared = QuickInferExprType(defaultValue, scope);
+            if (obj.DeclaredType?.CanonicalName == "sayı" && inferred is { Kind: 1 or 2 })
+                declared = inferred;
             if (declared is not null)
             {
                 if (inferred is not null && inferred.Kind != declared.Kind)
                     throw Fail("E_TYPE",
-                        $"Tür uyuşmazlığı: '{obj.DeclaredType!.RawName}' türüne {TypeDisplay(inferred)} değeri atanamaz.",
+                        $"Tür uyuşmazlığı: '{(obj.DeclaredType?.RawName ?? TypeDisplay(declared))}' türüne {TypeDisplay(inferred)} değeri atanamaz.",
                         initial.Span);
                 sym.DataType = declared;
             }
@@ -542,7 +606,8 @@ internal static class V07Compiler
 
         private void RegisterSlotOrChild(Scope scope, Symbol sym, bool inObjectBody)
         {
-            scope.Symbols[sym.CanonicalName] = sym;
+            ValidateDeclaration(scope, sym);
+            scope.Symbols.Add(sym.CanonicalName, sym);
             if (inObjectBody && scope.OwnerObject is { } owner)
             {
                 sym.IsChildSlot = true;
@@ -574,7 +639,7 @@ internal static class V07Compiler
         {
             IrParameter? receiver = innerOwner is null
                 ? null
-                : new IrParameter(new IrType(9, innerOwner.CanonicalName, module), AbiRights.Inner, AbiArgumentMode.Ref);
+                : new IrParameter(new IrType(9, Fold(innerOwner.CanonicalName), module), AbiRights.Inner, AbiArgumentMode.Ref);
             IrParameter? destination = null;
             var explicitParams = new List<IrParameter>();
             var convention = innerOwner is null ? AbiCallConvention.Ordinary : AbiCallConvention.Inner;
@@ -605,9 +670,8 @@ internal static class V07Compiler
                 bodyScope.ParametersByOrdinal.Add(paramSym);
                 if (p.CanonicalName is not null)
                 {
-                    if (bodyScope.Symbols.ContainsKey(p.CanonicalName))
-                        throw Fail("E_DUPLICATE", $"Tekrarlanan parametre adı: '{p.Name}'.", p.Span);
-                    bodyScope.Symbols[p.CanonicalName] = paramSym;
+                    ValidateDeclaration(bodyScope, paramSym, reportCase: false);
+                    bodyScope.Symbols.Add(p.CanonicalName, paramSym);
                 }
             }
 
@@ -616,25 +680,114 @@ internal static class V07Compiler
 
         private IrType ResolveTypeRef(V07TypeRef typeRef) => typeRef.CanonicalName switch
         {
-            "tam sayı" => new IrType(1),
+            "tam" or "sayı" or "tam sayı" => new IrType(1),
             "ondalıklı sayı" => new IrType(2),
             "byte" => new IrType(3),
             "karakter" => new IrType(4),
             "yazı" => new IrType(5),
             "komut" => IrType.Command,
             "liste" => IrType.List,
-            _ when nominalTypes.TryGetValue(typeRef.CanonicalName, out var nom) => nom,
+            _ when nominalTypes.TryGetValue(Fold(typeRef.CanonicalName), out var nom) => nom,
             _ => Lookup(rootScope, typeRef.CanonicalName) is { Kind: SymKind.LiveObject } obj
-                ? new IrType(9, obj.CanonicalName, module)
+                ? new IrType(9, Fold(obj.CanonicalName), module)
                 : throw Fail("E_TYPE", $"Tanımsız tür adı: '{typeRef.RawName}'.", typeRef.Span)
         };
 
-        private Symbol? Lookup(Scope scope, string canonical)
+        private static Symbol? LookupExact(Scope scope, string key, bool memberDeclaration = false)
         {
             for (var s = scope; s is not null; s = s.Parent)
-                if (s.Symbols.TryGetValue(canonical, out var sym))
+                if ((!memberDeclaration || s == scope || !s.IsObjectInit) &&
+                    s.Symbols.TryGetValue(key, out var sym))
                     return sym;
             return null;
+        }
+
+        private static bool FindSymbol(Dictionary<string, Symbol> members, string key, out Symbol symbol)
+        {
+            if (members.TryGetValue(key, out symbol!))
+                return true;
+            var folded = Fold(key);
+            Symbol? match = null;
+            foreach (var pair in members)
+            {
+                if (Fold(pair.Key) != folded)
+                    continue;
+                if (match is not null)
+                    return false;
+                match = pair.Value;
+            }
+            symbol = match!;
+            return match is not null;
+        }
+
+        private Symbol? Lookup(Scope scope, string key)
+        {
+            if (LookupExact(scope, key) is { } exact)
+                return exact;
+            for (var s = scope; s is not null; s = s.Parent)
+                if (FindSymbol(s.Symbols, key, out var sym))
+                    return sym;
+            return null;
+        }
+
+        private void AssignChildWireNames()
+        {
+            foreach (var scope in allScopes.Where(s => s.IsObjectInit))
+            {
+                var children = scope.OwnerObject!.Children.Values;
+                var taken = children.Select(s => s.WireName).ToHashSet(StringComparer.Ordinal);
+                var emitted = new HashSet<string>(StringComparer.Ordinal);
+                int serial = 0;
+                foreach (var child in children)
+                {
+                    if (emitted.Add(child.WireName))
+                        continue;
+                    string key;
+                    do key = $"yerel n{serial++}"; while (!taken.Add(key));
+                    child.WireName = key;
+                }
+            }
+        }
+
+        private void ValidateOuterScopes()
+        {
+            foreach (var scope in allScopes)
+                foreach (var sym in scope.Symbols.Values)
+                    for (var outer = scope.Parent; outer is not null; outer = outer.Parent)
+                    {
+                        if (scope.IsObjectInit && outer.IsObjectInit)
+                            continue;
+                        if (outer.Symbols.TryGetValue(sym.CanonicalName, out var prior))
+                        {
+                            var first = prior.Span.Start.ByteOffset <= sym.Span.Start.ByteOffset ? prior : sym;
+                            var second = ReferenceEquals(first, prior) ? sym : prior;
+                            throw Collision(second.Name, second.Span, Location(first));
+                        }
+                    }
+        }
+
+        private void ValidateBaseScopes()
+        {
+            foreach (var scope in allScopes)
+            {
+                if (scope.BaseDirectives.Count == 0)
+                    continue;
+                var visible = new Dictionary<string, Symbol>(StringComparer.Ordinal);
+                for (var s = scope; s is not null; s = s.Parent)
+                    foreach (var pair in s.Symbols)
+                        visible.TryAdd(pair.Key, pair.Value);
+                foreach (var directive in scope.BaseDirectives)
+                {
+                    var target = ValidateUseBaseTarget(directive, scope);
+                    foreach (var child in target.Children.Values)
+                    {
+                        var key = child.Kind == SymKind.Import ? child.CanonicalName.Split('.')[^1] : child.CanonicalName;
+                        if (visible.TryGetValue(key, out var first) && !ReferenceEquals(first, child))
+                            throw Collision(key, directive.Target.Span, Location(first) + $"; ikinci tanım {Location(child)}");
+                        visible[key] = child;
+                    }
+                }
+            }
         }
 
         private Symbol? ResolveBaseTargetSymbol(V07Expr target, Scope scope) => target switch
@@ -648,9 +801,9 @@ internal static class V07Compiler
         {
             var rawTarget = source.GetText(useBase.Target.Span);
             var sym = ResolveBaseTargetSymbol(useBase.Target, scope)
-                ?? throw Fail("E_UNRESOLVED", $"Temel alınacak modül veya nesne bulunamadı: '{rawTarget}'.", useBase.Target.Span);
+                ?? throw Fail("E_UNRESOLVED", $"Eklenecek modül veya nesne bulunamadı: '{rawTarget}'.", useBase.Target.Span);
             if (sym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || sym.IsData)
-                throw Fail("E_TYPE", $"'{rawTarget}' üzerinde 'Temel Al' kullanılamaz; yalnızca modül, kütüphane veya canlı NESNE temel alınabilir.", useBase.Target.Span);
+                throw Fail("E_TYPE", $"'{rawTarget}' üzerinde 'kat' kullanılamaz; yalnızca modül, kütüphane veya canlı NESNE eklenebilir.", useBase.Target.Span);
             return sym;
         }
 
@@ -658,7 +811,7 @@ internal static class V07Compiler
         {
             for (var s = scope; s is not null; s = s.Parent)
             {
-                if (s.Symbols.TryGetValue(canonical, out var direct))
+                if (FindSymbol(s.Symbols, canonical, out var direct))
                 {
                     baseOwnerExpr = null;
                     return direct;
@@ -672,7 +825,7 @@ internal static class V07Compiler
                     var targetSym = ResolveBaseTargetSymbol(directive.Target, s);
                     if (targetSym is null || targetSym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || targetSym.IsData)
                         continue;
-                    if (!targetSym.Children.TryGetValue(canonical, out var child))
+                    if (!FindSymbol(targetSym.Children, canonical, out var child))
                         continue;
                     matches ??= [];
                     if (!matches.Any(m => ReferenceEquals(m.Child, child)))
@@ -699,7 +852,7 @@ internal static class V07Compiler
         {
             for (var s = scope; s is not null; s = s.Parent)
             {
-                if (s.Symbols.TryGetValue(canonical, out var direct))
+                if (FindSymbol(s.Symbols, canonical, out var direct))
                 {
                     baseOwnerExpr = null;
                     return direct;
@@ -714,7 +867,7 @@ internal static class V07Compiler
                     var targetSym = ResolveBaseTargetSymbol(directive.Target, s);
                     if (targetSym is null || targetSym.Kind is not (SymKind.NativeModule or SymKind.LiveObject) || targetSym.IsData)
                         continue;
-                    if (!targetSym.Children.TryGetValue(canonical, out var child))
+                    if (!FindSymbol(targetSym.Children, canonical, out var child))
                         continue;
                     if (found is { } prev && !ReferenceEquals(prev.Child, child))
                     {
@@ -822,7 +975,7 @@ internal static class V07Compiler
                     if (sym.IsChildSlot && sym.OwnerObject is { } owner)
                     {
                         EmitOwnerRef(owner, c, at);
-                        Emit(c, new(IrOp.Child, at, Symbol: sym.CanonicalName));
+                        Emit(c, new(IrOp.Child, at, Symbol: sym.WireName));
                         return;
                     }
                     int depth = DepthOf(c, sym.DeclScope, at);
@@ -935,7 +1088,7 @@ internal static class V07Compiler
             if (isChild)
             {
                 EmitOwnerRef(sym.OwnerObject!, c, at);
-                Emit(c, new(IrOp.HasChild, at, Symbol: sym.CanonicalName));
+                Emit(c, new(IrOp.HasChild, at, Symbol: sym.WireName));
             }
             else
             {
@@ -946,11 +1099,11 @@ internal static class V07Compiler
             int jmpDone = Emit(c, new(IrOp.Jump, at));
             Patch(c, brCreate);
 
-            var objType = sym.HasInnerVerbs ? new IrType(9, sym.CanonicalName, module) : IrType.List;
+            var objType = sym.HasInnerVerbs ? new IrType(9, Fold(sym.CanonicalName), module) : IrType.List;
             if (isChild)
             {
                 EmitOwnerRef(sym.OwnerObject!, c, at);
-                Emit(c, new(IrOp.NewChild, at, Z: None, Type: objType, Symbol: sym.CanonicalName));
+                Emit(c, new(IrOp.NewChild, at, Z: None, Type: objType, Symbol: sym.WireName));
             }
             else
             {
@@ -968,7 +1121,7 @@ internal static class V07Compiler
                 foreach (var childPure in objScope.ChildPureSlots)
                 {
                     EmitOwnerRef(sym, innerCtx, childPure.Span);
-                    Emit(innerCtx, new(IrOp.NewChild, childPure.Span, Z: None, Type: IrType.List, Symbol: childPure.CanonicalName));
+                    Emit(innerCtx, new(IrOp.NewChild, childPure.Span, Z: None, Type: IrType.List, Symbol: childPure.WireName));
                     Emit(innerCtx, new(IrOp.Drop, childPure.Span));
                 }
                 LowerStatements(body, objScope, innerCtx);
@@ -993,7 +1146,7 @@ internal static class V07Compiler
             if (isChild)
             {
                 EmitOwnerRef(sym.OwnerObject!, c, at);
-                Emit(c, new(IrOp.HasChild, at, Symbol: sym.CanonicalName));
+                Emit(c, new(IrOp.HasChild, at, Symbol: sym.WireName));
             }
             else
             {
@@ -1019,7 +1172,7 @@ internal static class V07Compiler
             sym.FunctionIndex = fnIdx;
 
             if (isChild)
-                Emit(c, new(IrOp.NewChild, at, Z: (uint)fnIdx, Type: IrType.Command, Symbol: sym.CanonicalName));
+                Emit(c, new(IrOp.NewChild, at, Z: (uint)fnIdx, Type: IrType.Command, Symbol: sym.WireName));
             else
                 Emit(c, new(IrOp.New, at, Y: (uint)fnIdx, Type: IrType.Command));
             Emit(c, new(IrOp.Drop, at));
@@ -1034,7 +1187,7 @@ internal static class V07Compiler
             var bodyScope = nodeScopes[fn];
             int fnIdx = functions.Count;
             var irFn = new IrFunction(
-                sym.CanonicalName,
+                Fold(sym.CanonicalName),
                 sym.Signature!,
                 bodyScope.LocalSlots.Count,
                 0,
@@ -1048,7 +1201,7 @@ internal static class V07Compiler
                 : parentCtx.EnvScopes.Insert(0, bodyScope);
             var bodyCtx = new LowerContext(fnIdx, envScopes, sym.Kind == SymKind.InnerVerb ? sym.OwnerObject : null, bodyScope);
             LowerStatements(fn.Body, bodyScope, bodyCtx);
-            Emit(bodyCtx, new(IrOp.End, new(fn.Span.End, fn.Span.End)));
+            Emit(bodyCtx, new(IrOp.End, fn.NameSpan));
             return fnIdx;
         }
 
@@ -1151,15 +1304,16 @@ internal static class V07Compiler
                 Emit(c, new(IrOp.Self, t.Span));
                 foreach (var step in t.EnterPath)
                 {
-                    if (!curObj.Children.TryGetValue(step, out var nextChild) || nextChild.Kind != SymKind.LiveObject)
+                    if (!FindSymbol(curObj.Children, step, out var nextChild) || nextChild.Kind != SymKind.LiveObject)
                         throw Fail("E_UNRESOLVED", $"'{curObj.Name}' içinde '{step}' canlı alt nesnesi bulunamadı.", t.Span);
-                    Emit(c, new(IrOp.Child, t.Span, Symbol: step));
+                    Emit(c, new(IrOp.Child, t.Span, Symbol: nextChild.WireName));
                     Emit(c, new(IrOp.SlotRef, t.Span));
                     curObj = nextChild;
                 }
-                if (!curObj.Children.ContainsKey(t.CanonicalName))
+                if (!FindSymbol(curObj.Children, t.CanonicalName, out var field))
                     throw Fail("E_UNRESOLVED", $"'{curObj.Name}' içinde '{t.TargetName}' alanı bulunamadı.", t.Span);
-                Emit(c, new(IrOp.Child, t.Span, Symbol: t.CanonicalName));
+                CheckBareAssignment(field, bind.Value, scope, bind.Span);
+                Emit(c, new(IrOp.Child, t.Span, Symbol: field.WireName));
                 LowerValue(bind.Value, scope, c, unwrapSingletonResult: true);
                 Emit(c, new(IrOp.Bind, bind.OperatorSpan));
                 return;
@@ -1170,15 +1324,16 @@ internal static class V07Compiler
                 var curObj = ResolveEnterRoot(ownerName, scope, c, out bool _);
                 foreach (var step in t.EnterPath)
                 {
-                    if (!curObj.Children.TryGetValue(step, out var nextChild) || nextChild.Kind != SymKind.LiveObject)
+                    if (!FindSymbol(curObj.Children, step, out var nextChild) || nextChild.Kind != SymKind.LiveObject)
                         throw Fail("E_UNRESOLVED", $"'{curObj.Name}' içinde '{step}' canlı alt nesnesi bulunamadı.", t.Span);
-                    Emit(c, new(IrOp.Child, t.Span, Symbol: step));
+                    Emit(c, new(IrOp.Child, t.Span, Symbol: nextChild.WireName));
                     Emit(c, new(IrOp.SlotRef, t.Span));
                     curObj = nextChild;
                 }
-                if (!curObj.Children.ContainsKey(t.CanonicalName))
+                if (!FindSymbol(curObj.Children, t.CanonicalName, out var field))
                     throw Fail("E_UNRESOLVED", $"'{curObj.Name}' içinde '{t.TargetName}' alanı bulunamadı.", t.Span);
-                Emit(c, new(IrOp.Child, t.Span, Symbol: t.CanonicalName));
+                CheckBareAssignment(field, bind.Value, scope, bind.Span);
+                Emit(c, new(IrOp.Child, t.Span, Symbol: field.WireName));
                 LowerValue(bind.Value, scope, c, unwrapSingletonResult: true);
                 Emit(c, new(IrOp.Bind, bind.OperatorSpan));
                 return;
@@ -1351,7 +1506,7 @@ internal static class V07Compiler
 
             foreach (var step in chain)
             {
-                if (cur is null || !cur.Children.TryGetValue(step, out cur))
+                if (cur is null || !FindSymbol(cur.Children, step, out cur))
                     return null;
             }
             return cur;
@@ -1471,7 +1626,7 @@ internal static class V07Compiler
             if (sym is null)
             {
                 // Inside an inner verb, allow accessing owner's pure-data field seamlessly if unambiguous
-                if (c.SelfOwner is not null && c.SelfOwner.Children.TryGetValue(name.CanonicalName, out var ownerChild))
+                if (c.SelfOwner is not null && FindSymbol(c.SelfOwner.Children, name.CanonicalName, out var ownerChild))
                     sym = ownerChild;
                 else
                     throw Fail("E_UNRESOLVED", $"Tanımsız ad: '{name.RawName}'.", name.Span);
@@ -1637,9 +1792,9 @@ internal static class V07Compiler
             for (int i = 0; i < chain.Count; i++)
             {
                 var step = chain[i];
-                if (!currentSym.Children.TryGetValue(step.Canon, out var next))
+                if (!FindSymbol(currentSym.Children, step.Canon, out var next))
                     throw Fail("E_UNRESOLVED", $"'{currentSym.Name}' nesnesinde '{step.Raw}' alanı bulunamadı.", step.Span);
-                Emit(c, new(IrOp.Child, step.Span, Symbol: step.Canon));
+                Emit(c, new(IrOp.Child, step.Span, Symbol: next.WireName));
                 if (i < chain.Count - 1)
                 {
                     if (next.Kind != SymKind.LiveObject)
@@ -1821,9 +1976,11 @@ internal static class V07Compiler
                 {
                     var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner)
                         ?? throw Fail("E_UNRESOLVED", $"Tanımsız fiil: '{name.RawName}'.", name.Span);
-                    if (sym.Kind == SymKind.InnerVerb && baseOwner is not null)
+                    if (sym.Kind == SymKind.InnerVerb && (baseOwner is not null || sym.OwnerObject is not null))
                     {
-                        var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
+                        var receiver = baseOwner ?? new V07NameExpr(sym.OwnerObject!.Name,
+                            sym.OwnerObject.CanonicalName, name.Span);
+                        var synthEnter = new V07EnterExpr(receiver, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
                         LowerInnerPipeCall(synthEnter, sym, pipe.Args, pipe.Span, scope, c, expectValue);
                         return;
                     }
@@ -1858,13 +2015,13 @@ internal static class V07Compiler
                 throw Fail("E_ARITY", $"'{verb.Name}' iç fiili {needed} argüman bekliyor, {args.Count} verildi.", at);
 
             ResolveRefOperand(enter.Owner, scope, c, out _);
-            Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verb.CanonicalName));
+            Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verb.WireName));
             int next = 0;
             if (sig.Destination is { } destParam)
                 LowerCallArgument(args[next++], destParam, scope, c, forceRefRole: AbiRights.Transfer);
             for (int i = 0; i < sig.Explicit.Count; i++)
                 LowerCallArgument(args[next++], sig.Explicit[i], scope, c);
-            Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verb.CanonicalName));
+            Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verb.WireName));
             if (expectValue)
                 EmitUnwrapSingleton(c, at);
         }
@@ -1936,12 +2093,12 @@ internal static class V07Compiler
                     throw Fail("E_ARITY", $"'{verbSym.Name}' iç fiilinin hedef (Destination) parametresi uyuşmuyor.", at);
 
                 ResolveRefOperand(target, scope, c, out _);
-                Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verbSym.CanonicalName));
+                Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verbSym.WireName));
                 if (sig.Destination is { } destParam)
                     LowerCallArgument(destination!, destParam, scope, c, forceRefRole: AbiRights.Transfer);
                 for (int i = 0; i < sig.Explicit.Count; i++)
                     LowerCallArgument(resolvedArgs[i], sig.Explicit[i], scope, c);
-                Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verbSym.CanonicalName));
+                Emit(c, new(IrOp.CallInner, at, Signature: sig, Symbol: verbSym.WireName));
                 if (expectValue)
                     EmitUnwrapSingleton(c, at);
                 return;
@@ -2019,18 +2176,18 @@ internal static class V07Compiler
             SourceSpan at)
         {
             string JoinCanonical(int start, int count) =>
-                string.Join(' ', tailWords.Skip(start).Take(count).Select(t => t.Canonical!));
+                V07Parser.NameKey(string.Join(' ', tailWords.Skip(start).Take(count).Select(t => source.GetText(t.Span))));
             string JoinRaw(int start, int count) =>
                 string.Join(' ', tailWords.Skip(start).Take(count).Select(t => source.GetText(t.Span)));
 
             var fullVerbCanon = JoinCanonical(0, tailWords.Length);
 
             // 1. Check inner verb on target object first (exact full tail match)
-            if (targetSym is not null && targetSym.Children.TryGetValue(fullVerbCanon, out var innerSym) &&
+            if (targetSym is not null && FindSymbol(targetSym.Children, fullVerbCanon, out var innerSym) &&
                 innerSym.Kind == SymKind.InnerVerb)
                 return (innerSym, explicitArgs.ToList(), true);
 
-            // 2. Check free / imported callable (exact full tail match, including Temel Al bases)
+            // 2. Check free / imported callable (exact full tail match, including kat bases)
             var freeSym = LookupWithBase(scope, fullVerbCanon, tailWords[0].Span, out _);
             if (freeSym is not null && freeSym.Kind is SymKind.Callable or SymKind.Import)
                 return (freeSym, explicitArgs.ToList(), false);
@@ -2049,7 +2206,7 @@ internal static class V07Compiler
 
                     Symbol? candVerb = null;
                     bool candInner = false;
-                    if (targetSym is not null && targetSym.Children.TryGetValue(verbCanon, out var iv) && iv.Kind == SymKind.InnerVerb)
+                    if (targetSym is not null && FindSymbol(targetSym.Children, verbCanon, out var iv) && iv.Kind == SymKind.InnerVerb)
                     {
                         candVerb = iv;
                         candInner = true;

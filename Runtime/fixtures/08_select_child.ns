@@ -1,1 +1,2 @@
-oluştur |Ekran|: { oluştur |Panel|. Panel: [[10, 20], [30, 40]]. } Ekran daki Panel_2,1_ tut.
+Nesne oluştur Ekran: { Panel: [[10, 20], [30, 40]]. }
+Ekran'daki Panel_2,1_ tut.

@@ -113,7 +113,7 @@ try {
     // Add a library under libs/
     writeFileSync(
       join(projDir, 'libs', 'matematik.ns'),
-      'oluştur |Kare|: Tam Sayı x { (x * x) tut. }\n',
+      'oluştur |kare|: Tam Sayı x { (x * x) tut. }\n',
       'utf8'
     );
 
@@ -127,11 +127,11 @@ try {
     writeFileSync(
       join(projDir, 'src', 'main.ns'),
       `
-        Sonuc: 6 >> Kare.
-        Metin: Sonuc >> YazıyaÇevir.
-        Sonuc tut.
+        Sonuç: 6 >> kare.
+        Metin: Sonuç >> YazıyaÇevir.
+        Sonuç tut.
         Metin tut.
-        Konsol'a Sonuc SayıYazdır.
+        Konsol'a Sonuç SayıYazdır.
         Konsol'a Metin yazdır.
       `,
       'utf8'
@@ -173,7 +173,6 @@ try {
         # Proje operatör tablosu
         oluştur create
         oluştur yap
-        fiil func
         sil destroy
         tut return
       `,
@@ -182,32 +181,32 @@ try {
 
     writeFileSync(
       join(projDir, 'libs', 'yardim.ns'),
-      'create |UcKat|: Tam Sayı x { (x * 3) return. }\n',
+      'create |üçe katla|: Tam Sayı x { (x * 3) return. }\n',
       'utf8'
     );
 
     writeFileSync(
       join(projDir, 'src', 'main.ns'),
       `
-        oluştur |SayacA|: 5.
+        oluştur |Sayaç|: 5.
         yap |Oda|: {
-          Deger: 10.
-          func create |Artir|: {
-            bu'daki Deger: bu'daki Deger + 2.
+          Değer: 10.
+          Fiil create |artır|: {
+            bu'daki Değer: bu'daki Değer + 2.
           }
         }
-        Oda'yı Artir.
-        Sonuc: (SayacA'nın değeri >> UcKat) + Oda'daki Deger.
-        SayacA'yı destroy.
+        Oda'yı artır.
+        Sonuç: (Sayaç'nın değeri >> üçe katla) + Oda'daki Değer.
+        Sayaç'yı destroy.
         Oda'yı sil.
-        Sonuc return.
+        Sonuç return.
       `,
       'utf8'
     );
 
     const ran = runNopen(['run', projDir]);
     assert.equal(ran.status, 0, ran.stderr);
-    // UcKat(5)=15 + Oda.Deger(12) = 27
+    // üçe katla(5)=15 + Oda.Değer(12) = 27
     assert.equal(extractLine(ran.stdout, 'ROOT_OUTGOING:'), '[27]');
 
     // Collision inside project nopen.nst -> exact error message

@@ -6,7 +6,7 @@ cd "$repo_root"
 
 dotnet build Compiler/Nopen.Compiler.csproj --configuration Release --nologo
 actual="$(dotnet run --project Compiler/Nopen.Compiler.csproj --configuration Release --no-build -- --version)"
-expected="Nopen Compiler 0.0.0-foundation"
+expected="Nopen Compiler 2.0.0"
 if [[ "$actual" != "$expected" ]]; then
     printf 'Compiler version mismatch: expected <%s>, got <%s>\n' "$expected" "$actual" >&2
     exit 1

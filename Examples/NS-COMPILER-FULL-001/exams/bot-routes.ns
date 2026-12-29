@@ -1,5 +1,5 @@
-oluştur |Islem|: Yazı {
-    1. Parametrenin = "durum" ise { "durum" tut. }
-    1. Parametrenin = "yardım" ise { "yardım" tut. }
-    1. Parametrenin tut.
+Fiil oluştur yönlendir: Yazı İstek {
+    İstek = "durum" ise { "durum" tut. }
+    İstek = "yardım" ise { "yardım" tut. }
+    İstek tut.
 }

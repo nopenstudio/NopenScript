@@ -1,1 +1,5 @@
-oluştur |F|: Tam Sayı { oluştur |Depo|: { oluştur |Stok|. Stok: 4. } X: ((1. Parametrenin)ın G)_1_. X + Depo daki Stok in tut. }
+Fiil oluştur f: Tam Adet {
+    Nesne oluştur Depo: { Stok: 4. }
+    Sonuç: Adet >> g.
+    (Sonuç + Depo'daki Stok) tut.
+}

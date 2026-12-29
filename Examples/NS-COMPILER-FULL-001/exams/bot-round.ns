@@ -1,8 +1,5 @@
-oluştur |Kuyruk|: {
-    oluştur |Istekler|.
-    Istekler: ["durum", "yardım", "bilinmeyen"].
-}
-Veri: Kuyruk daki Istekler in.
-((Veri_1_)ın Islem) tut.
-((Veri_2_)ın Islem) tut.
-((Veri_3_)ın Islem) tut.
+Nesne oluştur Kuyruk: { İstekler: ["durum", "yardım", "bilinmeyen"]. }
+Veri: Kuyruk'taki İstekler.
+Veri₁ >> yönlendir tut.
+Veri₂ >> yönlendir tut.
+Veri₃ >> yönlendir tut.

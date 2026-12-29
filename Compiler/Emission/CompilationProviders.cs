@@ -8,7 +8,7 @@ internal sealed record HostRefSelection(string Local, string HostRoot, string Pa
 internal sealed record NominalTypeSelection(string Local, IrType NominalType);
 internal sealed record ProviderStep(uint Kind, string Name, int Dependencies);
 internal sealed record ProviderExpectation(uint Kind, string Name, string LogicalPath);
-internal sealed record LocalProviderBinding(string LocalName, string EntityId);
+internal sealed record LocalProviderBinding(string LocalName, string EntityId, string? DefinitionSource = null, SourceSpan? DefinitionSpan = null);
 
 internal sealed record CompilationProviders(
     IReadOnlyList<LocalProviderBinding> LocalBindings,
@@ -82,6 +82,7 @@ internal sealed record CompilationProviders(
         var nominalTypes = new Dictionary<string, IrType>(StringComparer.Ordinal);
         var localNames = new HashSet<string>(StringComparer.Ordinal);
         var targets = new HashSet<(uint Kind, string Provider, string Symbol)>();
+        var importDefinitions = new Dictionary<string, ProviderDefinition>(StringComparer.Ordinal);
 
         foreach (var selection in selections)
         {
@@ -98,10 +99,21 @@ internal sealed record CompilationProviders(
                 throw Link(catalog[key].Path, "A qualified module verb must have an ordinary signature.");
             if (signature.Convention == AbiCallConvention.Inner)
                 throw Link(catalog[key].Path, "Inner native callables need an explicit owner/child manifest, not a bare import.");
-            if (!localNames.Add(local) || !targets.Add((key.Kind, provider, symbol)))
-                throw Link(module, "Duplicate local import or provider/symbol mapping.");
+            var rawKey = V07.V07Parser.NameKey(selection.Local);
+            var definition = catalog[key].Definitions?.GetValueOrDefault(symbol) ??
+                new ProviderDefinition(catalog[key].Path, new SourceSpan(new(0, 1, 1), new(0, 1, 1)));
+            if (!importDefinitions.TryAdd(rawKey, definition))
+            {
+                var first = importDefinitions[rawKey];
+                throw new SourceException(new("E_ÇAKIŞMA",
+                    $"'{rawKey}' adı çakışıyor. İlk tanım {first.SourceName}:{first.Span.Start.Line}:{first.Span.Start.Column}.",
+                    definition.SourceName, definition.Span));
+            }
+            localNames.Add(local);
+            if (!targets.Add((key.Kind, provider, symbol)))
+                throw Link(module, "Duplicate provider/symbol mapping.");
             var identity = FormattableString.Invariant($"import:{selection.Kind}:{provider}:{symbol}");
-            bindings.Add(new(local, identity));
+            bindings.Add(new(rawKey, identity, definition.SourceName, definition.Span));
             imports.Add(identity, new(selection.Kind, provider, symbol, signature));
         }
 
@@ -116,7 +128,7 @@ internal sealed record CompilationProviders(
                 if (g.Initial is { } init && g.Type.Kind != 9 && IrVerifier.ConstantTag(init.Kind) != g.Type.Kind)
                     throw Link(module, "Global initial constant disagrees with global type: " + name);
                 var identity = FormattableString.Invariant($"global:{name}");
-                bindings.Add(new(name, identity));
+                bindings.Add(new(V07.V07Parser.NameKey(g.Name), identity));
                 globals.Add(identity, new(name, g.Type, g.Initial));
             }
         }
@@ -135,7 +147,7 @@ internal sealed record CompilationProviders(
                 if (!localNames.Add(local) || !seenPolicies.Add((root, path)))
                     throw Link(module, "Duplicate host-ref local name or policy key: " + local);
                 var identity = FormattableString.Invariant($"policy:{root}:{path}");
-                bindings.Add(new(local, identity));
+                bindings.Add(new(V07.V07Parser.NameKey(h.Local), identity));
                 policies.Add(identity, new(root, path, h.Mask, h.NominalType));
             }
         }

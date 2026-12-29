@@ -1,1 +1,2 @@
-oluştur |F|: Tam Sayı { 1. Parametrenin tut. } (7)ın F.
+Fiil oluştur f: Tam Değer { Değer tut. }
+7 >> f.

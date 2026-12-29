@@ -1,12 +1,7 @@
-oluştur |Saha|: {
-    oluştur |Yılan|: {
-        oluştur |Baş|.
-        Baş: [7, 3].
-    }
-}
-Ilk: Saha daki Yılan daki Baş in.
-Yeni: ((Ilk_1_ ile Ilk_2_)ın Adim)_1_.
-Yeni in tut.
-Son: ((Yeni_1_ ile Yeni_2_)ın Adim)_1_.
-((Son_1_)ın Sinir)_1_ ise "Oyun bitti" tut.
-Son in tut.
+Nesne oluştur Saha: { Nesne oluştur Yılan: { Baş: [7, 3]. } }
+İlk: Saha'daki Yılan'daki Baş.
+Yeni: İlk₁, İlk₂ >> ilerle.
+Yeni tut.
+Son: Yeni₁, Yeni₂ >> ilerle.
+(Son₁ >> sınırda) ise "Oyun bitti" tut.
+Son tut.

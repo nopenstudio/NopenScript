@@ -39,13 +39,13 @@ function compileRaw(sourcePath, outPath, extraArgs = []) {
 function compileOk(sourceName, sourceText, outName, extraArgs = []) {
   const srcPath = writeSource(sourceName, sourceText);
   const outPath = join(workDir, outName);
-  const p = compileRaw(srcPath, outPath, extraArgs);
+  const p = compileRaw(srcPath, outPath, [...extraArgs, '--katı']);
   assert.equal(p.status, 0, `Compiler failed for ${sourceName}:\n${p.stderr}`);
   assert.equal(p.stderr, '', `Unexpected compiler stderr for ${sourceName}:\n${p.stderr}`);
   const bytes = readFileSync(outPath);
   // Deterministic reproducibility check
   const twinPath = join(workDir, `twin_${outName}`);
-  const p2 = compileRaw(srcPath, twinPath, extraArgs);
+  const p2 = compileRaw(srcPath, twinPath, [...extraArgs, '--katı']);
   assert.equal(p2.status, 0, p2.stderr);
   assert.deepEqual(readFileSync(twinPath), bytes, `Non-deterministic output for ${outName}`);
   return { outPath, bytes };
@@ -228,30 +228,30 @@ try {
     const pos = compileOk(
       'destroy_pos.ns',
       `
-        oluştur |G|: Tam Sayı x { 7 tut. }
-        1 >> G.
-        G'yi sil.
+        Fiil oluştur |g|: Tam Sayı x { 7 tut. }
+        1 >> g.
+        g'yi sil.
         100 tut.
       `,
       'destroy_pos.app',
       ['--module', 'dapp']
     );
     const posOps = parseSection(pos.bytes, 7, 16).rows.map(r => r[0]);
-    assert.ok(posOps.includes(0x15), "G'yi sil. must emit DESTROY (0x15)");
+    assert.ok(posOps.includes(0x15), "g'yi sil. must emit DESTROY (0x15)");
     verifyPackage(pos.outPath);
     const runPos = runVm('run', [pos.outPath]);
     assert.equal(runPos.status, 0, runPos.stderr);
     assert.equal(extractLine(runPos.stdout, 'ROOT_OUTGOING:'), '[100]');
     assert.equal(extractLine(runPos.stdout, 'ROOT_INCOMING:'), '[7]');
 
-    // Negative A: alias bound to G becomes E_NULL immediately after DESTROY
+    // Negative A: alias bound to g becomes E_NULL immediately after DESTROY
     const negAlias = compileOk(
       'destroy_neg_alias.ns',
       `
-        oluştur |G|: Tam Sayı x { 7 tut. }
+        Fiil oluştur |g|: Tam Sayı x { 7 tut. }
         oluştur |Ayna|.
-        Ayna: G.
-        G'yi YokEt.
+        Ayna: g.
+        g'yi YokEt.
         Ayna'nın değeri tut.
       `,
       'destroy_neg_alias.app',
@@ -378,11 +378,11 @@ try {
       `
         oluştur |Ekran|: {
           oluştur |Panel|: 40.
-          fiil oluştur |Yenile|: Tam Sayı artis {
-            (bu'daki Panel'in değeri + artis) tut.
+          Fiil oluştur |yenile|: Tam Sayı Ek {
+            (bu'daki Panel'in değeri + Ek) tut.
           }
         }
-        (Ekran'dan 2 Yenile) tut.
+        (Ekran'dan 2 yenile) tut.
       `,
       'inner_pos.app',
       ['--module', 'innerapp']
@@ -402,11 +402,11 @@ try {
       `
         oluştur |Ekran|: {
           oluştur |Panel|: 50.
-          fiil oluştur |Aktar|: KonsolTipi hedef, Tam Sayı artis {
-            hedef'e (bu'daki Panel'in değeri + artis) Ekle.
+          Fiil oluştur |aktar|: KonsolTipi hedef, Tam Sayı Ek {
+            hedef'e (bu'daki Panel'in değeri + Ek) Ekle.
           }
         }
-        Ekran'dan Konsol'a 8 Aktar.
+        Ekran'dan Konsol'a 8 aktar.
         Konsol'un değeri tut.
       `,
       'inner_dest_pos.app',
@@ -443,11 +443,11 @@ try {
       `
         oluştur |Ekran|: {
           oluştur |Panel|: 50.
-          fiil oluştur |Aktar|: KonsolTipi hedef, Tam Sayı artis {
-            hedef'e (bu'daki Panel'in değeri + artis) Ekle.
+          Fiil oluştur |aktar|: KonsolTipi hedef, Tam Sayı Ek {
+            hedef'e (bu'daki Panel'in değeri + Ek) Ekle.
           }
         }
-        Ekran'dan Konsol'a 8 Aktar.
+        Ekran'dan Konsol'a 8 aktar.
         Konsol'un değeri tut.
       `,
       'inner_dest_neg.app',
@@ -473,10 +473,10 @@ try {
     const pos = compileOk(
       'call_static_pos.ns',
       `
-        oluştur |Topla|: Tam Sayı a, Tam Sayı b {
+        Fiil oluştur |topla|: Tam Sayı a, Tam Sayı b {
           (a + b) tut.
         }
-        19, 23 >> Topla tut.
+        19, 23 >> topla tut.
       `,
       'call_static_pos.app',
       ['--module', 'staticapp', '--optimize']
@@ -496,10 +496,10 @@ try {
     const rebound = compileOk(
       'call_static_rebind.ns',
       `
-        oluştur |F|: Tam Sayı x { (x + 1) tut. }
-        oluştur |G|: Tam Sayı x { (x + 10) tut. }
-        F: G.
-        5 >> F tut.
+        Fiil oluştur |f|: Tam Sayı x { (x + 1) tut. }
+        Fiil oluştur |g|: Tam Sayı x { (x + 10) tut. }
+        f: g.
+        5 >> f tut.
       `,
       'call_static_rebind.app',
       ['--module', 'staticapp', '--optimize']
@@ -517,13 +517,13 @@ try {
     const globApp = compileOk(
       'global_pos.ns',
       `
-        oluştur |Artır|: Tam Sayı artis {
-          Beta: Beta + artis.
+        Fiil oluştur |artır|: Tam Sayı Ek {
+          Beta: Beta + Ek.
           Beta tut.
         }
         Alfa tut.
         Zebra tut.
-        7 >> Artır tut.
+        7 >> artır tut.
         Beta tut.
       `,
       'global_pos.app',
@@ -549,26 +549,26 @@ try {
     const counterLib = compileOk(
       'counter_lib.ns',
       `
-        oluştur |Artır|: Tam Sayı artis {
-          Sayaç: Sayaç + artis.
+        Fiil oluştur |artır|: Tam Sayı Ek {
+          Sayaç: Sayaç + Ek.
           Sayaç tut.
         }
       `,
       'counter_lib.nbl',
-      ['--module', 'counterlib', '--export', 'Artır', '--global', 'Sayaç:int=10']
+      ['--module', 'counterlib', '--export', 'artır', '--global', 'Sayaç:int=10']
     );
     verifyPackage(counterLib.outPath);
     const counterApp = compileOk(
       'counter_caller.ns',
       `
-        5 >> Artır tut.
-        3 >> Artır tut.
+        5 >> artır tut.
+        3 >> artır tut.
       `,
       'counter_caller.app',
       [
         '--module', 'countercaller',
         '--reference', counterLib.outPath,
-        '--import', 'Artır', 'counterlib', 'Artır',
+        '--import', 'artır', 'counterlib', 'artır',
       ]
     );
     verifyPackage(counterApp.outPath, [counterLib.outPath]);
@@ -630,9 +630,9 @@ try {
   test('E2E-07-NBL-AND-NPM2-NATIVE | .nbl CALL_IMPORT + NPM2 native yazdır & row (pos + neg)', () => {
     const mathLib = compileOk(
       'mathlib.ns',
-      'oluştur |Katla|: Tam Sayı x { (x * 2) tut. }',
+      'Fiil oluştur |katla|: Tam Sayı x { (x * 2) tut. }',
       'mathlib.nbl',
-      ['--module', 'mathlib', '--export', 'Katla']
+      ['--module', 'mathlib', '--export', 'katla']
     );
     verifyPackage(mathLib.outPath);
 
@@ -641,7 +641,7 @@ try {
       `
         oluştur |Panel|: [10, 21].
         A: Panel_2_ >> RowDoubler.
-        B: A >> Katla.
+        B: A >> katla.
         C: 4, 2 >> Hesap.
         D: "merhaba_e2e" >> Yazdır.
         A tut.
@@ -655,7 +655,7 @@ try {
         '--module', 'nativee2e',
         '--reference', mathLib.outPath,
         '--native-manifest', nativeManifest,
-        '--import', 'Katla', 'mathlib', 'Katla',
+        '--import', 'katla', 'mathlib', 'katla',
         '--native-import', 'RowDoubler', 'demo', 'row',
         '--native-import', 'Hesap', 'demo', 'hesap',
         '--native-import', 'Yazdır', 'demo', 'yazdır',
