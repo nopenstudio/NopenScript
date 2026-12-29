@@ -44,8 +44,8 @@ function reject(name, source, code, args = []) {
   return found;
 }
 
-function run(app, result) {
-  const child = execute(runtime, ['run', app]);
+function run(app, result, args = []) {
+  const child = execute(runtime, ['run', ...args, app]);
   assert.equal(child.status, 0, child.stdout + child.stderr);
   const line = child.stdout.split('\n').find(line => line.startsWith('ROOT_OUTGOING: '));
   assert.ok(line, child.stdout);
@@ -163,6 +163,126 @@ Oda'daki Reçete'deki İçerik tut.
 >> Oda'daki Alt Düğme'deki etiket tut.
 `, ['--katı']);
     run(app, '["Temel","Gönder","Sağ Alt Köşe",120,60,[[]],"Alt"]');
+  });
+
+  const librarySource = `Sağ Alt Köşe: "Sağ Alt Köşe".
+Kızıl Işıltı: "Kızıl Işıltı".
+Nesne oluştur Pencere: { }
+Nesne oluştur Tablo: {
+    Konum: "Merkez".
+    Yükseklik: 0.
+    Genişlik: 0.
+    İçerik: [].
+    Fiil oluştur sabitle: Yazı Yer { Konum: Yer. }
+    Fiil oluştur yükselt: Tam Ölçü { Yükseklik: Ölçü. }
+    Fiil oluştur genişlet: Tam Ölçü { Genişlik: Ölçü. }
+}
+Nesne oluştur Düğme: {
+    Başlık: "Düğme".
+    Görünüm: "Düz".
+    Fiil oluştur metin: Yazı İleti { Başlık: İleti. }
+    Fiil oluştur efekt: Yazı Seçim { Görünüm: Seçim. }
+    Fiil oluştur tıkla: { Başlık tut. }
+}
+Düğme oluştur Kırmızı Düğme: { Kızıl Işıltı >> efekt. }
+Fiil oluştur bildir: { Kızıl Işıltı tut. }
+`;
+  mkdirSync(join(root, 'libs'));
+  const arayuz = join(root, 'libs', 'arayüz.nbl');
+  const libraryTable = write('şablon.nst', 'oluştur kur\nile aktar\n');
+  const builtLibrary = execute('dotnet', [compiler, 'compile',
+    write('arayüz.ns', librarySource.replaceAll('oluştur ', 'kur ').replaceAll(' >> ', ' aktar ')),
+    '--module', 'arayüz', '--export', 'bildir', '--table', libraryTable, '--katı', '-o', arayuz]);
+  assert.equal(builtLibrary.status, 0, builtLibrary.stdout + builtLibrary.stderr);
+  assert.equal(builtLibrary.stderr, '');
+
+  check('Tırnaklı kat, dış şablon zinciri, doğal fiiller ve otomatik çocuklar', () => {
+    const source = `kat "arayüz".
+
+Pencere oluştur Ana Ekran: {
+    Tablo oluştur Reçete: {
+        Sağ Alt Köşe >> sabitle.
+        120 >> yükselt.
+        60 >> genişlet.
+        İçerik: [][]
+    }
+    Kırmızı Düğme oluştur Gönder: { "Kaydet" >> metin. }
+    Düğme oluştur İptal: { }
+}
+Ana Ekran'daki Reçete'deki Konum tut.
+Ana Ekran'daki Reçete'deki Yükseklik tut.
+Ana Ekran'daki Reçete'deki Genişlik tut.
+Ana Ekran'daki Reçete'deki İçerik tut.
+Ana Ekran'daki Gönder'deki Görünüm tut.
+Ana Ekran'daki İptal'deki Görünüm tut.
+>> Ana Ekran'daki Gönder'deki tıkla tut.
+>> bildir tut.
+`;
+    const { app, stderr } = compile('reçete', source, ['--katı']);
+    assert.equal(stderr, '');
+    run(app, '["Sağ Alt Köşe",120,60,[[]],"Kızıl Işıltı","Düz","Kaydet","Kızıl Işıltı"]', ['--lib', arayuz]);
+
+    const legacy = compile('eski arayüz', `Arayüz'ü kat.\nTablo oluştur Reçete: {}\nReçete'deki Konum tut.`,
+      ['--reference', arayuz, '--katı']);
+    run(legacy.app, '["Merkez"]', ['--lib', arayuz]);
+  });
+
+  check('Kitaplıktan alınan şablon, sabit ve fiil çakışmaları iki kaynak konumu taşır', () => {
+    for (const [name, statement, originalLine] of [
+      ['şablon çakışması', 'Nesne oluştur Tablo: {}', 4],
+      ['sabit çakışması', 'oluştur Sağ Alt Köşe: 1.', 1],
+      ['fiil çakışması', 'Fiil oluştur bildir: {}', 21],
+    ]) {
+      const diagnostic = reject(name, 'kat "arayüz".\n' + statement, 'E_ÇAKIŞMA', ['--katı']);
+      assert.match(diagnostic.message, new RegExp(`arayüz\\.ns:${originalLine}:`));
+      assert.equal(diagnostic.primarySpan.start[1], 2);
+    }
+    reject('yol hatası', 'kat "../arayüz".', 'E_LINK', ['--katı']);
+    reject('yok kitaplık', 'kat "yok".', 'E_LINK', ['--katı']);
+    reject('sabit değişmez', 'kat "arayüz".\nSağ Alt Köşe: "Sol".', 'E_PERMISSION', ['--katı']);
+    reject('dış tür kilidi', 'kat "arayüz".\nKırmızı Düğme Gönder: {}', 'E_TUR_OLUSTUR', ['--katı']);
+    assert.match(reject('miras öncesi çakışma', 'kat "arayüz".\nTablo oluştur Tablo: {}', 'E_ÇAKIŞMA', ['--katı']).message,
+      /arayüz\.ns:4:/);
+    const alias = write('çakışan.nst', 'sil bildir\n');
+    assert.match(reject('içe aktarılan operatör', 'kat "arayüz".', 'E_ÇAKIŞMA', ['--table', alias, '--katı']).message,
+      /çakışan\.nst:1:5/);
+  });
+
+  check('Yalnız şablon içeren kitaplık ve proje bağımlılık yolu', () => {
+    const project = join(root, 'arayüz-proje');
+    mkdirSync(join(project, 'bağımlılıklar'), { recursive: true });
+    const dependency = join(project, 'bağımlılıklar', 'model.nbl');
+    const library = execute('dotnet', [compiler, 'compile', write('model.ns', 'Nesne oluştur Kart: { İçerik: [1, 2]. }'),
+      '--module', 'model', '--katı', '-o', dependency]);
+    assert.equal(library.status, 0, library.stderr);
+    write('arayüz-proje/nopen.project.json', JSON.stringify({ name: 'uygulama', entry: 'main.ns',
+      strict: true, dependencies: ['bağımlılıklar/model.nbl'] }));
+    write('arayüz-proje/main.ns', 'kat "model".\nKart oluştur Reçete: {}\nReçete\'deki İçerik tut.');
+    const result = execute('dotnet', [compiler, 'build', project, '--katı']);
+    assert.equal(result.status, 0, result.stderr);
+    run(join(project, 'build', 'uygulama.app'), '[[1,2]]', ['--lib', dependency]);
+
+    const corrupted = Buffer.from(readFileSync(dependency));
+    const section = Number(corrupted.readBigUInt64LE(48 + 13 * 32 + 8));
+    corrupted.writeUInt32LE(0xffffffff, section + 4);
+    const invalid = write('bozuk.nbl', corrupted);
+    const rejected = execute('dotnet', [compiler, 'inspect-library', invalid]);
+    assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+    assert.match(rejected.stderr, /E_FORMAT/);
+    const rejectedRuntime = execute(runtime, ['run', '--lib', invalid, join(project, 'build', 'uygulama.app')]);
+    assert.equal(rejectedRuntime.status, 10, rejectedRuntime.stdout + rejectedRuntime.stderr);
+    assert.match(rejectedRuntime.stderr, /Invalid template metadata envelope/);
+  });
+
+  check('Şablon mirası ayrı derlenen iki kitaplık üzerinden çözülür', () => {
+    const bridge = join(root, 'libs', 'katman.nbl');
+    const library = execute('dotnet', [compiler, 'compile',
+      write('katman.ns', 'kat "arayüz".\nKırmızı Düğme oluştur Onay Düğmesi: { "Onayla" >> metin. }'),
+      '--module', 'katman', '--export', 'Onay Düğmesi', '--katı', '-o', bridge]);
+    assert.equal(library.status, 0, library.stderr);
+    const { app, stderr } = compile('zincir', 'kat "katman".\nOnay Düğmesi oluştur Gönder: {}\n>> Gönder\'deki tıkla tut.', ['--katı']);
+    assert.equal(stderr, '');
+    run(app, '["Onayla"]', ['--lib', arayuz, '--lib', bridge]);
   });
 
   check('Depodaki örnekler ve çalışma zamanı kaynakları katı derlemede', () => {

@@ -224,8 +224,9 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
 
     out_pkg->header.major = read_u16_le(buf + 4);
     out_pkg->header.minor = read_u16_le(buf + 6);
-    if (out_pkg->header.major != 1u || out_pkg->header.minor != 1u) {
-        set_fmt_err(diag, 4, "Unsupported ABI version (expected 1.1)");
+    bool has_templates = is_nnbl && out_pkg->header.minor == 2u;
+    if (out_pkg->header.major != 1u || (out_pkg->header.minor != 1u && !has_templates)) {
+        set_fmt_err(diag, 4, "Unsupported package ABI version");
         napp_package_free(out_pkg);
         return false;
     }
@@ -237,8 +238,10 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
         napp_package_free(out_pkg);
         return false;
     }
-    if (out_pkg->header.section_count != NAPP_SECTION_COUNT) {
-        set_fmt_err(diag, 12, "Invalid sectionCount (expected 13)");
+    uint32_t section_count = NAPP_SECTION_COUNT + (has_templates ? 1u : 0u);
+    uint64_t directory_end = NAPP_HEADER_SIZE + (uint64_t)section_count * NAPP_DIR_ENTRY_SIZE;
+    if (out_pkg->header.section_count != section_count || directory_end > (uint64_t)size) {
+        set_fmt_err(diag, 12, "Invalid section directory size");
         napp_package_free(out_pkg);
         return false;
     }
@@ -272,11 +275,12 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
         return false;
     }
 
-    /* 2. Section directory (13 * 32 bytes at offset 48..464) */
-    uint64_t prev_end = NAPP_FIRST_SECTION_OFFSET;
-    for (uint32_t i = 0; i < NAPP_SECTION_COUNT; i++) {
+    /* 2. Section directory. A v1.2 library ends with compile-time template metadata. */
+    uint64_t prev_end = directory_end;
+    napp_section_dir_t template_section = {0};
+    for (uint32_t i = 0; i < section_count; i++) {
         uint64_t dpos = NAPP_HEADER_SIZE + (uint64_t)i * NAPP_DIR_ENTRY_SIZE;
-        napp_section_dir_t *d = &out_pkg->dirs[i];
+        napp_section_dir_t *d = i == NAPP_SECTION_COUNT ? &template_section : &out_pkg->dirs[i];
         d->id = read_u16_le(buf + dpos);
         d->flags = read_u16_le(buf + dpos + 2);
         d->count = read_u32_le(buf + dpos + 4);
@@ -286,7 +290,7 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
         d->reserved = read_u32_le(buf + dpos + 28);
 
         if (d->id != (uint16_t)(i + 1u)) {
-            set_fmt_err(diag, dpos, "Section directory ID out of canonical order 1..13");
+            set_fmt_err(diag, dpos, "Section directory ID out of canonical order");
             napp_package_free(out_pkg);
             return false;
         }
@@ -305,7 +309,8 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
             napp_package_free(out_pkg);
             return false;
         }
-        if (d->stride != expected_strides[i]) {
+        uint32_t expected_stride = i == NAPP_SECTION_COUNT ? 0u : expected_strides[i];
+        if (d->stride != expected_stride) {
             set_fmt_err(diag, dpos + 24, "Unexpected section stride");
             napp_package_free(out_pkg);
             return false;
@@ -356,11 +361,26 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
             napp_package_free(out_pkg);
             return false;
         }
+        if (i == NAPP_SECTION_COUNT) {
+            const uint8_t *data = buf + d->offset;
+            uint32_t source_bytes = d->length >= 12u ? read_u32_le(data + 4) : 0u;
+            uint32_t table_bytes = d->length >= 12u ? read_u32_le(data + 8) : 0u;
+            bool ignored_nul;
+            if (d->count != 1u || d->length < 13u || d->length > (4u * 1024u * 1024u) ||
+                read_u32_le(data) != 1u || source_bytes == 0u ||
+                12u + (uint64_t)source_bytes + table_bytes != d->length ||
+                !validate_utf8_strict(data + 12, source_bytes, &ignored_nul) ||
+                !validate_utf8_strict(data + 12 + source_bytes, table_bytes, &ignored_nul)) {
+                set_fmt_err(diag, d->offset, "Invalid template metadata envelope");
+                napp_package_free(out_pkg);
+                return false;
+            }
+        }
         prev_end = sec_end;
     }
 
     if (prev_end != (uint64_t)size) {
-        set_fmt_err(diag, prev_end, "Trailing bytes after section 13 (offset+length != EOF)");
+        set_fmt_err(diag, prev_end, "Trailing bytes after section directory payloads");
         napp_package_free(out_pkg);
         return false;
     }
@@ -719,18 +739,19 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
     {
         const napp_section_dir_t *df = &out_pkg->dirs[NAPP_SEC_FUNC - 1];
         const napp_section_dir_t *dc = &out_pkg->dirs[NAPP_SEC_CODE - 1];
-        if (df->count == 0u) {
+        if (df->count == 0u && !has_templates) {
             set_fmt_err(diag, df->offset, "FUNC section cannot be empty in NAPP");
             napp_package_free(out_pkg);
             return false;
         }
         out_pkg->func_count = df->count;
         out_pkg->code_count = dc->count;
-        out_pkg->funcs = (napp_func_t *)calloc(df->count, sizeof(napp_func_t));
+        if (df->count > 0u)
+            out_pkg->funcs = (napp_func_t *)calloc(df->count, sizeof(napp_func_t));
         if (dc->count > 0) {
             out_pkg->code = (napp_insn_t *)calloc(dc->count, sizeof(napp_insn_t));
         }
-        if (!out_pkg->funcs || (dc->count > 0 && !out_pkg->code)) {
+        if ((df->count > 0 && !out_pkg->funcs) || (dc->count > 0 && !out_pkg->code)) {
             set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, df->offset, true, "OOM allocating FUNC/CODE");
             napp_package_free(out_pkg);
             return false;
@@ -887,6 +908,11 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
             napp_package_free(out_pkg);
             return false;
         }
+        if (has_templates && read_u32_le(buf + d->offset + 4) != read_u32_le(buf + template_section.offset + 4)) {
+            set_fmt_err(diag, d->offset, "Template metadata source length does not match SOURCE");
+            napp_package_free(out_pkg);
+            return false;
+        }
         out_pkg->source_count = d->count;
         out_pkg->sources = (napp_source_t *)calloc(d->count, sizeof(napp_source_t));
         if (!out_pkg->sources) {
@@ -1022,14 +1048,15 @@ bool napp_load_bytes(const uint8_t *bytes, size_t size, napp_package_t *out_pkg,
                 return false;
             }
         } else {
-            if (d->count == 0u) {
+            if (d->count == 0u && !has_templates) {
                 set_fmt_err(diag, d->offset, "NNBL must have at least one EXPORT record");
                 napp_package_free(out_pkg);
                 return false;
             }
             out_pkg->export_count = d->count;
-            out_pkg->exports = (napp_export_t *)calloc(d->count, sizeof(napp_export_t));
-            if (!out_pkg->exports) {
+            if (d->count > 0u)
+                out_pkg->exports = (napp_export_t *)calloc(d->count, sizeof(napp_export_t));
+            if (d->count > 0u && !out_pkg->exports) {
                 set_proto_err(diag, NP_E_RESOURCE, MVP_PROTO_OOM, d->offset, true, "OOM allocating EXPORT");
                 napp_package_free(out_pkg);
                 return false;

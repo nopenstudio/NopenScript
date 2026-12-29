@@ -15,11 +15,13 @@ internal static class IrVerifier
     private readonly record struct State(int Stack, int Env);
     internal static void Verify(AppIr program)
     {
-        if (program.Functions.Count == 0 || program.Sources.Count == 0)
+        var hasMetadata = program.Entry is null && program.LibraryMetadata is not null;
+        if ((program.Functions.Count == 0 && !hasMetadata) || program.Sources.Count == 0)
             throw new InvalidOperationException("IR has no function or source.");
         var rootCount = program.Functions.Count(f => f.Flags == 1);
         if (program.Entry is int root ? root != 0 || rootCount != 1 || program.Functions[root].Flags != 1 ||
-            program.Exports.Count != 0 : rootCount != 0 || program.Exports.Count == 0)
+            program.Exports.Count != 0 || program.LibraryMetadata is not null :
+            rootCount != 0 || (program.Exports.Count == 0 && !hasMetadata))
             throw new InvalidOperationException("IR entry/export invariant.");
         var stacks = new List<StackEntry> { default };
         var stackIds = new Dictionary<(int, Cell), int>();

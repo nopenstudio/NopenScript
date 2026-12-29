@@ -20,6 +20,8 @@ public sealed class NstTable
 
     private readonly ImmutableDictionary<string, SourceSpan> locations;
     internal string SourceName { get; }
+    internal string CanonicalText => string.Join('\n', bindings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        .Select(pair => $"{V07Lexer.CoreSpelling(pair.Value)} {pair.Key}"));
 
     private NstTable(ImmutableDictionary<string, V07TokenKind> bindings, string sourceName,
         ImmutableDictionary<string, SourceSpan> locations)

@@ -99,7 +99,7 @@ Tüm scalar alanları little-endian. u32 index sıfır tabanlı, özel NONE=FFFF
 | Ofset | Tip | Alan ve doğrulama |
 | ---: | --- | --- |
 | 0 | byte[4] | APP: 4E 41 50 50 (NAPP), NBL: 4E 4E 42 4C (NNBL) |
-| 4 | u16,u16 | major 1, minor 1; diğer sürümler E_FORMAT |
+| 4 | u16,u16 | major 1, minor 1. Şablon içeren NNBL paketleri §4'teki 1.2 kitaplık uzantısını kullanır. |
 | 8 | u32,u32 | headerSize=48, sectionCount=13 |
 | 16 | u64 | fileSize, gerçek dosya boyutu ile eş |
 | 24 | u32,u32 | entry function (APP), NONE (NBL); moduleName STR |
@@ -107,6 +107,10 @@ Tüm scalar alanları little-endian. u32 index sıfır tabanlı, özel NONE=FFFF
 | 40 | u32,u32 | flags=0, reserved=0 |
 
 Directory 13 adet 32 B ve ID sırası 1..13. Her kayıt u16 ID, u16 flags=0, u32 count, u64 absoluteOffset, u64 byteLength, u32 stride, u32 reserved=0. İlk içerik 464'te. Her içerik önceki bitişin 8'e yuvarlandığı yerde, pad byte=0. Boş section count/length=0, aynı sonraki offset'i paylaşabilir. 13. kaydın offset+length değeri EOF; sona gelen boş kayıtlar için yalnız canonical hizalama paddingi var. Sabit section count×stride=byteLength. Değişken stride=0, kayıtların toplamı length. Okuyucu u64 checked addition/multiplication ve subtraction bounds kullanır, sonra size_t'ye çevirir. Dosya ≤256 MiB, section count ≤16.777.216 kayıt, her UTF-8 string ≤16 MiB. Exec varsayılan üst sınırlar 1 GiB managed heap (VM bütçesi), 4096 dinamik frame, 1.048.576 toplam operand, 65.535 explicit args/locals bir function. Bütçe önceden host tarafından kısılabilir; dosya yükseltemez. Limitler uygulama profili, dil türünün sayısal sınırı değildir.
+
+**NNBL 1.2 şablon uzantısı.** Yalnız `NNBL` biçiminde minor 2 ve `sectionCount=14` kullanılır. İlk bölümün ofseti 496'dır. İlk 13 kaydın biçimi ve hizalama sözleşmesi aynıdır. Son bölüm `TEMPLATE_SOURCE` (ID 14, count 1, stride 0) olur ve EOF'ta biter. Boş `FUNC` ve `EXPORT`, yalnız şablon veya sabit bildiren bu kitaplıklar için geçerlidir.
+
+14. bölüm, sırayla üç little-endian u32 alanı ve iki UTF-8 veri parçası içerir. Alanlar veri sürümü (1), kaynak bayt uzunluğu ve kanonik `.nst` metninin bayt uzunluğudur. Kaynak boş olamaz ve `SOURCE[0]` kaydındaki uzunlukla eşleşir. `.nst` metni boş olabilir. Bölüm başlık dahil en çok 4 MiB'dir. Derleyici şablon alanlarını, varsayılanları, iç fiilleri ve çocuk bildirimlerini bu kaynaktan çözümler. Uygulama paketine yazılan MAP kayıtları özgün kitaplık kaynak konumunu korur. C11 yükleyici bölüm sınırlarını doğrular. VM çalıştırdığı kodu `CODE` bölümünden alır.
 
 | ID / section / stride | Kayıtlar ve alanlar |
 | --- | --- |

@@ -5,7 +5,10 @@ using System.Text;
 
 namespace Nopen.Compiler.Syntax;
 
-public readonly record struct SourcePosition(int ByteOffset, int Line, int Column);
+public readonly record struct SourcePosition(int ByteOffset, int Line, int Column)
+{
+    internal int SourceIndex { get; init; }
+}
 
 public readonly record struct SourceSpan(SourcePosition Start, SourcePosition End)
 {

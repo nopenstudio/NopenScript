@@ -17,16 +17,12 @@ internal static class AppEmitter
     private sealed record Section(int Count, int Stride, long Length, Action<BinaryWriter>? Write = null);
     private sealed record SignatureRecord(uint First, uint Count, uint Destination, uint Receiver, uint Convention);
 
-    internal static void Write(Stream output, AppIr program, SourceText source, string moduleName) =>
-        Write(output, program, [source], moduleName);
-
-    internal static void Write(Stream output, AppIr program, IReadOnlyList<SourceText> sources, string moduleName)
+    internal static void Write(Stream output, AppIr program, SourceText source, string moduleName)
     {
         var functions = program.Functions;
-        var eof = functions[^1].Code[^1].Span;
-        if (sources.Count == 0 || sources.Count != program.Sources.Count ||
-            sources.Where((s,i) => s.Name != program.Sources[i].Name ||
-                s.ByteLength != program.Sources[i].ByteLength).Any() ||
+        var eof = functions.Count > 0 ? functions[^1].Code[^1].Span : default;
+        if (program.Sources.Count == 0 || source.Name != program.Sources[0].Name ||
+            source.ByteLength != program.Sources[0].ByteLength ||
             program.GlobalCount != program.Globals.Count || program.PolicyCount != program.Policies.Count)
             throw new InvalidOperationException("Writer source or unmaterialized section differs from lowered source.");
         var starts = new int[functions.Count];
@@ -304,8 +300,10 @@ internal static class AppEmitter
             })
         };
 
-        var offsets = new long[SectionCount];
-        long fileSize = HeaderSize + SectionCount * DirectoryEntrySize;
+        if (program.LibraryMetadata is { } metadata)
+            sections = [.. sections, new(1, 0, metadata.Length, writer => writer.Write(metadata))];
+        var offsets = new long[sections.Length];
+        long fileSize = HeaderSize + sections.Length * DirectoryEntrySize;
         for (var i = 0; i < sections.Length; i++)
         {
             if (sections[i].Count > MaxRecords) throw Resource("Section count exceeds ABI limits.", eof);
@@ -318,8 +316,8 @@ internal static class AppEmitter
         if (program.Entry is null) binary.Write("NNBL"u8);
         else binary.Write("NAPP"u8);
         binary.Write((ushort)1);
-        binary.Write((ushort)1);
-        Fields(binary, HeaderSize, SectionCount);
+        binary.Write((ushort)(sections.Length == SectionCount ? 1 : 2));
+        Fields(binary, HeaderSize, (uint)sections.Length);
         binary.Write(fileSize);
         Fields(binary, program.Entry is int entry ? (uint)entry : None, Str(moduleName));
         binary.Write((long)HeaderSize);
@@ -336,7 +334,7 @@ internal static class AppEmitter
             Fields(binary, (uint)section.Stride, 0);
         }
 
-        long position = HeaderSize + SectionCount * DirectoryEntrySize;
+        long position = HeaderSize + sections.Length * DirectoryEntrySize;
         for (var i = 0; i < sections.Length; i++)
         {
             while (position < offsets[i]) { binary.Write((byte)0); position++; }

@@ -83,7 +83,14 @@ internal static class Program
             if (args is ["inspect-library", _])
             {
                 var catalog = PackageCatalog.ReadLibrary(Path.GetFullPath(args[1]));
-                Print(new { catalog.Module, catalog.Kind, catalog.Exports, catalog.Imports });
+                var declarations = catalog.TemplateSource?.Parse(0).Statements ?? [];
+                Print(new
+                {
+                    catalog.Module, catalog.Kind, catalog.Exports, catalog.Imports,
+                    Templates = declarations.OfType<V07ObjectDeclStmt>().Select(item => item.RawName),
+                    Constants = declarations.Where(LibraryTemplateSource.IsConstant).OfType<V07BindStmt>()
+                        .Select(item => item.Target.TargetName)
+                });
                 return 0;
             }
             if (args.Length != 0 && args[0] == "new")
@@ -192,8 +199,8 @@ internal static class Program
             bool library = string.Equals(Path.GetExtension(result.Output), ".nbl", StringComparison.OrdinalIgnoreCase);
             if (!library && !string.Equals(Path.GetExtension(result.Output), ".app", StringComparison.OrdinalIgnoreCase))
                 throw new UsageException("Output must be .app or .nbl.");
-            if (library != (result.Exports.Count != 0))
-                throw new UsageException(".nbl requires explicit exports; .app cannot export.");
+            if (!library && result.Exports.Count != 0)
+                throw new UsageException(".app cannot export.");
             if (!library && (result.TrustedLibrary || result.Primitives.Count != 0))
                 throw new UsageException("--trusted-library and --primitive are only valid for .nbl library outputs.");
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -222,10 +229,13 @@ internal static class Program
 
             var sourceBytes = File.ReadAllBytes(options.Source);
             var source = SourceText.FromUtf8(sourceBytes, sourceName);
+            var libraries = LibraryInputs.Read(source, operatorTable, options.Libraries,
+                Path.Combine(Path.GetDirectoryName(options.Source)!, "libs"), outputPath: options.Output);
             var provider = CompilationProviders.Resolve(options.Module, options.Libraries, options.Natives, options.Imports,
-                null, options.Globals, options.HostRefs, options.NominalTypes);
+                null, options.Globals, options.HostRefs, options.NominalTypes, libraries);
 
-            var exports = options.Exports.Count == 0 ? null : options.Exports
+            bool isLibrary = string.Equals(Path.GetExtension(options.Output), ".nbl", StringComparison.OrdinalIgnoreCase);
+            var exports = !isLibrary ? null : options.Exports
                 .Select(n => CompilationProviders.Canonical(n, sourceName)).ToHashSet(StringComparer.Ordinal);
             if (exports is not null && exports.Count != options.Exports.Count)
                 throw new UsageException("Duplicate canonical export name.");

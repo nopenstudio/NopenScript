@@ -66,6 +66,15 @@ public sealed class V07Lexer
 
     public static bool IsCoreKeyword(string canonical) => TryResolveCoreKeyword(canonical, out _);
 
+    internal static string CoreSpelling(V07TokenKind kind) => kind switch
+    {
+        V07TokenKind.KwOlustur => "oluştur", V07TokenKind.KwKat => "kat", V07TokenKind.KwSil => "sil",
+        V07TokenKind.KwIse => "ise", V07TokenKind.KwDegil => "değil", V07TokenKind.KwTekrarla => "tekrarla",
+        V07TokenKind.KwTut => "tut", V07TokenKind.KwIle => "ile", V07TokenKind.KwBu => "bu",
+        V07TokenKind.KwDogru => "doğru", V07TokenKind.KwYanlis => "yanlış",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
     public static bool IsReservedKeyword(string canonical, NstTable? table = null) =>
         IsCoreKeyword(canonical) || (table is not null && table.ContainsAlias(canonical));
 

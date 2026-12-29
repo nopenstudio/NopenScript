@@ -124,6 +124,8 @@ public sealed record V07DestroyStmt(V07Expr Target, SourceSpan RoleSpan, SourceS
 
 public sealed record V07UseBaseStmt(V07Expr Target, SourceSpan RoleSpan, SourceSpan KeywordSpan, SourceSpan Span) : V07Stmt(Span);
 
+public sealed record V07LibraryImportStmt(string Module, SourceSpan NameSpan, SourceSpan Span) : V07Stmt(Span);
+
 public sealed record V07RoleCommandStmt(
     V07Expr Target,
     V07RoleKind TargetRole,
