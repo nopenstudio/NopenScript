@@ -41,6 +41,9 @@ internal static class V07Compiler
     {
         var warnings = new List<V07Diagnostic>();
         int tokenCount = 0;
+        V07CompileResult Failure(V07Diagnostic error) => strict
+            ? new(null, [.. warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }), error], [], tokenCount)
+            : new(null, [error], warnings, tokenCount);
         try
         {
             var tokens = V07Lexer.Lex(source, table);
@@ -56,15 +59,15 @@ internal static class V07Compiler
         catch (SourceException e)
         {
             var d = e.Diagnostic;
-            return new(null, [new("source", d.Code, d.Message, d.Span, d.SourceName)], warnings, tokenCount);
+            return Failure(new("source", d.Code, d.Message, d.Span, d.SourceName));
         }
         catch (V07CompileException e)
         {
-            return new(null, [e.Diagnostic], warnings, tokenCount);
+            return Failure(e.Diagnostic);
         }
         catch (EmissionException e)
         {
-            return new(null, [new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, source.Name)], warnings, tokenCount);
+            return Failure(new(e.Code == "E_LINK" ? "link" : "emit", e.Code, e.Message, e.Span, source.Name));
         }
     }
 

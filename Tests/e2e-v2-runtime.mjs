@@ -70,6 +70,12 @@ Gösterge_Adı tut.
       reject('katı', program, code, ['--katı']);
   });
 
+  check('Katı mod, kesin hatayla birlikte gelen ad uyarısını da hataya çevirir', () => {
+    const code = 'oluştur saat: 1.\noluştur |sil|: 2.';
+    reject('birlikte', code, 'E_ÇAKIŞMA', ['--katı']);
+    reject('birlikte', code, 'U_NESNE_AD', ['--katı']);
+  });
+
   check('Katı proje ayarı ve CLI çıktıdan önce tüm uyarıları reddeder', () => {
     mkdirSync(join(root, 'src'));
     write('src/main.ns', 'oluştur saat: 1.\nSaat\'in değeri tut.');
