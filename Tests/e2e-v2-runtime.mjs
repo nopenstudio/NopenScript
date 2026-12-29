@@ -241,6 +241,8 @@ Ana Ekran'daki İptal'deki Görünüm tut.
     reject('yok kitaplık', 'kat "yok".', 'E_LINK', ['--katı']);
     reject('sabit değişmez', 'kat "arayüz".\nSağ Alt Köşe: "Sol".', 'E_PERMISSION', ['--katı']);
     reject('dış tür kilidi', 'kat "arayüz".\nKırmızı Düğme Gönder: {}', 'E_TUR_OLUSTUR', ['--katı']);
+    assert.match(reject('miras öncesi çakışma', 'kat "arayüz".\nTablo oluştur Tablo: {}', 'E_ÇAKIŞMA', ['--katı']).message,
+      /arayüz\.ns:4:/);
     const alias = write('çakışan.nst', 'sil bildir\n');
     assert.match(reject('içe aktarılan operatör', 'kat "arayüz".', 'E_ÇAKIŞMA', ['--table', alias, '--katı']).message,
       /çakışan\.nst:1:5/);

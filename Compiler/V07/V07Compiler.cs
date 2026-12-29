@@ -79,6 +79,7 @@ internal static class V07Compiler
                 var validation = program with { Statements = program.Statements.Where(s => !LibraryTemplateSource.IsConstant(s)).ToImmutableArray() };
                 var checking = new Builder(sources, module, providers, null, optimize, [], false, warnings, operators);
                 checking.AddLibraryDeclarations(libraryDeclarations.Concat(declarations.OfType<V07BindStmt>()));
+                checking.CheckImportedNames(validation.Statements);
                 checking.Build(new V2Templates(sources).Expand(validation, importedTemplates), strict);
                 if (strict && warnings.Count != 0)
                     return new(null, warnings.Select(w => w with { Severity = V07DiagnosticSeverity.Error }).ToArray(), [], tokenCount);
@@ -89,6 +90,7 @@ internal static class V07Compiler
             var builder = new Builder(sources, module, providers, exports, optimize, primitives ?? [], trustedLibrary,
                 warnings, operators, libraryMetadata);
             builder.AddLibraryDeclarations(libraryDeclarations, reportWarnings: libraryMetadata is null);
+            builder.CheckImportedNames(program.Statements);
             program = new V2Templates(sources).Expand(program, libraryDeclarations.OfType<V07ObjectDeclStmt>().ToArray());
             var ir = builder.Build(program, strict);
             if (strict && warnings.Count != 0)
@@ -332,6 +334,21 @@ internal static class V07Compiler
                 };
                 ValidateDeclaration(rootScope, symbol, reportWarnings: reportWarnings);
                 rootScope.Symbols.Add(symbol.CanonicalName, symbol);
+            }
+        }
+
+        internal void CheckImportedNames(ImmutableArray<V07Stmt> statements)
+        {
+            foreach (var statement in statements)
+            {
+                var declaration = statement switch
+                {
+                    V07ObjectDeclStmt obj => (obj.RawName, obj.CanonicalName, obj.NameSpan),
+                    V07CallableDeclStmt verb => (verb.RawName, verb.CanonicalName, verb.NameSpan),
+                    _ => default
+                };
+                if (declaration.CanonicalName is { } name && rootScope.Symbols.TryGetValue(name, out var first))
+                    throw Collision(declaration.RawName!, declaration.NameSpan, Location(first));
             }
         }
 
