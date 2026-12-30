@@ -141,3 +141,7 @@ NPM2 sağlayıcıları `os.metin`, `os.ag` gibi nitelikli kimlikler kullanır ve
 ```
 
 Gömülü uygulamalar `nopen_embed_register_native` veya `nopen_embed_load_native_with_context` ile yerel sağlayıcı kaydedebilir; `on_stdout` (`yazdır`/`sayıyazdır`) ve `on_stdout_raw` (`bas`, satır atlamasız anında çıktı) geri çağrılarıyla konsol akışını yönetebilir.
+
+## Lisans
+
+NopenScript derleyicisi ve C11 çalışma zamanı [Apache-2.0](LICENSE) ile lisanslanır. Unicode verisi kendi [Unicode lisansı](Compiler/Syntax/Unicode-LICENSE.txt) kapsamındadır. Nopen Studio’nun [NopenScript paket kataloğu](https://github.com/nopenstudio/ns-packages) ve [Topluyo Bot SDK’sı](https://github.com/nopenstudio/topluyo-ns) MIT kapsamındadır. [Telif bildirimi](NOTICE)
