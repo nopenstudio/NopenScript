@@ -1,0 +1,83 @@
+{
+  "version": "2.0.0",
+  "categories": {
+    "temel": [
+      {
+        "id": "temel-toplama",
+        "title": "Fiil bildirimi ve boru (>>) çağrısı",
+        "mode": "core",
+        "code": "Fiil oluştur topla: Tam İlk, Tam İkinci {\n    (İlk + İkinci) tut.\n}\n\nSayı oluştur Sayaç: 12.\n30, Sayaç'ın değeri >> topla tut.\n"
+      },
+      {
+        "id": "temel-sablon-mirasi",
+        "title": "Tekli şablon mirası ve otomatik alt nesne",
+        "mode": "core",
+        "code": "Düğme oluştur Kırmızı Düğme: {\n    Renk: \"Kırmızı\".\n    Fiil oluştur etiket: { Renk tut. }\n}\n\nPencere oluştur Ekran: {\n    Kırmızı Düğme oluştur Gönder: { Başlık: \"Gönder\". }\n}\n\nEkran'daki Gönder'deki Başlık tut.\n>> Ekran'daki Gönder'deki etiket tut.\n"
+      },
+      {
+        "id": "temel-dongu",
+        "title": "Koşul (ise / değil) ve döngü (tekrarla)",
+        "mode": "core",
+        "code": "Toplam: 0.\nSıra: 1.\n{\n    Toplam: Toplam + Sıra.\n    Sıra: Sıra + 1.\n    Sıra = 6 değil ise tekrarla.\n}\nToplam tut.\n"
+      }
+    ],
+    "arayuz": [
+      {
+        "id": "arayuz-pencere",
+        "title": "arayüz.nbl ile deklaratif Pencere, Kart ve Düğme",
+        "mode": "arayuz",
+        "code": "kat \"arayüz\".\n\nPencere oluştur Ana Ekran: {\n    Karbon Tema >> tema.\n    \"Nopen Studio\" >> metin.\n    Sütun oluştur Gövde: {\n        16 >> boşluk.\n        Kart oluştur Bilgi Kartı: {\n            \"Hoş geldiniz\" >> metin.\n            Düğme oluştur Başlat Düğmesi: {\n                \"Başlat\" >> metin.\n                Birincil >> rol.\n                Fiil oluştur tıkla: { \"Başlatıldı\" >> bu'daki metin. }\n            }\n        }\n    }\n}\n"
+      },
+      {
+        "id": "arayuz-ayarlar",
+        "title": "Ayarlar Sayfası şablonu ve geri bildirim bileşenleri",
+        "mode": "arayuz",
+        "code": "kat \"arayüz\".\n\nAyarlar Sayfası oluştur Tercihler: {\n    Karbon Tema >> tema.\n    \"Ayarlar\" >> metin.\n    Anahtar oluştur Karanlık Kip: {\n        \"Karbon tema\" >> metin.\n        >> açık.\n    }\n    Kaydırıcı oluştur Ses Düzeyi: {\n        0, 100, 5 >> aralık.\n        70 >> değer.\n    }\n    Bildirim oluştur Uyarı Kutusu: { \"Ayarlar kaydedildi\" >> metin. }\n}\n"
+      }
+    ],
+    "bot": [
+      {
+        "id": "bot-yanki",
+        "title": "topluyo-bot.nbl v2.0.0 — 14 satırda otomatik diriltmeli Topluyo Botu",
+        "mode": "topluyo",
+        "code": "kat \"topluyo\".\n\nBot oluştur Yankı Bot: {\n    (0 >> Sistem'deki argüman) >> anahtar.\n    \"!\" >> önek. 1 >> yeniden bağlan. 30 >> kalp atışı.\n    Fiil oluştur hazır: { \"BAĞLANDI\" tut. }\n    Fiil oluştur kopma: { \"KOPMA\" tut. }\n    Fiil oluştur hata: { (>> bu'daki hata bilgisi) tut. }\n    Komut oluştur Durum: { \"Bot durumunu gösterir\" >> açıklama. Fiil oluştur çalış: { \"Aktifim - NopenScript Topluyo Bot v2\" >> bu'daki yanıtla. } }\n    Komut oluştur Yardım: { \"Komutları listeler\" >> açıklama. Fiil oluştur çalış: { \"Komutlar: !durum, !yardım\" >> bu'daki yanıtla. } }\n    İzler: \"\". { Olay: >> adım. Olay = \"hazır\" ise { İzler: İzler + (>> hazır) + \"|\". } Olay = \"kopma\" ise { İzler: İzler + (>> kopma) + \"|\". } Olay = \"hata\" ise { İzler: İzler + (>> hata) + \"|\". } (Kutu, \"durum\" >> Durum'daki uygun mu) = 1 ise { >> Durum'daki çalış. } (Kutu, \"yardım\" >> Yardım'daki uygun mu) = 1 ise { >> Yardım'daki çalış. } (>> aktif mi) = 1 ise tekrarla. } İzler tut.\n}\n"
+      },
+      {
+        "id": "bot-duyuru",
+        "title": "Zamanlayıcı ve Duyuru şablonları",
+        "mode": "topluyo",
+        "code": "kat \"topluyo\".\n\nBot oluştur Topluluk Bot: {\n    (0 >> Sistem'deki argüman) >> anahtar.\n    1 >> yeniden bağlan.\n    Duyuru oluştur Hoş Geldin: {\n        Kutu >> bağla. \"64631\" >> kanal. \"Nopen Community\" >> başlık.\n        \"Topluluğa hoş geldiniz!\" >> metin.\n    }\n    Zamanlayıcı oluştur Hatırlatma: { 60 >> süre. Fiil oluştur tetikle: { \"HATIRLATMA\" tut. } }\n    { Olay: >> adım. (Kutu >> Hatırlatma'daki zamanı mı) = 1 ise { >> Hoş Geldin'deki gönder. } (>> aktif mi) = 1 ise tekrarla. }\n}\n"
+      }
+    ],
+    "ag": [
+      {
+        "id": "ag-http-get",
+        "title": "NopenOS os.ag ile güvenli HTTPS GET isteği",
+        "mode": "os",
+        "nativeVerbs": ["Ağ.aç", "Ağ.kapat", "HTTP.istek", "HTTP.başlık yaz", "HTTP.gönder", "HTTP.durum", "HTTP.gövde", "HTTP.kapat"],
+        "hostRefs": [["Ağ Yetkisi", "os", "ag", "3", "os:ag"]],
+        "code": "Oturum: Ağ Yetkisi >> Ağ'daki aç.\nİstek: Oturum, \"GET\", \"https://script.nopenstudio.net/llms.txt\" >> HTTP'deki istek.\nİstek, \"User-Agent\", \"NopenScript/2.0\" >> HTTP'deki başlık yaz.\nYanıt: İstek >> HTTP'deki gönder.\nKod: Yanıt >> HTTP'deki durum.\nKod tut.\nYanıt >> HTTP'deki kapat.\nİstek >> HTTP'deki kapat.\nOturum >> Ağ'daki kapat.\n"
+      }
+    ],
+    "dosya": [
+      {
+        "id": "dosya-oku-yaz",
+        "title": "NopenOS API 4 os.dosya.sistem ile güvenli dosya okuma ve yazma",
+        "mode": "os",
+        "nativeVerbs": ["Dizin.aç", "Dizin.geçerli", "Dosya Sistemi.yaz", "Dosya Sistemi.oku", "Dosya Sistemi.oturumu kapat"],
+        "hostRefs": [["Dosya Yetkisi", "os", "dosya.sistem", "3", "os:dosya sistemi"]],
+        "code": "Kök: Dosya Yetkisi >> Dizin'deki aç.\nKonum: Kök >> Dizin'deki geçerli.\nKök, \"not.txt\", \"Merhaba NopenScript v2\" >> Dosya Sistemi'ndeki yaz.\nİçerik: Kök, \"not.txt\" >> Dosya Sistemi'ndeki oku.\nKonum tut.\nİçerik tut.\nKök >> Dosya Sistemi'ndeki oturumu kapat.\n"
+      }
+    ],
+    "sistem": [
+      {
+        "id": "sistem-bilgi-saat",
+        "title": "NopenOS os.sistem ve os.zaman ile ortam bilgisi ve süre ölçümü",
+        "mode": "os",
+        "nativeVerbs": ["Sistem.sürüm", "Sistem.ortam", "Saat.milisaniye"],
+        "hostRefs": [],
+        "code": "Sürüm: >> Sistem'deki sürüm.\nOrtam: >> Sistem'deki ortam.\nBaşlangıç: >> Saat'teki milisaniye.\nSürüm tut.\nOrtam tut.\nBaşlangıç tut.\n"
+      }
+    ]
+  }
+}

@@ -57,3 +57,41 @@ jobs:
         run: node Tests/e2e-cli-project.mjs
       - name: Run NopenScript v2 strict mode, collision, and inheritance E2E
         run: node Tests/e2e-v2-runtime.mjs
+
+  mcp-and-portal:
+    name: MCP and portal examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nopenstudio/NopenEngine
+          ref: 7063201cb977860a4790c3a076b3cce0c496ac4c
+          path: .test-deps/NopenEngine
+      - uses: actions/checkout@v4
+        with:
+          repository: nopenstudio/nopenos
+          ref: 8885cb0836b0c25cb84a4dbb4200e8b91af8187b
+          path: .test-deps/nopenos
+      - uses: actions/checkout@v4
+        with:
+          repository: nopenstudio/topluyo-ns
+          ref: 7fe1a39c77b62a18a8d482df77a1ec203b75704b
+          path: .test-deps/topluyo-ns
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the compiler, SDK manifests, and arayüz.nbl
+        run: |
+          dotnet build Compiler -c Release
+          make -C .test-deps/nopenos api4-sdk
+          make -C .test-deps/NopenEngine NOPEN_SCRIPT="$GITHUB_WORKSPACE" arayuz
+      - name: Verify MCP and portal code blocks
+        env:
+          NOPENOS_SDK_DIR: ${{ github.workspace }}/.test-deps/nopenos/build/api4-sdk
+          NOPEN_ARAYUZ_NBL: ${{ github.workspace }}/.test-deps/NopenEngine/build/arayüz.nbl
+          NOPEN_ARAYUZ_MANIFEST: ${{ github.workspace }}/.test-deps/NopenEngine/build/nopen.ui.tree.npm2
+          NOPEN_TOPLUYO_NBL: ${{ github.workspace }}/.test-deps/topluyo-ns/build/topluyo-bot.nbl
+        run: |
+          python3 tools/nopen-mcp/test_mcp_e2e.py
+          python3 docs/portal/verify_portal.py

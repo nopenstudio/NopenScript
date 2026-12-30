@@ -1,0 +1,212 @@
+# NopenScript v2 (`--katı`) — Tam Teknik Başvuru (`llms-full.txt`)
+
+Bu belge, `script.nopenstudio.net` portalının yapay zekâ ajanları ve geliştiriciler için eksiksiz **NopenScript v2 (`--katı`)** başvurusudur. Bu dosyadaki her `.ns` kod bloğu gerçek `Nopen.Compiler.dll --katı` ve `scripts/ns-style-check.py` ile doğrulanmıştır.
+
+---
+
+## 1. NopenScript v2 — 6 Temel Kural
+
+1. **Yerleşik operatörler tek kelime ve küçük harflidir:** `oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `kat`. Çağrıda `>>` operatörü `ile` ile eşdeğerdir.
+2. **Nesneler, değişkenler, türler ve şablonlar büyük harfle başlar:** `Sayaç`, `Tam`, `Yazı`, `Tablo`, `Pencere`, `Düğme`, `Bot`, `Komut`, `Zamanlayıcı`, `Duyuru`.
+3. **Fiiller küçük harfle başlar:** `topla`, `yaz`, `bas`, `sabitle`, `metin`, `yanıtla`, `gönder`.
+4. **Doğal Türkçe ve eksiksiz Türkçe karakter (`ı/ğ/ş/ö/ü/ç`) kullanılır:** Kelimeler boşlukla ayrılır; alt çizgi (`_`) ve bitişik `PascalCase`/`camelCase` kullanılmaz.
+5. **Türden sonra `oluştur` yazılır:** `Fiil` bir türdür (`Fiil oluştur topla: ...`), `Sayı oluştur Sayaç: 12.`, `Pencere oluştur Ekran: { ... }`.
+6. **Çağrılar `>>` veya `ile` ile yapılır:** Parantez yalnızca ifadeleri gruplar; parantezli çağrı (`topla(1, 2)`) `E_CALL_SYNTAX` üretir. Tekli şablon mirası geçerlidir; nesne bloğunda oluşturulan nesneler üst nesneye otomatik eklenir.
+
+### Temel Fiil ve Boru Çağrısı
+
+<!-- nopen:mode=core -->
+```nopenscript
+Fiil oluştur topla: Tam İlk, Tam İkinci {
+    (İlk + İkinci) tut.
+}
+
+Sayı oluştur Sayaç: 12.
+30, Sayaç'ın değeri >> topla tut.
+```
+
+### Koşul (`ise` / `değil`) ve Döngü (`tekrarla`)
+
+<!-- nopen:mode=core -->
+```nopenscript
+Toplam: 0.
+Sıra: 1.
+{
+    Toplam: Toplam + Sıra.
+    Sıra: Sıra + 1.
+    Sıra = 6 değil ise tekrarla.
+}
+Toplam tut.
+```
+
+---
+
+## 2. Tekli Şablon Mirası ve `kat` ile Kitaplık Kullanımı
+
+Her şablon tek bir üst şablondan miras alır ve üst şablonun alanlarını ile iç fiillerini kendi kapsamında edinir. Blok içinde bildirilen nesneler üst nesneye otomatik bağlanır ve `'daki` ekiyle okunur.
+
+<!-- nopen:mode=core -->
+```nopenscript
+Düğme oluştur Kırmızı Düğme: {
+    Renk: "Kırmızı".
+    Fiil oluştur etiket: { Renk tut. }
+}
+
+Pencere oluştur Ekran: {
+    Tablo oluştur Reçete: {
+        Sağ Alt Köşe >> sabitle.
+        120 >> yükselt.
+        60 >> genişlet.
+        İçerik: [][]
+    }
+    Kırmızı Düğme oluştur Gönder: { Başlık: "Gönder". }
+}
+
+Ekran'daki Gönder'deki Başlık tut.
+>> Ekran'daki Gönder'deki etiket tut.
+```
+
+Kitaplık kapsamı dosya üstünde `kat "kitap".` bildirimiyle açılır. `.nbl` kitaplıkları `--module`, `--export` ve `--katı` ile derlenir; dışa aktarılan şablon ve fiiller `inspect-library` ile incelenir.
+
+---
+
+## 3. `arayüz.nbl` — 18 Modern Bileşen ve 4 Sayfa Şablonu
+
+`NopenEngine` ile gelen `arayüz.nbl` kitaplığı, `nopen.ui.tree` sağlayıcısı üzerinden Vulkan masaüstü arayüzlerini saf NopenScript v2 ile tanımlar:
+
+- **Yerleşim (7):** `Satır`, `Sütun`, `Izgara`, `Yan Menü`, `Üst Çubuk`, `Bölücü`, `Kaydırılabilir Liste` (ayrıca temel `Pencere`, `Kart`, `Tablo`, `Satır Listesi`, `Kutu`)
+- **Girdi (6):** `Metin Girişi`, `Şifre Girişi`, `Kaydırıcı`, `Onay Kutusu`, `Seçim Kutusu`, `İlerleme Çubuğu` (ayrıca `Düğme`, `Anahtar`, `Sekme`)
+- **Geri Bildirim (5):** `Rozet`, `İkon`, `Modal Pencere`, `Bildirim`, `Onay Kutusu Diyaloğu` (ayrıca `Metin`, `Çubuk`, `Resim`)
+- **Sayfa Şablonları (4):** `Ayarlar Sayfası`, `Dosya Gezgini Şablonu`, `Durum Paneli Şablonu`, `Form Kartı Şablonu`
+- **Tema ve Rol Sabitleri:** `Karbon Tema`, `Aydınlık Tema`, `Birincil`, `İkincil`, `Hayalet`, `Tehlike`, `Başarı`, `Uyarı`, `Buzlu Cam`, `Kızıl Işıltı`, `Kayma`, `Belirme`, `Yay`
+
+### Örnek Pencere ve Düğme (`arayüz.nbl`)
+
+<!-- nopen:mode=arayuz -->
+```nopenscript
+kat "arayüz".
+
+Pencere oluştur Ana Ekran: {
+    Karbon Tema >> tema.
+    "Nopen Studio" >> metin.
+    Sütun oluştur Gövde: {
+        16 >> boşluk.
+        Kart oluştur Bilgi Kartı: {
+            "Hoş geldiniz" >> metin.
+            Düğme oluştur Başlat Düğmesi: {
+                "Başlat" >> metin.
+                Birincil >> rol.
+                Fiil oluştur tıkla: { "Başlatıldı" >> bu'daki metin. }
+            }
+        }
+    }
+}
+```
+
+### Örnek Sayfa Şablonu (`Ayarlar Sayfası`)
+
+<!-- nopen:mode=arayuz -->
+```nopenscript
+kat "arayüz".
+
+Ayarlar Sayfası oluştur Tercihler: {
+    Karbon Tema >> tema.
+    "Ayarlar" >> metin.
+    Anahtar oluştur Karanlık Kip: {
+        "Karbon tema" >> metin.
+        >> açık.
+    }
+    Kaydırıcı oluştur Ses Düzeyi: {
+        0, 100, 5 >> aralık.
+        70 >> değer.
+    }
+    Bildirim oluştur Uyarı Kutusu: { "Ayarlar kaydedildi" >> metin. }
+}
+```
+
+---
+
+## 4. `topluyo-bot.nbl` v2.0.0 — Deklaratif Topluyo Bot SDK
+
+`topluyo-bot.nbl` v2.0.0 (`module: "topluyo"`, `POLICY_REQUEST os:ag`), ham WebSocket döngüsü, JSON kurma, kalp atışı (`Ping`), `429 Retry-After` kurtarma ve kopma sonrası kademeli bekleme (`backoff`) ile otomatik bot diriltmeyi yerleşik şablonlarda kapsüller:
+
+- **`Bot`**: `anahtar`, `önek`, `adres`, `yeniden bağlan`, `kalp atışı`, `adım`, `yanıtla`, `gönder`, `durdur`, `aktif mi`; olay kancaları: `hazır`, `mesaj`, `kopma`, `hata`.
+- **`Komut`**: `açıklama`, `bekleme` (cooldown), `yetki`, `uygun mu`, `Fiil oluştur çalış:`; içeriden `yanıtla`, `gönder`, `yazar`, `kanal`, `içerik`, `argüman`.
+- **`Zamanlayıcı`**: `süre` (saniye), `zamanı mı`, `gönder`, `Fiil oluştur tetikle:`.
+- **`Duyuru`**: `bağla`, `kanal`, `başlık`, `metin`, `gönder`.
+
+### 14 Satırda Otomatik Diriltmeli Topluyo Botu
+
+<!-- nopen:mode=topluyo -->
+```nopenscript
+kat "topluyo".
+
+Bot oluştur Yankı Bot: {
+    (0 >> Sistem'deki argüman) >> anahtar.
+    "!" >> önek. 1 >> yeniden bağlan. 30 >> kalp atışı.
+    Fiil oluştur hazır: { "BAĞLANDI" tut. }
+    Fiil oluştur kopma: { "KOPMA" tut. }
+    Fiil oluştur hata: { (>> bu'daki hata bilgisi) tut. }
+    Komut oluştur Durum: { "Bot durumunu gösterir" >> açıklama. Fiil oluştur çalış: { "Aktifim - NopenScript Topluyo Bot v2" >> bu'daki yanıtla. } }
+    Komut oluştur Yardım: { "Komutları listeler" >> açıklama. Fiil oluştur çalış: { "Komutlar: !durum, !yardım" >> bu'daki yanıtla. } }
+    İzler: "". { Olay: >> adım. Olay = "hazır" ise { İzler: İzler + (>> hazır) + "|". } Olay = "kopma" ise { İzler: İzler + (>> kopma) + "|". } Olay = "hata" ise { İzler: İzler + (>> hata) + "|". } (Kutu, "durum" >> Durum'daki uygun mu) = 1 ise { >> Durum'daki çalış. } (Kutu, "yardım" >> Yardım'daki uygun mu) = 1 ise { >> Yardım'daki çalış. } (>> aktif mi) = 1 ise tekrarla. } İzler tut.
+}
+```
+
+---
+
+## 5. NopenOS API 1–4 SDK (20 Sağlayıcı / 273 Kısa Türkçe Fiil)
+
+- **API 1 (9 sağlayıcı):** `os.sistem`, `os.konsol`, `os.metin`, `os.koleksiyon`, `os.matematik`, `os.zaman`, `os.dosya`, `os.json`, `os.kodlama`
+- **API 2A (6 sağlayıcı):** `os.bayt`, `os.sikistirma`, `os.kripto`, `os.desen`, `os.gunluk`, `os.depo`
+- **API 3.5 (1 sağlayıcı):** `os.ag` (`Ağ`, `HTTP`, `WebSocket` — TLS 1.2/1.3, varsayılan ret, `POLICY_REQUEST os:ag`)
+- **API 4 (4 sağlayıcı):** `os.dosya.sistem` (`Dizin`, `Dosya Sistemi`), `os.surec` (`Süreç`, `Ortam`), `os.ucbirim` (`Uçbirim`), `os.us` (`Üs`)
+
+### Güvenli HTTPS İsteği (`os.ag`)
+
+<!-- nopen:mode=os verbs=Ağ.aç,Ağ.kapat,HTTP.istek,HTTP.başlık yaz,HTTP.gönder,HTTP.durum,HTTP.kapat hostref=Ağ Yetkisi|os|ag|3|os:ag -->
+```nopenscript
+Oturum: Ağ Yetkisi >> Ağ'daki aç.
+İstek: Oturum, "GET", "https://script.nopenstudio.net/llms.txt" >> HTTP'deki istek.
+İstek, "User-Agent", "NopenScript/2.0" >> HTTP'deki başlık yaz.
+Yanıt: İstek >> HTTP'deki gönder.
+Kod: Yanıt >> HTTP'deki durum.
+Kod tut.
+Yanıt >> HTTP'deki kapat.
+İstek >> HTTP'deki kapat.
+Oturum >> Ağ'daki kapat.
+```
+
+### Dosya Sistemi ve Sistem Bilgisi (`os.dosya.sistem`, `os.sistem`, `os.zaman`)
+
+<!-- nopen:mode=os verbs=Sistem.sürüm,Sistem.ortam,Saat.milisaniye -->
+```nopenscript
+Sürüm: >> Sistem'deki sürüm.
+Ortam: >> Sistem'deki ortam.
+Zaman: >> Saat'teki milisaniye.
+Sürüm tut.
+Ortam tut.
+Zaman tut.
+```
+
+---
+
+## 6. `nopen-mcp` — Yapay Zekâ Ajanları İçin Yerel MCP Sunucusu
+
+`nopenstudio/NopenScript` deposundaki `tools/nopen-mcp/server.py`, `stdio` JSON-RPC 2.0 üzerinden 4 araç sunar:
+
+1. `nopen_compile_strict` — Kodu gerçek `Nopen.Compiler.dll --katı` ile derleyip tanı döndürür.
+2. `nopen_style_check` — `scripts/ns-style-check.py` ile v2 dil anayasasını denetler.
+3. `nopen_catalog` — 20 NopenOS sağlayıcısı / 273 kısa fiil + `arayüz.nbl` + `topluyo-bot.nbl` v2.0.0 kataloğunu arar.
+4. `nopen_examples` — `temel`, `arayuz`, `bot`, `ag`, `dosya`, `sistem` kategorilerinden `--katı` doğrulanmış örnekler verir.
+
+```json
+{
+  "mcpServers": {
+    "nopen-mcp": {
+      "command": "python3",
+      "args": ["tools/nopen-mcp/server.py"]
+    }
+  }
+}
+```

@@ -1,0 +1,2979 @@
+{
+  "schemaVersion": "2.0.0",
+  "language": "NopenScript v2 (--katı)",
+  "stats": {
+    "osProviders": 20,
+    "osVerbs": 273,
+    "arayuzTemplates": 35,
+    "topluyoTemplates": 4,
+    "topluyoVerbs": 31
+  },
+  "osProviders": {
+    "os.ag": [
+      {
+        "alias": "Ağ.al",
+        "symbol": "ağ al",
+        "operation": "net_recv_text",
+        "arguments": "III",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Ağ.aç",
+        "symbol": "ağ aç",
+        "operation": "net_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Ağ.bayt al",
+        "symbol": "ağ bayt al",
+        "operation": "net_recv_bytes",
+        "arguments": "III",
+        "result": "Handle"
+      },
+      {
+        "alias": "Ağ.bayt gönder",
+        "symbol": "ağ bayt gönder",
+        "operation": "net_send_bytes",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Ağ.bağlan",
+        "symbol": "ağ bağlan",
+        "operation": "tcp_connect",
+        "arguments": "ITII",
+        "result": "Handle"
+      },
+      {
+        "alias": "Ağ.durum",
+        "symbol": "ağ durum",
+        "operation": "net_poll",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Ağ.gönder",
+        "symbol": "ağ gönder",
+        "operation": "net_send_text",
+        "arguments": "IT",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Ağ.kapat",
+        "symbol": "ağ kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Ağ.tls bağlan",
+        "symbol": "ağ tls bağlan",
+        "operation": "tls_connect",
+        "arguments": "ITII",
+        "result": "Handle"
+      },
+      {
+        "alias": "Ağ.udp al",
+        "symbol": "ağ udp al",
+        "operation": "net_recv_text",
+        "arguments": "III",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Ağ.udp aç",
+        "symbol": "ağ udp aç",
+        "operation": "udp_open",
+        "arguments": "ITI",
+        "result": "Handle"
+      },
+      {
+        "alias": "Ağ.udp gönder",
+        "symbol": "ağ udp gönder",
+        "operation": "net_send_text",
+        "arguments": "IT",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "HTTP.bayt",
+        "symbol": "http bayt",
+        "operation": "http_resp_body_bytes",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "HTTP.bayt yaz",
+        "symbol": "http bayt yaz",
+        "operation": "http_body_bytes",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "HTTP.başlık",
+        "symbol": "http başlık",
+        "operation": "http_resp_header",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "HTTP.başlık yaz",
+        "symbol": "http başlık yaz",
+        "operation": "http_header",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "HTTP.başlıklar",
+        "symbol": "http başlıklar",
+        "operation": "http_resp_headers",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "HTTP.durum",
+        "symbol": "http durum",
+        "operation": "http_status",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "HTTP.gönder",
+        "symbol": "http gönder",
+        "operation": "http_send",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "HTTP.gövde",
+        "symbol": "http gövde",
+        "operation": "http_resp_body_text",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "HTTP.gövde yaz",
+        "symbol": "http gövde yaz",
+        "operation": "http_body_text",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "HTTP.istek",
+        "symbol": "http istek",
+        "operation": "http_new",
+        "arguments": "ITT",
+        "result": "Handle"
+      },
+      {
+        "alias": "HTTP.kapat",
+        "symbol": "http kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "HTTP.sorgu kodla",
+        "symbol": "http sorgu kodla",
+        "operation": "http_url_encode",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "HTTP.süre",
+        "symbol": "http süre",
+        "operation": "http_timeout",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "WebSocket.al",
+        "symbol": "websocket al",
+        "operation": "ws_recv_text",
+        "arguments": "II",
+        "result": "Yazı"
+      },
+      {
+        "alias": "WebSocket.bayt al",
+        "symbol": "websocket bayt al",
+        "operation": "ws_recv_bytes",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "WebSocket.bayt gönder",
+        "symbol": "websocket bayt gönder",
+        "operation": "ws_send_bytes",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "WebSocket.bağlan",
+        "symbol": "websocket bağlan",
+        "operation": "ws_connect",
+        "arguments": "ITTI",
+        "result": "Handle"
+      },
+      {
+        "alias": "WebSocket.bekle",
+        "symbol": "websocket bekle",
+        "operation": "ws_poll",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "WebSocket.gönder",
+        "symbol": "websocket gönder",
+        "operation": "ws_send_text",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "WebSocket.kapanış",
+        "symbol": "websocket kapanış",
+        "operation": "ws_close_code",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "WebSocket.kapat",
+        "symbol": "websocket kapat",
+        "operation": "ws_close",
+        "arguments": "IIT",
+        "result": "-"
+      },
+      {
+        "alias": "WebSocket.yokla",
+        "symbol": "websocket yokla",
+        "operation": "ws_ping",
+        "arguments": "IT",
+        "result": "-"
+      }
+    ],
+    "os.bayt": [
+      {
+        "alias": "Bayt.base64 kodla",
+        "symbol": "bayt base64 kodla",
+        "operation": "bytes_b64_out",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Bayt.base64 çöz",
+        "symbol": "bayt base64 çöz",
+        "operation": "bytes_b64_in",
+        "arguments": "T",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.birleştir",
+        "symbol": "bayt birleştir",
+        "operation": "bytes_concat",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.dilimle",
+        "symbol": "bayt dilimle",
+        "operation": "bytes_slice",
+        "arguments": "III",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.hex kodla",
+        "symbol": "bayt hex kodla",
+        "operation": "bytes_hex_out",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Bayt.hex çöz",
+        "symbol": "bayt hex çöz",
+        "operation": "bytes_hex_in",
+        "arguments": "T",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.kapat",
+        "symbol": "bayt kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.kopyala",
+        "symbol": "bayt kopyala",
+        "operation": "bytes_copy",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.kur",
+        "symbol": "bayt kur",
+        "operation": "bytes_new",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.metinden",
+        "symbol": "bayt metinden",
+        "operation": "bytes_utf8_in",
+        "arguments": "T",
+        "result": "Handle"
+      },
+      {
+        "alias": "Bayt.metne",
+        "symbol": "bayt metne",
+        "operation": "bytes_utf8_out",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Bayt.oku f32",
+        "symbol": "bayt oku f32",
+        "operation": "read_f32",
+        "arguments": "III",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Bayt.oku f64",
+        "symbol": "bayt oku f64",
+        "operation": "read_f64",
+        "arguments": "III",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Bayt.oku u16",
+        "symbol": "bayt oku u16",
+        "operation": "read_u16",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.oku u32",
+        "symbol": "bayt oku u32",
+        "operation": "read_u32",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.oku u64",
+        "symbol": "bayt oku u64",
+        "operation": "read_u64",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.oku u8",
+        "symbol": "bayt oku u8",
+        "operation": "read_u8",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.oku ı32",
+        "symbol": "bayt oku ı32",
+        "operation": "read_i32",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.oku ı64",
+        "symbol": "bayt oku ı64",
+        "operation": "read_i64",
+        "arguments": "III",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.uzunluk",
+        "symbol": "bayt uzunluk",
+        "operation": "bytes_len",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Bayt.yaz f32",
+        "symbol": "bayt yaz f32",
+        "operation": "write_f32",
+        "arguments": "IIID",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz f64",
+        "symbol": "bayt yaz f64",
+        "operation": "write_f64",
+        "arguments": "IIID",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz u16",
+        "symbol": "bayt yaz u16",
+        "operation": "write_u16",
+        "arguments": "IIII",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz u32",
+        "symbol": "bayt yaz u32",
+        "operation": "write_u32",
+        "arguments": "IIII",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz u64",
+        "symbol": "bayt yaz u64",
+        "operation": "write_u64",
+        "arguments": "IIII",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz u8",
+        "symbol": "bayt yaz u8",
+        "operation": "write_u8",
+        "arguments": "IIII",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz ı32",
+        "symbol": "bayt yaz ı32",
+        "operation": "write_i32",
+        "arguments": "IIII",
+        "result": "-"
+      },
+      {
+        "alias": "Bayt.yaz ı64",
+        "symbol": "bayt yaz ı64",
+        "operation": "write_i64",
+        "arguments": "IIII",
+        "result": "-"
+      }
+    ],
+    "os.depo": [
+      {
+        "alias": "Depo.al",
+        "symbol": "depo al",
+        "operation": "store_get",
+        "arguments": "IT",
+        "result": "Handle"
+      },
+      {
+        "alias": "Depo.anahtarlar",
+        "symbol": "depo anahtarlar",
+        "operation": "store_keys",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "Depo.aç",
+        "symbol": "depo aç",
+        "operation": "store_open",
+        "arguments": "PT",
+        "result": "Handle"
+      },
+      {
+        "alias": "Depo.kaldır",
+        "symbol": "depo kaldır",
+        "operation": "store_remove",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Depo.kapat",
+        "symbol": "depo kapat",
+        "operation": "store_close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Depo.kaydet",
+        "symbol": "depo kaydet",
+        "operation": "store_commit",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Depo.koy",
+        "symbol": "depo koy",
+        "operation": "store_put",
+        "arguments": "ITI",
+        "result": "-"
+      },
+      {
+        "alias": "Depo.sayı",
+        "symbol": "depo sayı",
+        "operation": "store_count",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Depo.sıkıştır",
+        "symbol": "depo sıkıştır",
+        "operation": "store_compact",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Depo.var mı",
+        "symbol": "depo var mı",
+        "operation": "store_has",
+        "arguments": "IT",
+        "result": "Mantık"
+      }
+    ],
+    "os.desen": [
+      {
+        "alias": "Desen.ara",
+        "symbol": "desen ara",
+        "operation": "regex_find",
+        "arguments": "IT",
+        "result": "Liste"
+      },
+      {
+        "alias": "Desen.böl",
+        "symbol": "desen böl",
+        "operation": "regex_split",
+        "arguments": "IT",
+        "result": "Liste"
+      },
+      {
+        "alias": "Desen.derle",
+        "symbol": "desen derle",
+        "operation": "regex_compile",
+        "arguments": "T",
+        "result": "Handle"
+      },
+      {
+        "alias": "Desen.değiştir",
+        "symbol": "desen değiştir",
+        "operation": "regex_replace",
+        "arguments": "ITT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Desen.eşleşir mi",
+        "symbol": "desen eşleşir mi",
+        "operation": "regex_matches",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Desen.hepsini bul",
+        "symbol": "desen hepsini bul",
+        "operation": "regex_all",
+        "arguments": "IT",
+        "result": "Liste"
+      },
+      {
+        "alias": "Desen.kapat",
+        "symbol": "desen kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      }
+    ],
+    "os.dosya": [
+      {
+        "alias": "Dosya.bayt kaydet",
+        "symbol": "dosya bayt kaydet",
+        "operation": "file_write_bytes",
+        "arguments": "ITB",
+        "result": "-"
+      },
+      {
+        "alias": "Dosya.bayt oku",
+        "symbol": "dosya bayt oku",
+        "operation": "file_read_bytes",
+        "arguments": "IT",
+        "result": "Bayt Listesi"
+      },
+      {
+        "alias": "Dosya.kaldır",
+        "symbol": "dosya kaldır",
+        "operation": "file_delete",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "Dosya.kapat",
+        "symbol": "dosya kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Dosya.kaydet",
+        "symbol": "dosya kaydet",
+        "operation": "file_write",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Dosya.kayıt aç",
+        "symbol": "dosya kayıt aç",
+        "operation": "save_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Dosya.listele",
+        "symbol": "dosya listele",
+        "operation": "file_list",
+        "arguments": "IT",
+        "result": "Liste"
+      },
+      {
+        "alias": "Dosya.oku",
+        "symbol": "dosya oku",
+        "operation": "file_read",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dosya.var mı",
+        "symbol": "dosya var mı",
+        "operation": "file_exists",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Dosya.varlık aç",
+        "symbol": "dosya varlık aç",
+        "operation": "assets_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Dosya.varlık oku",
+        "symbol": "dosya varlık oku",
+        "operation": "asset_read",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dosya.yol ekle",
+        "symbol": "dosya yol ekle",
+        "operation": "path_join",
+        "arguments": "TT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Yol.birleştir",
+        "symbol": "yol birleştir",
+        "operation": "path_join",
+        "arguments": "TT",
+        "result": "Yazı"
+      }
+    ],
+    "os.gunluk": [
+      {
+        "alias": "Günlük.ayıklama",
+        "symbol": "günlük ayıklama",
+        "operation": "log_debug",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Günlük.aç",
+        "symbol": "günlük aç",
+        "operation": "log_open",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Günlük.bilgi",
+        "symbol": "günlük bilgi",
+        "operation": "log_info",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Günlük.hata",
+        "symbol": "günlük hata",
+        "operation": "log_error",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Günlük.kapat",
+        "symbol": "günlük kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Günlük.kayıtlar",
+        "symbol": "günlük kayıtlar",
+        "operation": "log_read",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "Günlük.seviye",
+        "symbol": "günlük seviye",
+        "operation": "log_level",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "Günlük.uyarı",
+        "symbol": "günlük uyarı",
+        "operation": "log_warn",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Saat.başlat",
+        "symbol": "saat başlat",
+        "operation": "watch_new",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Saat.kapat",
+        "symbol": "saat kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Saat.nanosaniye",
+        "symbol": "saat nanosaniye",
+        "operation": "watch_ns",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Saat.sıfırla",
+        "symbol": "saat sıfırla",
+        "operation": "watch_reset",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Saat.ölçümü al",
+        "symbol": "saat ölçümü al",
+        "operation": "watch_us",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Sistem.uyum",
+        "symbol": "sistem uyum",
+        "operation": "version",
+        "arguments": "",
+        "result": "Yazı"
+      }
+    ],
+    "os.json": [
+      {
+        "alias": "JSON.alan",
+        "symbol": "json alan",
+        "operation": "json_member",
+        "arguments": "IT",
+        "result": "Veri"
+      },
+      {
+        "alias": "JSON.anahtarlar",
+        "symbol": "json anahtarlar",
+        "operation": "json_keys",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "JSON.ayrıştır",
+        "symbol": "json ayrıştır",
+        "operation": "json_parse",
+        "arguments": "T",
+        "result": "Handle"
+      },
+      {
+        "alias": "JSON.değer",
+        "symbol": "json değer",
+        "operation": "json_value",
+        "arguments": "I",
+        "result": "Veri"
+      },
+      {
+        "alias": "JSON.kapat",
+        "symbol": "json kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "JSON.listele",
+        "symbol": "json listele",
+        "operation": "json_scalar",
+        "arguments": "L",
+        "result": "Yazı"
+      },
+      {
+        "alias": "JSON.ondalık",
+        "symbol": "json ondalık",
+        "operation": "json_scalar",
+        "arguments": "D",
+        "result": "Yazı"
+      },
+      {
+        "alias": "JSON.tam",
+        "symbol": "json tam",
+        "operation": "json_scalar",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "JSON.tür",
+        "symbol": "json tür",
+        "operation": "json_type",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "JSON.yazı",
+        "symbol": "json yazı",
+        "operation": "json_scalar",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "JSON.öğe",
+        "symbol": "json öğe",
+        "operation": "json_at",
+        "arguments": "II",
+        "result": "Veri"
+      },
+      {
+        "alias": "JSON.üret",
+        "symbol": "json üret",
+        "operation": "json_write",
+        "arguments": "I",
+        "result": "Yazı"
+      }
+    ],
+    "os.kodlama": [
+      {
+        "alias": "Kodlama.base64 kodla",
+        "symbol": "kodlama base64 kodla",
+        "operation": "b64_encode",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Kodlama.base64 çöz",
+        "symbol": "kodlama base64 çöz",
+        "operation": "b64_decode",
+        "arguments": "T",
+        "result": "Bayt Listesi"
+      },
+      {
+        "alias": "Kodlama.bayt base64",
+        "symbol": "kodlama bayt base64",
+        "operation": "b64_encode_bytes",
+        "arguments": "B",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Kodlama.bayt hex",
+        "symbol": "kodlama bayt hex",
+        "operation": "hex_encode_bytes",
+        "arguments": "B",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Kodlama.bayt özetle",
+        "symbol": "kodlama bayt özetle",
+        "operation": "sha_bytes",
+        "arguments": "B",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Kodlama.hex kodla",
+        "symbol": "kodlama hex kodla",
+        "operation": "hex_encode",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Kodlama.hex çöz",
+        "symbol": "kodlama hex çöz",
+        "operation": "hex_decode",
+        "arguments": "T",
+        "result": "Bayt Listesi"
+      },
+      {
+        "alias": "Kodlama.özetle",
+        "symbol": "kodlama özetle",
+        "operation": "sha",
+        "arguments": "T",
+        "result": "Yazı"
+      }
+    ],
+    "os.koleksiyon": [
+      {
+        "alias": "Koleksiyon.kapat",
+        "symbol": "koleksiyon kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.bak",
+        "symbol": "koleksiyon kuyruk bak",
+        "operation": "peek",
+        "arguments": "I",
+        "result": "Veri"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.ekle",
+        "symbol": "koleksiyon kuyruk ekle",
+        "operation": "push",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.kur",
+        "symbol": "koleksiyon kuyruk kur",
+        "operation": "queue",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.liste ekle",
+        "symbol": "koleksiyon kuyruk liste ekle",
+        "operation": "push",
+        "arguments": "IL",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.sayı",
+        "symbol": "koleksiyon kuyruk sayı",
+        "operation": "size",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.tam ekle",
+        "symbol": "koleksiyon kuyruk tam ekle",
+        "operation": "push",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Kuyruk.çıkar",
+        "symbol": "koleksiyon kuyruk çıkar",
+        "operation": "pop",
+        "arguments": "I",
+        "result": "Veri"
+      },
+      {
+        "alias": "Koleksiyon.Küme.değerler",
+        "symbol": "koleksiyon küme değerler",
+        "operation": "keys",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "Koleksiyon.Küme.ekle",
+        "symbol": "koleksiyon küme ekle",
+        "operation": "set_add",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Küme.kaldır",
+        "symbol": "koleksiyon küme kaldır",
+        "operation": "remove",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Koleksiyon.Küme.kur",
+        "symbol": "koleksiyon küme kur",
+        "operation": "set",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Koleksiyon.Küme.sayı",
+        "symbol": "koleksiyon küme sayı",
+        "operation": "size",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Koleksiyon.Küme.var mı",
+        "symbol": "koleksiyon küme var mı",
+        "operation": "has",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.al",
+        "symbol": "koleksiyon sözlük al",
+        "operation": "get",
+        "arguments": "IT",
+        "result": "Veri"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.anahtarlar",
+        "symbol": "koleksiyon sözlük anahtarlar",
+        "operation": "keys",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.kaldır",
+        "symbol": "koleksiyon sözlük kaldır",
+        "operation": "remove",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.koy",
+        "symbol": "koleksiyon sözlük koy",
+        "operation": "put",
+        "arguments": "ITT",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.kur",
+        "symbol": "koleksiyon sözlük kur",
+        "operation": "map",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.liste koy",
+        "symbol": "koleksiyon sözlük liste koy",
+        "operation": "put",
+        "arguments": "ITL",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.ondalık koy",
+        "symbol": "koleksiyon sözlük ondalık koy",
+        "operation": "put",
+        "arguments": "ITD",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.sayı",
+        "symbol": "koleksiyon sözlük sayı",
+        "operation": "size",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.tam koy",
+        "symbol": "koleksiyon sözlük tam koy",
+        "operation": "put",
+        "arguments": "ITI",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.var mı",
+        "symbol": "koleksiyon sözlük var mı",
+        "operation": "has",
+        "arguments": "IT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Koleksiyon.Sözlük.veri koy",
+        "symbol": "koleksiyon sözlük veri koy",
+        "operation": "put_json",
+        "arguments": "ITI",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.sırala",
+        "symbol": "koleksiyon sırala",
+        "operation": "sort",
+        "arguments": "L",
+        "result": "Liste"
+      },
+      {
+        "alias": "Koleksiyon.tersle",
+        "symbol": "koleksiyon tersle",
+        "operation": "reverse",
+        "arguments": "L",
+        "result": "Liste"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.bak",
+        "symbol": "koleksiyon yığın bak",
+        "operation": "peek",
+        "arguments": "I",
+        "result": "Veri"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.ekle",
+        "symbol": "koleksiyon yığın ekle",
+        "operation": "push",
+        "arguments": "IT",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.kur",
+        "symbol": "koleksiyon yığın kur",
+        "operation": "stack",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.liste ekle",
+        "symbol": "koleksiyon yığın liste ekle",
+        "operation": "push",
+        "arguments": "IL",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.sayı",
+        "symbol": "koleksiyon yığın sayı",
+        "operation": "size",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.tam ekle",
+        "symbol": "koleksiyon yığın tam ekle",
+        "operation": "push",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "Koleksiyon.Yığın.çıkar",
+        "symbol": "koleksiyon yığın çıkar",
+        "operation": "pop",
+        "arguments": "I",
+        "result": "Veri"
+      }
+    ],
+    "os.konsol": [
+      {
+        "alias": "Konsol.aç",
+        "symbol": "konsol aç",
+        "operation": "console_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Konsol.kapat",
+        "symbol": "konsol kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Konsol.ondalık yaz",
+        "symbol": "konsol ondalık yaz",
+        "operation": "print_number",
+        "arguments": "ID",
+        "result": "-"
+      },
+      {
+        "alias": "Konsol.satır",
+        "symbol": "konsol satır",
+        "operation": "line",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Konsol.sayı yaz",
+        "symbol": "konsol sayı yaz",
+        "operation": "print_number",
+        "arguments": "II",
+        "result": "-"
+      },
+      {
+        "alias": "Konsol.temizle",
+        "symbol": "konsol temizle",
+        "operation": "clear",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Konsol.yaz",
+        "symbol": "konsol yaz",
+        "operation": "print",
+        "arguments": "IT",
+        "result": "-"
+      }
+    ],
+    "os.kripto": [
+      {
+        "alias": "Kripto.aç",
+        "symbol": "kripto aç",
+        "operation": "random_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.eşit",
+        "symbol": "kripto eşit",
+        "operation": "equal",
+        "arguments": "II",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Kripto.hmac",
+        "symbol": "kripto hmac",
+        "operation": "hmac",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.kapat",
+        "symbol": "kripto kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Kripto.pbkdf2",
+        "symbol": "kripto pbkdf2",
+        "operation": "pbkdf2",
+        "arguments": "IIII",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.rastgele",
+        "symbol": "kripto rastgele",
+        "operation": "random",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.çöz",
+        "symbol": "kripto çöz",
+        "operation": "unseal",
+        "arguments": "IIII",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.çöz sade",
+        "symbol": "kripto çöz sade",
+        "operation": "unseal",
+        "arguments": "III",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.şifrele",
+        "symbol": "kripto şifrele",
+        "operation": "seal",
+        "arguments": "IIII",
+        "result": "Handle"
+      },
+      {
+        "alias": "Kripto.şifrele sade",
+        "symbol": "kripto şifrele sade",
+        "operation": "seal",
+        "arguments": "III",
+        "result": "Handle"
+      }
+    ],
+    "os.matematik": [
+      {
+        "alias": "Matematik.aşağı",
+        "symbol": "matematik aşağı",
+        "operation": "floor",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.cos",
+        "symbol": "matematik cos",
+        "operation": "cos",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.en büyük",
+        "symbol": "matematik en büyük",
+        "operation": "max",
+        "arguments": "DD",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.en küçük",
+        "symbol": "matematik en küçük",
+        "operation": "min",
+        "arguments": "DD",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.karekök",
+        "symbol": "matematik karekök",
+        "operation": "sqrt",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.mutlak",
+        "symbol": "matematik mutlak",
+        "operation": "abs",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.pi",
+        "symbol": "matematik pi",
+        "operation": "pi",
+        "arguments": "",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.rastgele ondalık",
+        "symbol": "matematik rastgele ondalık",
+        "operation": "random_real",
+        "arguments": "",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.rastgele tam",
+        "symbol": "matematik rastgele tam",
+        "operation": "random_int",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Matematik.sin",
+        "symbol": "matematik sin",
+        "operation": "sin",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.sınırla",
+        "symbol": "matematik sınırla",
+        "operation": "clamp",
+        "arguments": "DDD",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.yukarı",
+        "symbol": "matematik yukarı",
+        "operation": "ceil",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.yuvarla",
+        "symbol": "matematik yuvarla",
+        "operation": "round",
+        "arguments": "D",
+        "result": "Ondalık"
+      },
+      {
+        "alias": "Matematik.üs",
+        "symbol": "matematik üs",
+        "operation": "pow",
+        "arguments": "DD",
+        "result": "Ondalık"
+      }
+    ],
+    "os.metin": [
+      {
+        "alias": "Metin.başlar mı",
+        "symbol": "metin başlar mı",
+        "operation": "starts",
+        "arguments": "TT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Metin.birleştir",
+        "symbol": "metin birleştir",
+        "operation": "join",
+        "arguments": "LT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.biter mi",
+        "symbol": "metin biter mi",
+        "operation": "ends",
+        "arguments": "TT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Metin.böl",
+        "symbol": "metin böl",
+        "operation": "split",
+        "arguments": "TT",
+        "result": "Liste"
+      },
+      {
+        "alias": "Metin.büyüt",
+        "symbol": "metin büyüt",
+        "operation": "upper",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.değiştir",
+        "symbol": "metin değiştir",
+        "operation": "replace",
+        "arguments": "TTT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.içerir",
+        "symbol": "metin içerir",
+        "operation": "contains",
+        "arguments": "TT",
+        "result": "Mantık"
+      },
+      {
+        "alias": "Metin.küçült",
+        "symbol": "metin küçült",
+        "operation": "lower",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.kırp",
+        "symbol": "metin kırp",
+        "operation": "trim",
+        "arguments": "T",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.ondalığı yaz",
+        "symbol": "metin ondalığı yaz",
+        "operation": "format_number",
+        "arguments": "D",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.parçala",
+        "symbol": "metin parçala",
+        "operation": "substring",
+        "arguments": "TII",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.sayıya çevir",
+        "symbol": "metin sayıya çevir",
+        "operation": "parse_number",
+        "arguments": "T",
+        "result": "Sayı"
+      },
+      {
+        "alias": "Metin.tamı yaz",
+        "symbol": "metin tamı yaz",
+        "operation": "format_number",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Metin.uzunluk",
+        "symbol": "metin uzunluk",
+        "operation": "length",
+        "arguments": "T",
+        "result": "Tam Sayı"
+      }
+    ],
+    "os.sikistirma": [
+      {
+        "alias": "Sıkıştırma.deflate",
+        "symbol": "sıkıştırma deflate",
+        "operation": "deflate",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.deflate aç",
+        "symbol": "sıkıştırma deflate aç",
+        "operation": "inflate",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.gzip",
+        "symbol": "sıkıştırma gzip",
+        "operation": "gzip",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.gzip aç",
+        "symbol": "sıkıştırma gzip aç",
+        "operation": "gunzip",
+        "arguments": "II",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.kapat",
+        "symbol": "sıkıştırma kapat",
+        "operation": "close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Sıkıştırma.zip aç",
+        "symbol": "sıkıştırma zip aç",
+        "operation": "zip_open",
+        "arguments": "I",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.zip ekle",
+        "symbol": "sıkıştırma zip ekle",
+        "operation": "zip_add",
+        "arguments": "ITI",
+        "result": "-"
+      },
+      {
+        "alias": "Sıkıştırma.zip kur",
+        "symbol": "sıkıştırma zip kur",
+        "operation": "zip_new",
+        "arguments": "",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.zip listele",
+        "symbol": "sıkıştırma zip listele",
+        "operation": "zip_list",
+        "arguments": "I",
+        "result": "Liste"
+      },
+      {
+        "alias": "Sıkıştırma.zip oku",
+        "symbol": "sıkıştırma zip oku",
+        "operation": "zip_read",
+        "arguments": "ITI",
+        "result": "Handle"
+      },
+      {
+        "alias": "Sıkıştırma.zip yaz",
+        "symbol": "sıkıştırma zip yaz",
+        "operation": "zip_write",
+        "arguments": "I",
+        "result": "Handle"
+      }
+    ],
+    "os.sistem": [
+      {
+        "alias": "Sistem.argüman",
+        "symbol": "sistem argüman",
+        "operation": "arg",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Sistem.argüman adedi",
+        "symbol": "sistem argüman adedi",
+        "operation": "argc",
+        "arguments": "",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Sistem.ortam",
+        "symbol": "sistem ortam",
+        "operation": "platform",
+        "arguments": "",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Sistem.sürüm",
+        "symbol": "sistem sürüm",
+        "operation": "version",
+        "arguments": "",
+        "result": "Yazı"
+      }
+    ],
+    "os.zaman": [
+      {
+        "alias": "Saat.bekle",
+        "symbol": "saat bekle",
+        "operation": "wait",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Saat.mikrosaniye",
+        "symbol": "saat mikrosaniye",
+        "operation": "elapsed_us",
+        "arguments": "",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Saat.milisaniye",
+        "symbol": "saat milisaniye",
+        "operation": "elapsed_ms",
+        "arguments": "",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Saat.şimdi",
+        "symbol": "saat şimdi",
+        "operation": "utc",
+        "arguments": "",
+        "result": "Tam Sayı"
+      }
+    ],
+    "os.dosya.sistem": [
+      {
+        "alias": "Dizin.aç",
+        "symbol": "dizin aç",
+        "operation": "fs_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Dizin.değiştir",
+        "symbol": "dizin değiştir",
+        "operation": "cd",
+        "arguments": "IT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dizin.geçerli",
+        "symbol": "dizin geçerli",
+        "operation": "pwd",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dizin.kaldır",
+        "symbol": "dizin kaldır",
+        "operation": "rmdir",
+        "arguments": "IT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dizin.kur",
+        "symbol": "dizin kur",
+        "operation": "mkdir",
+        "arguments": "IT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dizin.liste",
+        "symbol": "dizin liste",
+        "operation": "list",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dizin.var mı",
+        "symbol": "dizin var mı",
+        "operation": "exists",
+        "arguments": "IT",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Dosya Sistemi.bilgi",
+        "symbol": "dosya sistemi bilgi",
+        "operation": "info",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dosya Sistemi.disk",
+        "symbol": "dosya sistemi disk",
+        "operation": "disk",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dosya Sistemi.dosyayı kaldır",
+        "symbol": "dosya sistemi dosyayı kaldır",
+        "operation": "unlink",
+        "arguments": "IT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dosya Sistemi.kopyala",
+        "symbol": "dosya sistemi kopyala",
+        "operation": "copy",
+        "arguments": "ITT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dosya Sistemi.oku",
+        "symbol": "dosya sistemi oku",
+        "operation": "read",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Dosya Sistemi.oturumu kapat",
+        "symbol": "dosya sistemi oturumu kapat",
+        "operation": "fs_close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Dosya Sistemi.taşı",
+        "symbol": "dosya sistemi taşı",
+        "operation": "move",
+        "arguments": "ITT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Dosya Sistemi.yaz",
+        "symbol": "dosya sistemi yaz",
+        "operation": "write",
+        "arguments": "ITT",
+        "result": "Durum"
+      }
+    ],
+    "os.surec": [
+      {
+        "alias": "Ortam.al",
+        "symbol": "ortam al",
+        "operation": "env_get",
+        "arguments": "IT",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Ortam.ayarla",
+        "symbol": "ortam ayarla",
+        "operation": "env_set",
+        "arguments": "ITT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Ortam.kaldır",
+        "symbol": "ortam kaldır",
+        "operation": "env_remove",
+        "arguments": "IT",
+        "result": "Durum"
+      },
+      {
+        "alias": "Ortam.listele",
+        "symbol": "ortam listele",
+        "operation": "env_list",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Süreç.aç",
+        "symbol": "süreç aç",
+        "operation": "process_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Süreç.başlat",
+        "symbol": "süreç başlat",
+        "operation": "spawn",
+        "arguments": "ITLTT",
+        "result": "Handle"
+      },
+      {
+        "alias": "Süreç.bekle",
+        "symbol": "süreç bekle",
+        "operation": "wait",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Süreç.durum",
+        "symbol": "süreç durum",
+        "operation": "running",
+        "arguments": "I",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Süreç.girdi",
+        "symbol": "süreç girdi",
+        "operation": "send",
+        "arguments": "ITI",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Süreç.girdiyi bitir",
+        "symbol": "süreç girdiyi bitir",
+        "operation": "end_input",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Süreç.hata",
+        "symbol": "süreç hata",
+        "operation": "receive_error",
+        "arguments": "II",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Süreç.kapat",
+        "symbol": "süreç kapat",
+        "operation": "process_close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Süreç.kes",
+        "symbol": "süreç kes",
+        "operation": "interrupt",
+        "arguments": "I",
+        "result": "Durum"
+      },
+      {
+        "alias": "Süreç.sonlandır",
+        "symbol": "süreç sonlandır",
+        "operation": "terminate",
+        "arguments": "I",
+        "result": "Durum"
+      },
+      {
+        "alias": "Süreç.çıktı",
+        "symbol": "süreç çıktı",
+        "operation": "receive",
+        "arguments": "II",
+        "result": "Yazı"
+      }
+    ],
+    "os.ucbirim": [
+      {
+        "alias": "Uçbirim.aç",
+        "symbol": "uçbirim aç",
+        "operation": "terminal_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Uçbirim.bekle",
+        "symbol": "uçbirim bekle",
+        "operation": "terminal_wait",
+        "arguments": "II",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Uçbirim.boyut",
+        "symbol": "uçbirim boyut",
+        "operation": "terminal_size",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Uçbirim.kapat",
+        "symbol": "uçbirim kapat",
+        "operation": "terminal_close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Uçbirim.satır",
+        "symbol": "uçbirim satır",
+        "operation": "terminal_line",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Uçbirim.temizle",
+        "symbol": "uçbirim temizle",
+        "operation": "terminal_clear",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Uçbirim.tuş",
+        "symbol": "uçbirim tuş",
+        "operation": "terminal_key",
+        "arguments": "I",
+        "result": "Yazı"
+      }
+    ],
+    "os.us": [
+      {
+        "alias": "Üs.aç",
+        "symbol": "üs aç",
+        "operation": "admin_open",
+        "arguments": "P",
+        "result": "Handle"
+      },
+      {
+        "alias": "Üs.dondur",
+        "symbol": "üs dondur",
+        "operation": "admin_freeze",
+        "arguments": "II",
+        "result": "Durum"
+      },
+      {
+        "alias": "Üs.hizmetler",
+        "symbol": "üs hizmetler",
+        "operation": "admin_services",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Üs.iptal",
+        "symbol": "üs iptal",
+        "operation": "admin_cancel",
+        "arguments": "II",
+        "result": "Durum"
+      },
+      {
+        "alias": "Üs.istek",
+        "symbol": "üs istek",
+        "operation": "admin_request",
+        "arguments": "II",
+        "result": "Tam Sayı"
+      },
+      {
+        "alias": "Üs.kapat",
+        "symbol": "üs kapat",
+        "operation": "admin_close",
+        "arguments": "I",
+        "result": "-"
+      },
+      {
+        "alias": "Üs.onayla",
+        "symbol": "üs onayla",
+        "operation": "admin_approve",
+        "arguments": "II",
+        "result": "Durum"
+      },
+      {
+        "alias": "Üs.ortam",
+        "symbol": "üs ortam",
+        "operation": "admin_realms",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Üs.süreçler",
+        "symbol": "üs süreçler",
+        "operation": "admin_tree",
+        "arguments": "I",
+        "result": "Yazı"
+      },
+      {
+        "alias": "Üs.uyandır",
+        "symbol": "üs uyandır",
+        "operation": "admin_thaw",
+        "arguments": "II",
+        "result": "Durum"
+      },
+      {
+        "alias": "Üs.uygulama sonlandır",
+        "symbol": "üs uygulama sonlandır",
+        "operation": "admin_terminate",
+        "arguments": "II",
+        "result": "Durum"
+      },
+      {
+        "alias": "Üs.çekirdek",
+        "symbol": "üs çekirdek",
+        "operation": "admin_affinity",
+        "arguments": "III",
+        "result": "Durum"
+      }
+    ]
+  },
+  "libraries": {
+    "arayüz": {
+      "module": "arayüz",
+      "artifact": "arayüz.nbl",
+      "provider": "nopen.ui.tree",
+      "templates": {
+        "yerlesim": [
+          "Bileşen",
+          "Pencere",
+          "Kart",
+          "Satır",
+          "Sütun",
+          "Izgara",
+          "Yan Menü",
+          "Üst Çubuk",
+          "Bölücü",
+          "Kaydırılabilir Liste",
+          "Tablo",
+          "Satır Listesi",
+          "Liste",
+          "Kutu"
+        ],
+        "girdi": [
+          "Düğme",
+          "Metin Girişi",
+          "Şifre Girişi",
+          "Kaydırıcı",
+          "Onay Kutusu",
+          "Seçim Kutusu",
+          "Anahtar",
+          "Sekme",
+          "İlerleme Çubuğu"
+        ],
+        "geri_bildirim": [
+          "Metin",
+          "Rozet",
+          "İkon",
+          "Çubuk",
+          "Resim",
+          "Modal Pencere",
+          "Bildirim",
+          "Onay Kutusu Diyaloğu"
+        ],
+        "sayfa": [
+          "Ayarlar Sayfası",
+          "Dosya Gezgini Şablonu",
+          "Durum Paneli Şablonu",
+          "Form Kartı Şablonu"
+        ]
+      },
+      "verbs": [
+        "sabitle",
+        "yükselt",
+        "genişlet",
+        "metin",
+        "efekt",
+        "ayarla",
+        "oku",
+        "ekle",
+        "temizle",
+        "göster",
+        "gizle",
+        "yenile",
+        "başla",
+        "ikon",
+        "boşluk",
+        "iç boşluk",
+        "sütun",
+        "satır",
+        "rol",
+        "renk",
+        "tema",
+        "değer",
+        "aralık",
+        "yer tutucu",
+        "açık",
+        "kapalı",
+        "etkin",
+        "pasif",
+        "aç",
+        "odakla",
+        "kaydır",
+        "kapat"
+      ],
+      "exports": [
+        "olay seç",
+        "yazı al",
+        "satır ekle",
+        "alanı temizle",
+        "alanı aç",
+        "alanı kapat"
+      ],
+      "constants": [
+        "Sağ Alt Köşe",
+        "Sol Alt Köşe",
+        "Sağ Üst Köşe",
+        "Sol Üst Köşe",
+        "Üst Orta",
+        "Alt Orta",
+        "Merkez",
+        "Buzlu Cam",
+        "Kızıl Işıltı",
+        "Kayma",
+        "Belirme",
+        "Yay",
+        "Birincil",
+        "İkincil",
+        "Hayalet",
+        "Tehlike",
+        "Başarı",
+        "Uyarı",
+        "Karbon Tema",
+        "Aydınlık Tema"
+      ]
+    },
+    "topluyo": {
+      "module": "topluyo",
+      "artifact": "topluyo-bot.nbl",
+      "version": "2.0.0",
+      "policies": [
+        "os:ag"
+      ],
+      "nativeProviders": [
+        "os.ag",
+        "os.bayt",
+        "os.json",
+        "os.koleksiyon",
+        "os.metin",
+        "os.zaman"
+      ],
+      "templates": [
+        {
+          "name": "Bot",
+          "kind": "şablon",
+          "verbs": [
+            {
+              "name": "anahtar",
+              "params": [
+                {
+                  "name": "Girdi Anahtar",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Bot yetkilendirme anahtarını ayarlar."
+            },
+            {
+              "name": "önek",
+              "params": [
+                {
+                  "name": "Girdi Önek",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Komut önekini ayarlar (varsayılan '!')."
+            },
+            {
+              "name": "adres",
+              "params": [
+                {
+                  "name": "Taban Adresi",
+                  "type": "Yazı"
+                },
+                {
+                  "name": "Geçit Adresi",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Özel REST ve WebSocket adreslerini yapılandırır (self-host sigortası)."
+            },
+            {
+              "name": "yerel",
+              "params": [
+                {
+                  "name": "Yerel Modu",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Yalnızca yerel loopback testleri için düz metin modunu açar (varsayılan 0)."
+            },
+            {
+              "name": "yeniden bağlan",
+              "params": [
+                {
+                  "name": "Diriltme Modu",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Kopma durumunda kademeli bekleme (backoff) ile otomatik bot diriltmeyi açar."
+            },
+            {
+              "name": "kalp atışı",
+              "params": [
+                {
+                  "name": "Kalp Saniyesi",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Periyodik WebSocket Ping aralığını saniye cinsinden ayarlar (varsayılan 30)."
+            },
+            {
+              "name": "adım",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Bağlantı, diriltme, kalp atışı ve olay alımını yönetip olay adını döndürür."
+            },
+            {
+              "name": "yanıtla",
+              "params": [
+                {
+                  "name": "İleti Metni",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Son mesajın kanalına 429 Retry-After uyumlu yanıt gönderir."
+            },
+            {
+              "name": "gönder",
+              "params": [
+                {
+                  "name": "Hedef Kanalı",
+                  "type": "Yazı"
+                },
+                {
+                  "name": "İleti Metni",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Belirtilen kanala 429 Retry-After uyumlu mesaj gönderir."
+            },
+            {
+              "name": "yazar",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Son mesajı gönderen kullanıcı kimliğini döndürür."
+            },
+            {
+              "name": "kanal",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Son mesajın kanal kimliğini döndürür."
+            },
+            {
+              "name": "içerik",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Son gelen mesaj metnini döndürür."
+            },
+            {
+              "name": "argüman",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Son gelen komutun argüman metnini döndürür."
+            },
+            {
+              "name": "durum bilgisi",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Bot oturumunun geçerli durumunu döndürür."
+            },
+            {
+              "name": "hata bilgisi",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Anahtar içermeyen güvenli son hata kodunu döndürür."
+            },
+            {
+              "name": "son kod",
+              "params": [],
+              "returns": "Tam Sayı",
+              "summary": "Son HTTP yanıt durum kodunu döndürür."
+            },
+            {
+              "name": "aktif mi",
+              "params": [],
+              "returns": "Tam Sayı",
+              "summary": "Bot çalışıyorsa 1, durduysa kaynakları serbest bırakıp 0 döndürür."
+            },
+            {
+              "name": "durdur",
+              "params": [],
+              "returns": "-",
+              "summary": "WebSocket bağlantısını Close 1000 ile kapatıp anahtarı bellekten temizler."
+            }
+          ],
+          "hooks": [
+            "hazır",
+            "mesaj",
+            "kopma",
+            "hata"
+          ],
+          "summary": "Deklaratif Topluyo bot kökü — bağlantı, diriltme, kalp atışı ve 429 kurtarmayı otomatik yönetir."
+        },
+        {
+          "name": "Komut",
+          "kind": "şablon",
+          "verbs": [
+            {
+              "name": "açıklama",
+              "params": [
+                {
+                  "name": "Yeni Bilgi",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Komut açıklamasını ayarlar."
+            },
+            {
+              "name": "bekleme",
+              "params": [
+                {
+                  "name": "Yeni Süre",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Komut bekleme (cooldown) süresini saniye cinsinden ayarlar."
+            },
+            {
+              "name": "yetki",
+              "params": [
+                {
+                  "name": "Yeni Yetki",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Komutu çalıştırmak için gerekli yetkiyi belirler."
+            },
+            {
+              "name": "uygun mu",
+              "params": [
+                {
+                  "name": "Hedef Kutu",
+                  "type": "Tam Sayı"
+                },
+                {
+                  "name": "Aranan Ad",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Komutu üst Bot'a bağlar; ad, bekleme ve yetki uygunsa 1 döndürür."
+            },
+            {
+              "name": "yanıtla",
+              "params": [
+                {
+                  "name": "İleti Metni",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Komutu tetikleyen kanala yanıt gönderir."
+            },
+            {
+              "name": "gönder",
+              "params": [
+                {
+                  "name": "Hedef Kanalı",
+                  "type": "Yazı"
+                },
+                {
+                  "name": "İleti Metni",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Belirtilen kanala mesaj gönderir."
+            },
+            {
+              "name": "yazar",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Komutu çağıran kullanıcı kimliğini döndürür."
+            },
+            {
+              "name": "kanal",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Komutun geldiği kanal kimliğini döndürür."
+            },
+            {
+              "name": "içerik",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Ham mesaj içeriğini döndürür."
+            },
+            {
+              "name": "argüman",
+              "params": [],
+              "returns": "Yazı",
+              "summary": "Komut argüman metnini döndürür."
+            }
+          ],
+          "hooks": [
+            "çalış"
+          ],
+          "summary": "Üst Bot'a bağlanan bekleme ve yetki destekli deklaratif komut şablonu."
+        },
+        {
+          "name": "Zamanlayıcı",
+          "kind": "şablon",
+          "verbs": [
+            {
+              "name": "süre",
+              "params": [
+                {
+                  "name": "Yeni Süre",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Tetikleme aralığını saniye cinsinden ayarlar."
+            },
+            {
+              "name": "zamanı mı",
+              "params": [
+                {
+                  "name": "Hedef Kutu",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Üst Bot'a bağlanıp süre dolduğunda 1 döndürür."
+            },
+            {
+              "name": "gönder",
+              "params": [
+                {
+                  "name": "Hedef Kanalı",
+                  "type": "Yazı"
+                },
+                {
+                  "name": "İleti Metni",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "Tam Sayı",
+              "summary": "Zamanlayıcı içinden doğrudan hedef kanala mesaj gönderir."
+            }
+          ],
+          "hooks": [
+            "tetikle"
+          ],
+          "summary": "Üst Bot'a bağlanan periyodik zamanlayıcı şablonu."
+        },
+        {
+          "name": "Duyuru",
+          "kind": "şablon",
+          "verbs": [
+            {
+              "name": "bağla",
+              "params": [
+                {
+                  "name": "Hedef Kutu",
+                  "type": "Tam Sayı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Duyuruyu bot oturumuna bağlar."
+            },
+            {
+              "name": "kanal",
+              "params": [
+                {
+                  "name": "Yeni Kanal",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Hedef kanal kimliğini ayarlar."
+            },
+            {
+              "name": "başlık",
+              "params": [
+                {
+                  "name": "Yeni Başlık",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Duyuru başlığını ayarlar."
+            },
+            {
+              "name": "metin",
+              "params": [
+                {
+                  "name": "Yeni Metin",
+                  "type": "Yazı"
+                }
+              ],
+              "returns": "-",
+              "summary": "Duyuru gövde metnini ayarlar."
+            },
+            {
+              "name": "gönder",
+              "params": [],
+              "returns": "Tam Sayı",
+              "summary": "Biçimli duyuru mesajını hedef kanala tek çağrıda gönderir."
+            }
+          ],
+          "hooks": [],
+          "summary": "Hedef kanala tek çağrıda biçimli duyuru gönderen şablon."
+        }
+      ],
+      "exports": [
+        {
+          "name": "token adı",
+          "symbol": "token adı",
+          "kind": "fiil",
+          "params": [],
+          "returns": "Yazı",
+          "summary": "Topluyo bot anahtarı ortam değişkeni adını döndürür."
+        },
+        {
+          "name": "oturum",
+          "symbol": "oturum",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Anahtar",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Varsayılan güvenli Topluyo uç noktalarıyla oturum açar."
+        },
+        {
+          "name": "özel oturum",
+          "symbol": "özel oturum",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Anahtar",
+              "type": "Yazı"
+            },
+            {
+              "name": "Taban",
+              "type": "Yazı"
+            },
+            {
+              "name": "Geçit",
+              "type": "Yazı"
+            },
+            {
+              "name": "Yerel",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Özel REST/WebSocket adresleriyle oturum açar; Yerel=0 iken yalnızca https/wss kabul eder."
+        },
+        {
+          "name": "bağlan",
+          "symbol": "bağlan",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Süre",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "WebSocket ağ geçidine bağlanır ve anahtar el sıkışmasını tamamlar."
+        },
+        {
+          "name": "istek",
+          "symbol": "istek",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Yol",
+              "type": "Yazı"
+            },
+            {
+              "name": "Veri",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "POST /!apis uç noktasına Bearer yetkilendirmeli istek gönderir."
+        },
+        {
+          "name": "mesaj gönder",
+          "symbol": "mesaj gönder",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Kanal",
+              "type": "Yazı"
+            },
+            {
+              "name": "İleti",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "/!api/post/add üzerinden sayısal channel_id ile mesaj gönderir."
+        },
+        {
+          "name": "bekle",
+          "symbol": "bekle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Süre",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "WebSocket olayı bekler (0=zaman aşımı, 1=metin, 2=bayt, 3=pong, 4=kapalı)."
+        },
+        {
+          "name": "al",
+          "symbol": "al",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Süre",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Sonraki Topluyo WebSocket olayını ayrıştırılmış kayıt olarak döndürür."
+        },
+        {
+          "name": "ping",
+          "symbol": "ping",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Veri",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "RFC 6455 Ping canlılık çerçevesi gönderir."
+        },
+        {
+          "name": "ayrıştır",
+          "symbol": "ayrıştır",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "İleti",
+              "type": "Yazı"
+            },
+            {
+              "name": "Önek",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Mesajdan komut adı ve argümanını ayrıştırır."
+        },
+        {
+          "name": "iptal",
+          "symbol": "iptal",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Oturum iptal bayrağını işaretler."
+        },
+        {
+          "name": "kapat",
+          "symbol": "kapat",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Close 1000 ile kapatır, anahtarı temizler ve kaynakları serbest bırakır."
+        },
+        {
+          "name": "durum",
+          "symbol": "durum",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Yazı",
+          "summary": "Oturum durumunu döndürür."
+        },
+        {
+          "name": "son hata",
+          "symbol": "son hata",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Yazı",
+          "summary": "Anahtar içermeyen son hata kodunu döndürür."
+        },
+        {
+          "name": "metin al",
+          "symbol": "metin al",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Alan",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Yazı",
+          "summary": "Kayıttan metin alanı okur."
+        },
+        {
+          "name": "sayı al",
+          "symbol": "sayı al",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Alan",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Kayıttan tam sayı alanı okur."
+        },
+        {
+          "name": "kayıt kapat",
+          "symbol": "kayıt kapat",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Geçici olay/yanıt kaydını serbest bırakır."
+        },
+        {
+          "name": "oturum kutusu",
+          "symbol": "oturum kutusu",
+          "kind": "fiil",
+          "params": [],
+          "returns": "Tam Sayı",
+          "summary": "Deklaratif Bot şablonu için oturum kaydı oluşturur."
+        },
+        {
+          "name": "oturum ayarla",
+          "symbol": "oturum ayarla",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Alan",
+              "type": "Yazı"
+            },
+            {
+              "name": "Değer",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Bot oturum kaydında metin alanı ayarlar."
+        },
+        {
+          "name": "oturum sayı ayarla",
+          "symbol": "oturum sayı ayarla",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Alan",
+              "type": "Yazı"
+            },
+            {
+              "name": "Değer",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Bot oturum kaydında sayı alanı ayarlar."
+        },
+        {
+          "name": "oturum durdur",
+          "symbol": "oturum durdur",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Bot bağlantısını Close 1000 ile durdurur ve anahtarı siler."
+        },
+        {
+          "name": "oturum aktif",
+          "symbol": "oturum aktif",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Bot aktifse 1 döndürür; değilse oturumu kapatıp 0 döndürür."
+        },
+        {
+          "name": "oturum hazırla",
+          "symbol": "oturum hazırla",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Bot anahtarını ve HTTPS/WSS adreslerini doğrulayıp ağ oturumunu açar."
+        },
+        {
+          "name": "kalp denetle",
+          "symbol": "kalp denetle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Kalp atışı süresi dolduysa 1 döndürür."
+        },
+        {
+          "name": "diriltme bekle",
+          "symbol": "diriltme bekle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Kademeli bekleme (exponential backoff) uygular."
+        },
+        {
+          "name": "bekleme saniye",
+          "symbol": "bekleme saniye",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Süre Metin",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Retry-After saniyesi kadar bekler."
+        },
+        {
+          "name": "kopma işle",
+          "symbol": "kopma işle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "-",
+          "summary": "Kopan soketi kapatır ve yeniden bağlanma bayrağını işaretler."
+        },
+        {
+          "name": "olay kaydet",
+          "symbol": "olay kaydet",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Olay",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Gelen mesaj olayının kanal, yazar ve içeriğini oturuma işler."
+        },
+        {
+          "name": "biçimli duyuru",
+          "symbol": "biçimli duyuru",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Başlık",
+              "type": "Yazı"
+            },
+            {
+              "name": "İleti",
+              "type": "Yazı"
+            }
+          ],
+          "returns": "Yazı",
+          "summary": "Başlık ve metni biçimli duyuru dizgisine dönüştürür."
+        },
+        {
+          "name": "komut denetle",
+          "symbol": "komut denetle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Aranan",
+              "type": "Yazı"
+            },
+            {
+              "name": "Bekleme",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Yetki",
+              "type": "Yazı"
+            },
+            {
+              "name": "Son An",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Komut adı, yetki ve bekleme (cooldown) denetimi yapar."
+        },
+        {
+          "name": "zaman denetle",
+          "symbol": "zaman denetle",
+          "kind": "fiil",
+          "params": [
+            {
+              "name": "Kayıt",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Süre",
+              "type": "Tam Sayı"
+            },
+            {
+              "name": "Son An",
+              "type": "Tam Sayı"
+            }
+          ],
+          "returns": "Tam Sayı",
+          "summary": "Zamanlayıcı periyodunun dolup dolmadığını denetler."
+        }
+      ]
+    }
+  }
+}
