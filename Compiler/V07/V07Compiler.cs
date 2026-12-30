@@ -130,6 +130,7 @@ internal static class V07Compiler
         internal bool HasInnerVerbs { get; set; }
         internal Dictionary<string, Symbol> Children { get; } = new(StringComparer.Ordinal);
         internal IrSignature? Signature { get; set; }
+        internal IrSignature? FiilValueSignature { get; set; }
         internal int FunctionIndex { get; set; } = -1;
         internal int ImportIndex { get; set; } = -1;
         internal int GlobalIndex { get; set; } = -1;
@@ -991,7 +992,9 @@ internal static class V07Compiler
             V07BoolExpr => new IrType(1),
             V07ListExpr => IrType.List,
             V07GroupExpr g => QuickInferExprType(g.Inner, scope),
-            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out _) is { } ns ? ns.DataType ?? ns.InferredType : null,
+            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out _) is { Kind: not (SymKind.Callable or SymKind.InnerVerb or SymKind.Import) } ns
+                ? ns.DataType ?? ns.InferredType : null,
+            V07FiilRefExpr => IrType.Command,
             V07TypedValueExpr tv => ResolveDataType(tv.Type),
             V07UnaryExpr u => u.Operator == "NOT" ? new IrType(1) : QuickInferExprType(u.Operand, scope),
             V07BinaryExpr b => b.Operator == "EQ"
@@ -1346,8 +1349,8 @@ internal static class V07Compiler
 
         private bool ExprUsesOuterLocal(V07Expr expr, Scope scope) => expr switch
         {
-            V07NameExpr n => TryLookupWithBase(scope, n.CanonicalName, out var baseOwner) is var sym &&
-                (baseOwner is not null ? ExprUsesOuterLocal(baseOwner, scope) : IsOuterLocalSymbol(sym, scope)),
+            V07NameExpr n => NameUsesOuterLocal(n, scope),
+            V07FiilRefExpr r => ExprUsesOuterLocal(r.Target, scope),
             V07PipeExpr p => ExprUsesOuterLocal(p.Callee, scope) || p.Args.Any(a => ExprUsesOuterLocal(a, scope)),
             V07TypedValueExpr tv => ExprUsesOuterLocal(tv.Inner, scope),
             V07FiilLiteralExpr fl => UsesOuterLocal(fl.Decl.Body, nodeScopes[fl.Decl]),
@@ -1364,6 +1367,14 @@ internal static class V07Compiler
                 rc.ExplicitArgs.Any(a => ExprUsesOuterLocal(a, scope)),
             _ => false
         };
+
+        private bool NameUsesOuterLocal(V07NameExpr name, Scope scope)
+        {
+            var symbol = TryLookupWithBase(scope, name.CanonicalName, out var owner);
+            if (symbol is null && SplitReference(name) is (V07NameExpr target, not null))
+                symbol = TryLookupWithBase(scope, target.CanonicalName, out owner);
+            return owner is not null ? ExprUsesOuterLocal(owner, scope) : IsOuterLocalSymbol(symbol, scope);
+        }
 
         private static bool IsOuterLocalSymbol(Symbol? sym, Scope currentScope)
         {
@@ -1430,6 +1441,8 @@ internal static class V07Compiler
             if (targetSym.Kind is SymKind.Import or SymKind.HostRef or SymKind.Parameter or SymKind.Constant or SymKind.Template)
                 throw Fail("E_PERMISSION", $"'{t.TargetName}' yeniden bağlanamaz.", t.Span);
 
+            if (targetSym.Kind == SymKind.PureData)
+                TrackFiilValue(targetSym, bind.Value, scope, c);
             EmitSymbolPlace(targetSym, c, t.Span);
             LowerValue(bind.Value, scope, c, unwrapSingletonResult: true);
             Emit(c, new(IrOp.Bind, bind.OperatorSpan));
@@ -1503,39 +1516,11 @@ internal static class V07Compiler
 
         private void LowerExprStatement(V07ExprStmt stmt, Scope scope, LowerContext c)
         {
-            // Bare statement: `Selamla.` runs a parameterless Fiil; a Nesne is never runnable.
-            if (stmt.Expression is V07NameExpr name)
+            if (stmt.Expression is V07NameExpr or V07EnterExpr)
             {
-                var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner);
-                if (sym is { Kind: SymKind.InnerVerb } && baseOwner is not null)
-                {
-                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
-                    LowerPipeCall(new V07PipeExpr([], synthEnter, false, null, name.Span, name.Span), scope, c, expectValue: false);
-                    Emit(c, new(IrOp.Drop, stmt.Span));
-                    return;
-                }
-                if (sym is { Kind: SymKind.Callable or SymKind.Import } &&
-                    sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
-                {
-                    LowerDirectCall(sym, [], stmt.Span, scope, c, expectValue: false);
-                    Emit(c, new(IrOp.Drop, stmt.Span));
-                    return;
-                }
-                if (sym is { Kind: SymKind.Callable or SymKind.Import })
-                    throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
-                if (sym is { Kind: SymKind.LiveObject or SymKind.NativeModule })
-                    throw NotCallable(name.RawName, sym, name.Span);
-            }
-            if (stmt.Expression is V07EnterExpr enterStmt && ResolveEnterChildSymbol(enterStmt, scope) is { } enterChild)
-            {
-                if (enterChild.Kind is SymKind.InnerVerb or SymKind.Import)
-                {
-                    LowerPipeCall(new V07PipeExpr([], enterStmt, false, null, enterStmt.Span, enterStmt.Span), scope, c, expectValue: false);
-                    Emit(c, new(IrOp.Drop, stmt.Span));
-                    return;
-                }
-                if (enterChild.Kind is SymKind.LiveObject or SymKind.NativeModule)
-                    throw NotCallable(enterStmt.ChildRawName, enterChild, enterStmt.Span);
+                var symbol = FindFiilTarget(stmt.Expression, scope, c, out _);
+                if (symbol is { Kind: SymKind.LiveObject or SymKind.NativeModule })
+                    throw NotCallable(symbol.Name, symbol, stmt.Expression.Span);
             }
             if (stmt.Expression is V07PipeExpr pipeStmt)
             {
@@ -1634,7 +1619,10 @@ internal static class V07Compiler
                     return LowerParamValue(param, scope, c);
 
                 case V07EnterExpr enter:
-                    return LowerEnterValue(enter, scope, c);
+                    return LowerEnterValue(enter, scope, c, unwrapSingletonResult);
+
+                case V07FiilRefExpr reference:
+                    return LowerFiilReference(BindFiilReference(reference, scope, c)!, scope, c);
 
                 case V07RoleExpr role:
                     return LowerRoleValue(role, scope, c);
@@ -1708,24 +1696,23 @@ internal static class V07Compiler
 
         private IrType? LowerNameValue(V07NameExpr name, Scope scope, LowerContext c, bool expectValue = true)
         {
-            var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner);
+            var sym = FindFiilTarget(name, scope, c, out var baseOwner);
             if (sym is null)
             {
-                // Inside an inner verb, allow accessing owner's pure-data field seamlessly if unambiguous
-                if (c.SelfOwner is not null && FindSymbol(c.SelfOwner.Children, name.CanonicalName, out var ownerChild))
-                    sym = ownerChild;
-                else
-                    throw Fail("E_UNRESOLVED", $"Tanımsız ad: '{name.RawName}'.", name.Span);
+                if (BindFiilReference(name, scope, c) is { } reference)
+                    return LowerFiilReference(reference, scope, c);
+                throw Fail("E_UNRESOLVED", $"Tanımsız ad: '{name.RawName}'.", name.Span);
+            }
+            if (IsDeclaredFiil(sym))
+                return LowerBareCall(name, sym, scope, c, expectValue);
+            if (sym.FiilValueSignature is not null)
+            {
+                ResolveRefOperand(name, scope, c, out _);
+                return IrType.Command;
             }
 
             if (baseOwner is not null)
             {
-                if (sym.Kind == SymKind.InnerVerb)
-                {
-                    var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
-                    LowerPipeCall(new V07PipeExpr([], synthEnter, false, null, name.Span, name.Span), scope, c, expectValue);
-                    return null;
-                }
                 if (sym.Kind == SymKind.PureData || (sym.Kind == SymKind.LiveObject && sym.IsData))
                 {
                     var synthEnter = new V07EnterExpr(baseOwner, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
@@ -1776,25 +1763,6 @@ internal static class V07Compiler
                         $"Canlı nesne ('{name.RawName}') doğrudan değer veya matematik işleminde kullanılamaz; '{name.RawName}'in değeri' rolü gereklidir.",
                         name.Span);
 
-                case SymKind.Callable:
-                    // A parameterless Fiil runs the moment its name is written.
-                    if (sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
-                    {
-                        LowerDirectCall(sym, [], name.Span, scope, c, expectValue);
-                        return null;
-                    }
-                    // A Fiil that needs arguments cannot run by name alone: the bare name is a reference (alias).
-                    EmitSymbolRef(sym, c, name.Span);
-                    return IrType.Command;
-
-                case SymKind.Import:
-                    if (sym.Signature is { Receiver: null, Destination: null, Explicit.Count: 0 })
-                    {
-                        LowerDirectCall(sym, [], name.Span, scope, c, expectValue);
-                        return null;
-                    }
-                    throw Fail("E_ARITY", $"'{name.RawName}' parametreli bir fiildir; 'arg1, arg2 >> {name.RawName}' ile çağırın.", name.Span);
-
                 default:
                     throw Fail("E_TYPE", $"'{name.RawName}' değer olarak okunamaz.", name.Span);
             }
@@ -1828,12 +1796,17 @@ internal static class V07Compiler
             return psym.InferredType;
         }
 
-        private IrType? LowerEnterValue(V07EnterExpr enter, Scope scope, LowerContext c)
+        private IrType? LowerEnterValue(V07EnterExpr enter, Scope scope, LowerContext c, bool expectValue)
         {
-            if (ResolveEnterChildSymbol(enter, scope) is { Kind: SymKind.InnerVerb or SymKind.Import })
+            var symbol = ResolveEnterChildSymbol(enter, scope);
+            if (IsDeclaredFiil(symbol))
+                return LowerBareCall(enter, symbol!, scope, c, expectValue);
+            if (symbol is null && BindFiilReference(enter, scope, c) is { } reference)
+                return LowerFiilReference(reference, scope, c);
+            if (symbol?.FiilValueSignature is not null)
             {
-                LowerPipeCall(new V07PipeExpr([], enter, false, null, enter.Span, enter.Span), scope, c, expectValue: true);
-                return null;
+                ResolveRefOperand(enter, scope, c, out _);
+                return IrType.Command;
             }
             var childSym = EmitEnterChain(enter, scope, c, out _);
             if (childSym.Kind == SymKind.PureData)
@@ -2037,14 +2010,109 @@ internal static class V07Compiler
 
         // ==================== CALL & INNER VERB LOWERING ====================
 
+        private static bool IsDeclaredFiil(Symbol? sym) => sym?.Kind is SymKind.Callable or SymKind.InnerVerb or SymKind.Import;
+
+        private Symbol? FindFiilTarget(V07Expr expression, Scope scope, LowerContext c, out V07Expr? baseOwner)
+        {
+            baseOwner = null;
+            if (expression is V07EnterExpr enter)
+                return ResolveEnterChildSymbol(enter, scope);
+            if (expression is not V07NameExpr name)
+                return null;
+            var symbol = LookupWithBase(scope, name.CanonicalName, name.Span, out baseOwner);
+            if (symbol is null && c.SelfOwner is not null)
+                FindSymbol(c.SelfOwner.Children, name.CanonicalName, out symbol);
+            return symbol;
+        }
+
+        private static string? ReferenceSuffix(string name)
+        {
+            var folded = Fold(name);
+            return folded.EndsWith("mak", StringComparison.Ordinal) ? "mak" :
+                folded.EndsWith("mek", StringComparison.Ordinal) ? "mek" : null;
+        }
+
+        private static (V07Expr Target, string? Suffix) SplitReference(V07Expr expression)
+        {
+            if (expression is V07FiilRefExpr explicitRef)
+                return (explicitRef.Target, explicitRef.Suffix);
+            if (expression is V07NameExpr name && ReferenceSuffix(name.RawName) is { } nameSuffix && name.RawName.Length > 3)
+            {
+                var raw = name.RawName[..^3];
+                return (name with { RawName = raw, CanonicalName = V07Parser.NameKey(raw) }, nameSuffix);
+            }
+            if (expression is V07EnterExpr enter && ReferenceSuffix(enter.ChildRawName) is { } childSuffix && enter.ChildRawName.Length > 3)
+            {
+                var raw = enter.ChildRawName[..^3];
+                return (enter with { ChildRawName = raw, ChildCanonicalName = V07Parser.NameKey(raw) }, childSuffix);
+            }
+            return (expression, null);
+        }
+
+        private sealed record BoundFiilRef(V07Expr Target, Symbol Symbol, SourceSpan Span);
+
+        private BoundFiilRef? BindFiilReference(V07Expr expression, Scope scope, LowerContext c)
+        {
+            if (expression is not V07FiilRefExpr && FindFiilTarget(expression, scope, c, out _) is not null)
+                return null;
+            var (target, suffix) = SplitReference(expression);
+            if (suffix is null)
+                return null;
+            var symbol = FindFiilTarget(target, scope, c, out _);
+            if (symbol is null && expression is not V07FiilRefExpr)
+                return null;
+            if (!IsDeclaredFiil(symbol))
+                throw Fail("E_FIIL_REF", "Mastar eki tanımlı bir fiil adına eklenmelidir.", expression.Span);
+            var rawName = target is V07NameExpr name ? name.RawName : ((V07EnterExpr)target).ChildRawName;
+            char vowel = Fold(rawName).LastOrDefault(ch => "aıoueiöü".Contains(ch));
+            var expected = "aıou".Contains(vowel) ? "mak" : "mek";
+            if (vowel == default || suffix != expected)
+                throw Fail("E_FIIL_REF", $"'{rawName}' için ünlü uyumuna uygun mastar eki '-{expected}'.", expression.Span);
+            return new(target, symbol!, expression.Span);
+        }
+
+        private IrType LowerFiilReference(BoundFiilRef reference, Scope scope, LowerContext c)
+        {
+            if (reference.Symbol.Kind != SymKind.Callable || reference.Symbol.Signature is not { Receiver: null, Destination: null })
+                throw Fail("E_FIIL_REF",
+                    "ABI 1.1 bu fiilin referansını değişkende saklayamaz. Mastarı doğrudan '>>' veya 'ile' ile çağırın.",
+                    reference.Span);
+            ResolveRefOperand(reference.Target, scope, c, out _);
+            return IrType.Command;
+        }
+
+        private void TrackFiilValue(Symbol destination, V07Expr value, Scope scope, LowerContext c)
+        {
+            while (value is V07GroupExpr group)
+                value = group.Inner;
+            var signature = BindFiilReference(value, scope, c)?.Symbol.Signature ??
+                FindFiilTarget(value, scope, c, out _)?.FiilValueSignature;
+            if (destination.FiilValueSignature is { } current && signature?.Key != current.Key)
+                throw Fail("E_FIIL_REF", $"'{destination.Name}' için aynı imzaya sahip bir fiil referansı gerekli.", value.Span);
+            destination.FiilValueSignature = signature;
+        }
+
+        private IrType? LowerBareCall(V07Expr target, Symbol symbol, Scope scope, LowerContext c, bool expectValue)
+        {
+            var signature = symbol.Signature;
+            if (signature is null || signature.Explicit.Count != 0 || signature.Destination is not null ||
+                (signature.Receiver is not null && symbol.Kind != SymKind.InnerVerb))
+                throw Fail("E_ARITY",
+                    $"'{symbol.Name}' argüman gerektirir. Çağrı için '>>' veya 'ile', fiil referansı için '-mak' veya '-mek' kullanın.",
+                    target.Span);
+            LowerPipeCall(new V07PipeExpr([], target, false, null, target.Span, target.Span), scope, c, expectValue);
+            return null;
+        }
+
         private const string NesneNotCallableMessage = "Nesne doğrudan çalıştırılamaz; bir fiil çağırın.";
 
         /// <summary>`args >> Fiil` / `args ile Fiil`. A plain `a ile b` grouping falls back when the name is not a Fiil.</summary>
         private void LowerPipeValue(V07PipeExpr pipe, Scope scope, LowerContext c, bool expectValue)
         {
             if (pipe.Fallback is not null && pipe.Callee is V07NameExpr n &&
-                TryLookupWithBase(scope, n.CanonicalName, out _) is not ({ Kind: SymKind.Callable or SymKind.Import or SymKind.InnerVerb } or
-                    { Kind: SymKind.LiveObject, IsData: false }))
+                FindFiilTarget(n, scope, c, out _) is not ({ Kind: SymKind.Callable or SymKind.Import or SymKind.InnerVerb } or
+                    { Kind: SymKind.LiveObject, IsData: false } or { FiilValueSignature: not null }) &&
+                BindFiilReference(n, scope, c) is null)
             {
                 LowerValue(pipe.Fallback, scope, c, expectValue);
                 return;
@@ -2059,16 +2127,31 @@ internal static class V07Compiler
 
         private void LowerPipeCall(V07PipeExpr pipe, Scope scope, LowerContext c, bool expectValue)
         {
+            if (BindFiilReference(pipe.Callee, scope, c) is { } reference)
+                pipe = pipe with { Callee = reference.Target };
+            if (FindFiilTarget(pipe.Callee, scope, c, out _)?.FiilValueSignature is { } signature)
+            {
+                if (signature.Explicit.Count != pipe.Args.Length)
+                    throw Fail("E_ARITY", $"Fiil referansı {signature.Explicit.Count} argüman bekliyor, {pipe.Args.Length} verildi.", pipe.Span);
+                ResolveRefOperand(pipe.Callee, scope, c, out _);
+                Emit(c, new(IrOp.MarkSpan, pipe.Span));
+                for (int i = 0; i < signature.Explicit.Count; i++)
+                    LowerCallArgument(pipe.Args[i], signature.Explicit[i], scope, c);
+                Emit(c, new(IrOp.CallRef, pipe.Span, Signature: signature));
+                if (expectValue) EmitUnwrapSingleton(c, pipe.Span);
+                return;
+            }
             switch (pipe.Callee)
             {
                 case V07NameExpr name:
                 {
-                    var sym = LookupWithBase(scope, name.CanonicalName, name.Span, out var baseOwner)
+                    var sym = FindFiilTarget(name, scope, c, out var baseOwner)
                         ?? throw Fail("E_UNRESOLVED", $"Tanımsız fiil: '{name.RawName}'.", name.Span);
                     if (sym.Kind == SymKind.InnerVerb && (baseOwner is not null || sym.OwnerObject is not null))
                     {
-                        var receiver = baseOwner ?? new V07NameExpr(sym.OwnerObject!.Name,
-                            sym.OwnerObject.CanonicalName, name.Span);
+                        V07Expr receiver = baseOwner ?? (c.SelfOwner is not null && ReferenceEquals(c.SelfOwner, sym.OwnerObject)
+                            ? new V07SelfExpr(name.Span)
+                            : new V07NameExpr(sym.OwnerObject!.Name, sym.OwnerObject.CanonicalName, name.Span));
                         var synthEnter = new V07EnterExpr(receiver, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
                         LowerInnerPipeCall(synthEnter, sym, pipe.Args, pipe.Span, scope, c, expectValue);
                         return;

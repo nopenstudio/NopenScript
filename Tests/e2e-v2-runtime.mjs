@@ -53,6 +53,92 @@ function run(app, result, args = []) {
 }
 
 try {
+  check('NS_V2_BARE_CALL PASS yerel, şablon, nitelikli ve eski boru çağrıları', () => {
+    const program = `
+Nesne oluştur Komut: {
+    Fiil oluştur çalış: { 9 tut. }
+    Fiil oluştur özet: { 10 tut. }
+}
+Komut oluştur Durum: {}
+Fiil oluştur hazır: { "hazır" tut. }
+Fiil oluştur adım: { 7 tut. }
+Fiil oluştur aktif mi: { 1 tut. }
+Olay: adım.
+hazır.
+Durum'daki çalış.
+(aktif mi) = 1 ise { Olay tut. }
+Sonuç: Durum'daki özet.
+Sonuç tut.
+(>> adım) tut.
+>> hazır.
+>> Durum'daki çalış.
+`;
+    const output = compile('çıplak', program, ['--katı']);
+    assert.equal(output.stderr, '');
+    run(output.app, '[7,10,7]');
+    const execution = execute(runtime, ['run', output.app]);
+    for (const value of ['["hazır"]', '[9]'])
+      assert.equal(execution.stdout.split('\n').filter(line => line.includes('CALLEE_OUTGOING') && line.endsWith(value)).length, 2);
+  });
+
+  check('NS_V2_BARE_IMPORT PASS nitelikli ve kat ile açılan sıfır argümanlı içe aktarım', () => {
+    const library = join(root, 'mastar-kitap.nbl');
+    const packageResult = execute('dotnet', [compiler, 'compile',
+      write('mastar-kitap.ns', 'Fiil oluştur say: { 8 tut. }'),
+      '--module', 'kitap', '--export', 'say', '--katı', '-o', library]);
+    assert.equal(packageResult.status, 0, packageResult.stderr);
+    const args = ['--reference', library, '--import', 'Kitap.say', 'kitap', 'say', '--katı'];
+    const output = compile('çıplak içe aktarım', `
+kat "kitap".
+İlk: say.
+İkinci: Kitap'daki say.
+İlk tut.
+İkinci tut.
+(>> Kitap'daki saymak) tut.
+`, args);
+    run(output.app, '[8,8,8]', ['--lib', library]);
+    assert.match(reject('içe aktarılmış referans', 'kat "kitap".\nAd: Kitap\'daki saymak.', 'E_FIIL_REF',
+      args).message, /ABI 1.1/);
+  });
+
+  check('NS_V2_MASTAR PASS ünlü uyumu, tam ad önceliği, aktarım ve ABI çağrısı', () => {
+    const source = `
+Fiil oluştur topla: Tam Değer { (Değer + 1) tut. }
+Fiil oluştur gör: { 11 tut. }
+Fiil oluştur yeniden bağlan: { 12 tut. }
+Fiil oluştur ye: { 13 tut. }
+Fiil oluştur yemek: { 14 tut. }
+Nesne oluştur Durum: { Fiil oluştur çalış: { 15 tut. } }
+Komut Değeri: toplamak.
+İkinci: Komut Değeri.
+Görüş: gör'mek.
+Yemek Değeri: ye'mek.
+(3 >> İkinci) tut.
+(5 ile topla'mak) tut.
+(6 >> topla-mak) tut.
+(>> Görüş) tut.
+(>> görmek) tut.
+(>> yeniden bağlanmak) tut.
+yemek tut.
+(>> Yemek Değeri) tut.
+(>> Durum'daki çalışmak) tut.
+(>> Durum'daki çalış'mak) tut.
+`;
+    const output = compile('mastar', source, ['--katı']);
+    assert.equal(output.stderr, '');
+    run(output.app, '[4,6,7,11,11,12,14,13,15,15]');
+  });
+
+  check('NS_V2_MASTAR_DIAGNOSTICS PASS çıplak parametreli fiil ve yanlış mastar eki', () => {
+    const header = 'Fiil oluştur topla: Tam Değer { Değer tut. }\n';
+    for (const source of ['topla.', 'Sonuç: topla.']) {
+      const diagnostic = reject('argümansız', header + source, 'E_ARITY', ['--katı']);
+      for (const hint of ['>>', 'ile', '-mak', '-mek'])
+        assert.ok(diagnostic.message.includes(hint), diagnostic.message);
+    }
+    assert.match(reject('ünlü uyumu', header + "Sonuç: topla'mek.", 'E_FIIL_REF', ['--katı']).message, /-mak/);
+  });
+
   check('Normal mod dört uyarıyı yayımlar ve tam adları ayrı bağlar', () => {
     const program = `
 oluştur Saat: 3.

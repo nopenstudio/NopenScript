@@ -48,6 +48,16 @@ if (args.Length > 0 && args[0] == "--scale")
 
 var tests = new (string Name, Action Run)[]
 {
+    ("explicit mastar suffixes stay distinct from subtraction", () =>
+    {
+        var (source, tokens) = Lex("yaz'mak. çiz’mek. yaz-mak. Sayı - Değer. yemek.");
+        var statements = V07Parser.Parse(source, tokens).Statements.Cast<V07ExprStmt>().ToArray();
+        Eq("mak", ((V07FiilRefExpr)statements[0].Expression).Suffix[^3..]);
+        Eq("mek", ((V07FiilRefExpr)statements[1].Expression).Suffix[^3..]);
+        Eq("mak", ((V07FiilRefExpr)statements[2].Expression).Suffix.TrimStart('-'));
+        Eq("MINUS", ((V07BinaryExpr)statements[3].Expression).Operator);
+        Eq(true, statements[4].Expression is V07NameExpr);
+    }),
     ("literal types and distinct payloads", () =>
     {
         var r = Lex("10 11 0x0a 1.5 'x' \"x\".");
