@@ -244,14 +244,14 @@ try {
     assert.equal(extractLine(runPos.stdout, 'ROOT_OUTGOING:'), '[100]');
     assert.equal(extractLine(runPos.stdout, 'ROOT_INCOMING:'), '[7]');
 
-    // Negative A: alias bound to g becomes E_NULL immediately after DESTROY
+    // Negative A: alias bound to gel becomes E_NULL immediately after DESTROY
     const negAlias = compileOk(
       'destroy_neg_alias.ns',
       `
-        Fiil oluştur |g|: Tam Sayı x { 7 tut. }
+        Fiil oluştur |gel|: Tam Sayı x { 7 tut. }
         oluştur |Ayna|.
-        Ayna: g.
-        g'yi YokEt.
+        Ayna: gelmek.
+        gel'i YokEt.
         Ayna'nın değeri tut.
       `,
       'destroy_neg_alias.app',
@@ -497,8 +497,8 @@ try {
       'call_static_rebind.ns',
       `
         Fiil oluştur |f|: Tam Sayı x { (x + 1) tut. }
-        Fiil oluştur |g|: Tam Sayı x { (x + 10) tut. }
-        f: g.
+        Fiil oluştur |gel|: Tam Sayı x { (x + 10) tut. }
+        f: gelmek.
         5 >> f tut.
       `,
       'call_static_rebind.app',
