@@ -150,6 +150,8 @@ public sealed record V07SelfExpr(SourceSpan Span) : V07Expr(Span);
 
 public sealed record V07NameExpr(string RawName, string CanonicalName, SourceSpan Span) : V07Expr(Span);
 
+public sealed record V07FiilRefExpr(V07Expr Target, string Suffix, SourceSpan Span) : V07Expr(Span);
+
 public sealed record V07ParamExpr(int Ordinal, V07RoleKind? Role, SourceSpan? RoleSpan, SourceSpan Span) : V07Expr(Span);
 
 public sealed record V07GroupExpr(V07Expr Inner, SourceSpan Span) : V07Expr(Span);

@@ -29,6 +29,10 @@ Nesne ve şablon adları büyük harfle, fiil adları küçük harfle başlar. A
 
 `Fiil` ve diğer türlerden sonra `oluştur` gerekir. `|Sayaç|` ile `Sayaç` aynı adı bildirir. `30, 12 ile topla` ve `30, 12 >> topla` aynı çağrıyı yapar. Parantezler ifadeleri gruplar. Parantezli çağrılar `E_CALL_SYNTAX` alır.
 
+Parametresiz fiiller tek başına veya değer konumunda çağrılabilir. `hazır.`, `Olay: adım.` ve `Durum'daki çalış.` doğrudan çağrıdır. `>> adım` çalışmaya devam eder. Parametreli fiillere argümanları `>>` veya `ile` ile verin.
+
+Bir fiili çağırmadan seçmek için ünlü uyumuna göre `-mak` veya `-mek` ekleyin. `toplamak` ve `topla'mak` aynı fiili seçer. Önce tam ada bakılır. Gerçekten `yemek` adını taşıyan bir tanım korunur. Yerel fiil referansları `Komut Değeri: toplamak.` gibi saklanabilir ve `30, 12 >> Komut Değeri` ile çağrılabilir. İçe aktarılan veya alıcıya bağlı fiiller mastarla doğrudan çağrı hedefi olabilir. ABI 1.1 bunları yerel fiil değeri olarak saklamaya çalışınca `E_FIIL_REF` verir.
+
 Standart konsol sağlayıcısını kullanan projelerde `"Merhaba" >> yaz.` satır sonu ekler ve `"Merhaba " >> bas.` aynı satırda kalır. Açık native bağlamada kaynak adı `yaz`, ABI sembolü `yazdır` olarak seçilir.
 
 ## Tekli şablon mirası

@@ -566,7 +566,7 @@ public sealed class V07Parser
         if (args.Count > 0)
         {
             // `args ile Callee`: ParseGrouping folded the trailing callee into a grouped result.
-            if (args[^1] is V07GroupedResultExpr grouped && grouped.Items[^1] is V07NameExpr or V07EnterExpr)
+            if (args[^1] is V07GroupedResultExpr grouped && grouped.Items[^1] is V07NameExpr or V07EnterExpr or V07FiilRefExpr)
             {
                 var callArgs = ImmutableArray.CreateBuilder<V07Expr>();
                 for (int i = 0; i < args.Count - 1; i++)
@@ -733,7 +733,7 @@ public sealed class V07Parser
                 return new(rootName, chain.ToImmutableArray(), enter.ChildRawName, enter.ChildCanonicalName, enter.Span, StartsFromSelf: false);
         }
 
-        if (expr is V07RoleExpr)
+        if (expr is V07RoleExpr or V07FiilRefExpr)
             throw Error("E_PARSE", "Atama hedefinde (değişken adında) kesme işareti (') veya yetki rolü kullanılamaz.", expr.Span);
 
         throw Error("E_PARSE", "Geçerli bir atama hedefi bekleniyor.", expr.Span);
@@ -823,8 +823,17 @@ public sealed class V07Parser
         while (true)
         {
             // `Topla(a, b)` / `Selamla()` is forbidden: parentheses only group expressions.
-            if (Current.Kind == V07TokenKind.LeftParen && expr is V07NameExpr or V07EnterExpr)
+            if (Current.Kind == V07TokenKind.LeftParen && expr is V07NameExpr or V07EnterExpr or V07FiilRefExpr)
                 throw Error("E_CALL_SYNTAX", CallParenMessage, Current.Span);
+            if (expr is V07NameExpr or V07EnterExpr &&
+                Current.Kind == V07TokenKind.Minus && Current.AdjacentToPrevious &&
+                Peek(1) is { Kind: V07TokenKind.Identifier, Canonical: "mak" or "mek", AdjacentToPrevious: true })
+            {
+                Advance();
+                var suffix = Advance();
+                expr = new V07FiilRefExpr(expr, suffix.Canonical!, new(expr.Span.Start, suffix.Span.End));
+                continue;
+            }
             if (expr is V07ListExpr left && Current.Kind == V07TokenKind.LeftBracket && Current.AdjacentToPrevious)
             {
                 var right = (V07ListExpr)ParseListLiteral();
@@ -928,6 +937,9 @@ public sealed class V07Parser
         var suffix = Advance();
         var w = suffix.Canonical!;
         var roleSpan = new SourceSpan(apos.Span.Start, suffix.Span.End);
+
+        if (w is "mak" or "mek" && operand is V07NameExpr or V07EnterExpr)
+            return new V07FiilRefExpr(operand, w, new(operand.Span.Start, suffix.Span.End));
 
         // 1. Enter: 'daki / 'deki / 'taki / 'teki / 'ndaki / 'ndeki
         if (w is "daki" or "deki" or "taki" or "teki" or "ndaki" or "ndeki")
