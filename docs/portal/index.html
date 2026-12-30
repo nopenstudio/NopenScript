@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NopenScript v2 — Doğal Türkçe Derlemeli Programlama Dili</title>
+  <meta name="description" content="NopenScript v2 (--katı) dil anayasası, tekli şablon mirası, arayüz.nbl, topluyo-bot.nbl v2.0.0, 20 NopenOS sağlayıcısı / 273 kısa Türkçe fiil ve nopen-mcp.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #131722;
+      --surface-2: #191f2e;
+      --border: #262e42;
+      --text: #eef1f7;
+      --muted: #9aa5be;
+      --accent: #ff3b5c;
+      --accent-soft: rgba(255, 59, 92, 0.14);
+      --ok: #3ad29f;
+      --mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, rgba(255, 59, 92, 0.12), transparent 38%), var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: #ff6b85; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 13, 18, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: #ff8ca0;
+      border: 1px solid rgba(255, 59, 92, 0.35);
+    }
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      font-size: 0.92rem;
+      flex-wrap: wrap;
+    }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 40px 20px 80px;
+    }
+    .hero {
+      padding: 28px 0 36px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+    .hero h1 {
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1.15;
+      margin: 0 0 14px;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 1.06rem;
+      margin: 0 0 22px;
+    }
+    .cta-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-top: 26px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .stat strong { display: block; font-size: 1.35rem; color: var(--text); }
+    .stat span { color: var(--muted); font-size: 0.86rem; }
+    section { margin-bottom: 44px; }
+    h2 {
+      font-size: 1.5rem;
+      margin: 0 0 14px;
+      letter-spacing: -0.01em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .card p, .card li { color: var(--muted); font-size: 0.94rem; }
+    .card ul { padding-left: 18px; margin: 8px 0 0; }
+    pre {
+      background: #090b10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.87rem;
+      line-height: 1.55;
+      color: #e6ecf8;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    pre code { background: none; padding: 0; font-size: inherit; }
+    .pill-ok {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--ok);
+      border: 1px solid rgba(58, 210, 159, 0.35);
+      background: rgba(58, 210, 159, 0.1);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="brand">
+        <img src="/favicon.svg" width="26" height="26" alt="NopenScript">
+        <span>NopenScript</span>
+        <span class="badge">v2 · --katı</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#kurallar">6 Kural</a>
+        <a href="#sablonlar">Şablon &amp; kat</a>
+        <a href="#arayuz">arayüz.nbl</a>
+        <a href="#topluyo">topluyo-bot.nbl</a>
+        <a href="#mcp">nopen-mcp</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/llms-full.txt">llms-full.txt</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <span class="pill-ok">ABI 1.1 / 1.2 · --katı 0 hata · 20 NopenOS sağlayıcısı / 273 kısa fiil</span>
+      <h1>Doğal Türkçe, deterministik ve güvenli derlemeli dil.</h1>
+      <p>
+        NopenScript v2; .NET 10 derleyicisi, gömülebilir C11 sanal makinesi, tekli şablon mirası,
+        <code>arayüz.nbl</code> Vulkan bileşen kütüphanesi, <code>topluyo-bot.nbl</code> v2.0.0 deklaratif bot SDK'sı
+        ve yapay zekâ ajanları için <code>nopen-mcp</code> sunucusuyla uçtan uca modern Türkçe geliştirme ortamı sunar.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="/llms-full.txt">LLM Tam Kılavuz (llms-full.txt)</a>
+        <a class="btn" href="/llms.txt">Hızlı Özet (llms.txt)</a>
+        <a class="btn" href="https://github.com/nopenstudio/NopenScript">GitHub · NopenScript</a>
+      </div>
+      <div class="stats">
+        <div class="stat"><strong>6 Kural</strong><span>--katı Dil Anayasası</span></div>
+        <div class="stat"><strong>20 / 273</strong><span>NopenOS Sağlayıcı / Fiil</span></div>
+        <div class="stat"><strong>18 + 4</strong><span>arayüz.nbl Bileşen + Sayfa</span></div>
+        <div class="stat"><strong>v2.0.0</strong><span>topluyo-bot.nbl &amp; nopen-mcp</span></div>
+      </div>
+    </section>
+
+    <section id="kurallar">
+      <h2>NopenScript v2 — 6 Temel Kural</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>1. Küçük harfli tek kelime operatörler</h3>
+          <p><code>oluştur</code>, <code>ise</code>, <code>değil</code>, <code>tekrarla</code>, <code>tut</code>, <code>sil</code>, <code>ile</code> ve <code>kat</code> kanonik biçimlerdir. Çağrıda <code>&gt;&gt;</code>, <code>ile</code> ile eşdeğerdir.</p>
+        </div>
+        <div class="card">
+          <h3>2. Büyük harfli nesneler &amp; şablonlar</h3>
+          <p>Nesne, değişken, tür ve şablon adları büyük harfle başlar: <code>Sayaç</code>, <code>Tam</code>, <code>Tablo</code>, <code>Pencere</code>, <code>Düğme</code>, <code>Bot</code>.</p>
+        </div>
+        <div class="card">
+          <h3>3. Küçük harfli doğal fiiller</h3>
+          <p>Tüm fiiller küçük harfle başlar: <code>topla</code>, <code>yaz</code>, <code>bas</code>, <code>başlat</code>, <code>yanıtla</code>, <code>gönder</code>.</p>
+        </div>
+        <div class="card">
+          <h3>4. Eksiksiz Türkçe, alt çizgisiz</h3>
+          <p>Kısa, boşluklu ve tam Türkçe karakterli (<code>ı/ğ/ş/ö/ü/ç</code>) adlar kullanılır. Alt çizgi ve bitişik <code>camelCase</code> kullanılmaz.</p>
+        </div>
+        <div class="card">
+          <h3>5. Türden sonra <code>oluştur</code></h3>
+          <p><code>Fiil</code> bir türdür: <code>Fiil oluştur topla: Tam A, Tam B { (A + B) tut. }</code> ve <code>Sayı oluştur Sayaç: 12.</code></p>
+        </div>
+        <div class="card">
+          <h3>6. Boru çağrısı &amp; tekli miras</h3>
+          <p><code>30, 12 &gt;&gt; topla.</code> biçiminde çağrılır; parantezli çağrı yasaktır (<code>E_CALL_SYNTAX</code>). Blok içi nesneler üst nesneye otomatik eklenir.</p>
+        </div>
+      </div>
+      <pre><code class="language-nopenscript" data-mode="core">Fiil oluştur topla: Tam İlk, Tam İkinci {
+    (İlk + İkinci) tut.
+}
+
+Sayı oluştur Sayaç: 12.
+30, Sayaç'ın değeri &gt;&gt; topla tut.</code></pre>
+    </section>
+
+    <section id="sablonlar">
+      <h2>Tekli Şablon Mirası ve <code>kat</code></h2>
+      <p style="color: var(--muted);">
+        Her şablon tek bir üst şablondan miras alır; <code>kat "kitap".</code> bildirimi `.nbl` kitaplığının şablonlarını, sabitlerini ve dışa aktarılan fiillerini dosya kapsamına açar.
+      </p>
+      <pre><code class="language-nopenscript" data-mode="core">Düğme oluştur Kırmızı Düğme: {
+    Renk: "Kırmızı".
+    Fiil oluştur etiket: { Renk tut. }
+}
+
+Pencere oluştur Ekran: {
+    Tablo oluştur Reçete: {
+        Sağ Alt Köşe &gt;&gt; sabitle.
+        120 &gt;&gt; yükselt.
+        60 &gt;&gt; genişlet.
+        İçerik: [][]
+    }
+    Kırmızı Düğme oluştur Gönder: { Başlık: "Gönder". }
+}
+
+Ekran'daki Gönder'deki Başlık tut.
+&gt;&gt; Ekran'daki Gönder'deki etiket tut.</code></pre>
+    </section>
+
+    <section id="arayuz">
+      <h2><code>arayüz.nbl</code> — 18 Modern Bileşen + 4 Sayfa Şablonu</h2>
+      <div class="grid" style="margin-bottom: 16px;">
+        <div class="card">
+          <h3>Yerleşim (7)</h3>
+          <p><code>Satır</code>, <code>Sütun</code>, <code>Izgara</code>, <code>Yan Menü</code>, <code>Üst Çubuk</code>, <code>Bölücü</code>, <code>Kaydırılabilir Liste</code></p>
+        </div>
+        <div class="card">
+          <h3>Girdi (6)</h3>
+          <p><code>Metin Girişi</code>, <code>Şifre Girişi</code>, <code>Kaydırıcı</code>, <code>Onay Kutusu</code>, <code>Seçim Kutusu</code>, <code>İlerleme Çubuğu</code> (ve <code>Düğme</code>, <code>Anahtar</code>)</p>
+        </div>
+        <div class="card">
+          <h3>Geri Bildirim (5) &amp; Sayfa (4)</h3>
+          <p><code>Rozet</code>, <code>İkon</code>, <code>Modal Pencere</code>, <code>Bildirim</code>, <code>Onay Kutusu Diyaloğu</code> · <code>Ayarlar Sayfası</code>, <code>Dosya Gezgini Şablonu</code>, <code>Durum Paneli Şablonu</code>, <code>Form Kartı Şablonu</code></p>
+        </div>
+      </div>
+      <pre><code class="language-nopenscript" data-mode="arayuz">kat "arayüz".
+
+Pencere oluştur Ana Ekran: {
+    Karbon Tema &gt;&gt; tema.
+    "Nopen Studio" &gt;&gt; metin.
+    Sütun oluştur Gövde: {
+        16 &gt;&gt; boşluk.
+        Kart oluştur Bilgi Kartı: {
+            "Hoş geldiniz" &gt;&gt; metin.
+            Düğme oluştur Başlat Düğmesi: {
+                "Başlat" &gt;&gt; metin.
+                Birincil &gt;&gt; rol.
+                Fiil oluştur tıkla: { "Başlatıldı" &gt;&gt; bu'daki metin. }
+            }
+        }
+    }
+}</code></pre>
+    </section>
+
+    <section id="topluyo">
+      <h2><code>topluyo-bot.nbl</code> v2.0.0 — Deklaratif Topluyo Botu</h2>
+      <p style="color: var(--muted);">
+        <code>Bot</code>, <code>Komut</code>, <code>Zamanlayıcı</code> ve <code>Duyuru</code> şablonlarıyla ham WebSocket döngüsü yazmadan otomatik bot diriltme (backoff), kalp atışı ve <code>429 Retry-After</code> kurtarma elde edin.
+      </p>
+      <pre><code class="language-nopenscript" data-mode="topluyo">kat "topluyo".
+
+Bot oluştur Yankı Bot: {
+    (0 &gt;&gt; Sistem'deki argüman) &gt;&gt; anahtar.
+    "!" &gt;&gt; önek. 1 &gt;&gt; yeniden bağlan. 30 &gt;&gt; kalp atışı.
+    Fiil oluştur hazır: { "BAĞLANDI" tut. }
+    Fiil oluştur kopma: { "KOPMA" tut. }
+    Fiil oluştur hata: { (&gt;&gt; bu'daki hata bilgisi) tut. }
+    Komut oluştur Durum: { "Bot durumunu gösterir" &gt;&gt; açıklama. Fiil oluştur çalış: { "Aktifim - NopenScript Topluyo Bot v2" &gt;&gt; bu'daki yanıtla. } }
+    Komut oluştur Yardım: { "Komutları listeler" &gt;&gt; açıklama. Fiil oluştur çalış: { "Komutlar: !durum, !yardım" &gt;&gt; bu'daki yanıtla. } }
+    İzler: "". { Olay: &gt;&gt; adım. Olay = "hazır" ise { İzler: İzler + (&gt;&gt; hazır) + "|". } Olay = "kopma" ise { İzler: İzler + (&gt;&gt; kopma) + "|". } Olay = "hata" ise { İzler: İzler + (&gt;&gt; hata) + "|". } (Kutu, "durum" &gt;&gt; Durum'daki uygun mu) = 1 ise { &gt;&gt; Durum'daki çalış. } (Kutu, "yardım" &gt;&gt; Yardım'daki uygun mu) = 1 ise { &gt;&gt; Yardım'daki çalış. } Olay = "komut:kapat" ise { &gt;&gt; durdur. } (&gt;&gt; aktif mi) = 1 ise tekrarla. } İzler tut.
+}</code></pre>
+    </section>
+
+    <section id="mcp">
+      <h2><code>nopen-mcp</code> — Yapay Zekâ Ajanları İçin Yerel MCP Sunucusu</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>4 Doğrudan MCP Aracı</h3>
+          <ul>
+            <li><code>nopen_compile_strict</code>: Gerçek <code>Nopen.Compiler.dll --katı</code> derleme/doğrulama</li>
+            <li><code>nopen_style_check</code>: v2 Dil Anayasası denetimi</li>
+            <li><code>nopen_catalog</code>: 20 NopenOS sağlayıcısı / 273 fiil + kütüphane şablonları</li>
+            <li><code>nopen_examples</code>: 6 kategoride doğrulanmış altın örnekler</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Hızlı Başlatma (`stdio`)</h3>
+          <pre><code>{
+  "mcpServers": {
+    "nopen-mcp": {
+      "command": "python3",
+      "args": ["tools/nopen-mcp/server.py"]
+    }
+  }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Nopen Studio · <code>script.nopenstudio.net</code> · NopenScript v2 (<code>--katı</code>) · Apache-2.0
+  </footer>
+</body>
+</html>

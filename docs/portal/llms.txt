@@ -1,0 +1,25 @@
+# NopenScript v2 (`--katı`) — script.nopenstudio.net
+
+> NopenScript v2, C# (.NET 10) derleyicisine ve C11 sanal makinesine (ABI 1.1 / ABI 1.2) sahip, doğal Türkçe derlemeli programlama dilidir. Tüm yeni kodlar `--katı` modunda 0 hata ve 0 uyarı ile derlenir.
+
+## 6 Temel Kural (Dil Anayasası)
+
+1. **Yerleşik operatörler tek kelime ve küçük harflidir:** `oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `kat`. Çağrıda `>>` operatörü `ile` ile eşdeğerdir.
+2. **Nesneler, değişkenler ve şablonlar büyük harfle başlar:** `Sayaç`, `Tam`, `Tablo`, `Pencere`, `Düğme`, `Bot`, `Komut`, `Zamanlayıcı`, `Duyuru`.
+3. **Fiiller küçük harfle başlar:** `topla`, `yaz`, `bas`, `başlat`, `yanıtla`, `gönder`.
+4. **Kısa, doğal Türkçe ve eksiksiz Türkçe karakter (`ı/ğ/ş/ö/ü/ç`) kullanılır:** Kelimeler boşlukla ayrılır, alt çizgi ve bitişik `PascalCase`/`camelCase` yasaktır.
+5. **Türden sonra `oluştur` yazılır:** `Fiil oluştur topla: Tam A, Tam B { (A + B) tut. }`, `Sayı oluştur Sayaç: 12.`, `Pencere oluştur Ekran: { ... }`.
+6. **Çağrılar boru (`>>`) veya `ile` ile yapılır:** `30, 12 >> topla.` (parantezli çağrı `topla(30, 12)` yasaktır → `E_CALL_SYNTAX`). Tekli şablon mirası geçerlidir; blok içindeki nesneler üst nesneye otomatik eklenir.
+
+## Belgeler ve Kaynaklar
+
+- [Tam LLM Başvuru Kılavuzu (`llms-full.txt`)](https://script.nopenstudio.net/llms-full.txt): Doğrulanmış `--katı` kod örnekleriyle tam v2 dil, `arayüz.nbl`, `topluyo-bot.nbl` v2.0.0, NopenOS 20 sağlayıcı / 273 fiil ve `nopen-mcp` kılavuzu.
+- [NopenScript Deposu](https://github.com/nopenstudio/NopenScript): Derleyici (`Compiler/`), C11 çalışma zamanı (`Runtime/`), kitaplık kılavuzu (`docs/kitaplik-kullanimi.md`) ve `tools/nopen-mcp/`.
+- [NopenEngine (`arayüz.nbl`)](https://github.com/nopenstudio/NopenEngine): 18 modern bileşen, 4 sayfa şablonu (`Ayarlar Sayfası`, `Dosya Gezgini Şablonu`, `Durum Paneli Şablonu`, `Form Kartı Şablonu`) ve Vulkan masaüstü çalışma zamanı.
+- [Topluyo Bot SDK (`topluyo-bot.nbl` v2.0.0)](https://github.com/nopenstudio/topluyo-ns): `Bot`, `Komut`, `Zamanlayıcı`, `Duyuru` şablonları, otomatik diriltme (backoff) ve `429 Retry-After` kurtarma.
+- [NopenOS API 1–4 SDK](https://github.com/nopenstudio/nopenos): 20 yerel sağlayıcı ve 273 kısa Türkçe fiil.
+
+## Yerel MCP Sunucusu (`nopen-mcp`)
+
+- Konum: `nopenstudio/NopenScript` → `tools/nopen-mcp/server.py` (`stdio` JSON-RPC 2.0)
+- 4 Araç: `nopen_compile_strict`, `nopen_style_check`, `nopen_catalog`, `nopen_examples`
