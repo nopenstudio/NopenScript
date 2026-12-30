@@ -4,6 +4,14 @@ NopenScript, C# (.NET 10) derleyicisine (`Compiler/`) ve C11 sanal makinesi / g�
 
 Dil ön yüzü NopenScript v2 sözdizimini kullanır. `.app` ve fiil kitaplıkları ABI 1.1, şablon içeren `.nbl` kitaplıkları ABI 1.2 kitaplık uzantısıyla yazılır. [Paket belirtimi](Specifications/NS-004-ABI-v1.1.md)
 
+## Kullanım kılavuzları
+
+- [Kitaplık derleme ve devralma](docs/kitaplik-kullanimi.md) gerçek bir `.nbl` üretir, dışa aktarımları inceler ve C11 çalışma zamanında örnek uygulamayı çalıştırır.
+- [NopenUI ile masaüstü uygulaması](https://github.com/nopenstudio/NopenEngine/blob/main/docs/arayuz-kullanim.md) `arayüz.nbl`, bileşen ağacı ve Vulkan önizlemesini birleştirir.
+- [NopenOS SDK ve Nopenium](https://github.com/nopenstudio/nopenos) sistem sağlayıcılarını ve QEMU masaüstünü belgeler.
+
+Sürüm arşivlerinde v1.1.x, dilin önceki `Temel Al` sözleşmesini kullanır. Aşağıdaki örnekler `kat` ve `--katı` desteği olan v2 kaynakları içindir. [NopenScript Releases](https://github.com/nopenstudio/NopenScript/releases)
+
 ## Başlangıç
 
 ```nopenscript
