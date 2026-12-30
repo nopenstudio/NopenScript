@@ -22,6 +22,7 @@ REPO_ROOT = MCP_DIR.parents[1]
 STYLE_SCRIPT = REPO_ROOT / "scripts/ns-style-check.py"
 CATALOG_PATH = MCP_DIR / "catalog.json"
 EXAMPLES_PATH = MCP_DIR / "examples.json"
+MAX_MESSAGE_BYTES = 1024 * 1024
 
 SERVER_INFO = {
     "name": "nopen-mcp",
@@ -323,12 +324,16 @@ def tool_examples(args: dict) -> dict:
 
 
 def handle_request(req: dict) -> dict | None:
-    req_id = req.get("id")
-    method = req.get("method", "")
-    params = req.get("params") or {}
-
-    if method == "notifications/initialized":
+    if not isinstance(req, dict) or req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
+    if "id" not in req:
         return None
+    req_id = req.get("id")
+    method = req["method"]
+    params = req.get("params", {})
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Invalid params"}}
+
     if method == "initialize":
         return {
             "jsonrpc": "2.0",
@@ -374,24 +379,28 @@ def handle_request(req: dict) -> dict | None:
                     "isError": True,
                 },
             }
-    if req_id is None:
-        return None
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
-def read_message(stream) -> tuple[dict | None, bool]:
+def read_message(stream) -> tuple[object, bool]:
     """Read one JSON-RPC message; returns (message, use_content_length_framing)."""
     while True:
-        line = stream.readline()
+        line = stream.readline(MAX_MESSAGE_BYTES + 1)
         if not line:
-            return None, False
+            raise EOFError
+        if len(line) > MAX_MESSAGE_BYTES:
+            raise OverflowError("MCP message exceeds 1 MiB")
         stripped = line.strip()
         if not stripped:
             continue
         if stripped.lower().startswith(b"content-length:"):
             length = int(stripped.split(b":", 1)[1].strip())
+            if not 0 < length <= MAX_MESSAGE_BYTES:
+                raise OverflowError("Invalid MCP Content-Length")
             while True:
-                hdr = stream.readline()
+                hdr = stream.readline(MAX_MESSAGE_BYTES + 1)
+                if len(hdr) > MAX_MESSAGE_BYTES:
+                    raise OverflowError("MCP header exceeds 1 MiB")
                 if not hdr or hdr in (b"\r\n", b"\n"):
                     break
             body = stream.read(length)
@@ -414,11 +423,14 @@ def main() -> int:
     while True:
         try:
             req, framed = read_message(stdin)
+        except EOFError:
+            break
+        except OverflowError as exc:
+            write_message(stdout, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}, False)
+            return 1
         except Exception as exc:
             write_message(stdout, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}, False)
             continue
-        if req is None:
-            break
         resp = handle_request(req)
         if resp is not None:
             write_message(stdout, resp, framed)

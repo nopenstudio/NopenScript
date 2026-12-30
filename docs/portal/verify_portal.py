@@ -4,12 +4,12 @@ with real Nopen.Compiler.dll --katı and ns-style-check.py, then package Cloudfl
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import html
 import importlib.util
 from pathlib import Path
 import re
-import sys
 import zipfile
 
 PORTAL_DIR = Path(__file__).resolve().parent
@@ -79,6 +79,9 @@ def build_zip(dest: Path) -> tuple[int, str]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=REPO_ROOT / "build/script-nopenstudio-net-v2.zip")
+    args = parser.parse_args()
     mcp = load_mcp()
     for name in PORTAL_ASSETS:
         p = PORTAL_DIR / name
@@ -109,13 +112,8 @@ def main() -> int:
 
     print(f"PORTAL_STRICT_VERIFY PASS: {passed}/{len(blocks)} PASS (0 failed)")
 
-    zip_targets = [
-        REPO_ROOT / "build/script-nopenstudio-net-v2.zip",
-        Path("/home/antigravity/script-nopenstudio-net-v2.zip"),
-    ]
-    for zpath in zip_targets:
-        size, digest = build_zip(zpath)
-        print(f"PACKAGED {zpath} size={size} sha256={digest}")
+    size, digest = build_zip(args.output)
+    print(f"PACKAGED {args.output} size={size} sha256={digest}")
     return 0
 
 

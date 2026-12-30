@@ -4,7 +4,7 @@
   "stats": {
     "osProviders": 20,
     "osVerbs": 273,
-    "arayuzTemplates": 33,
+    "arayuzTemplates": 35,
     "topluyoTemplates": 4,
     "topluyoVerbs": 31
   },
@@ -1968,6 +1968,7 @@
       "provider": "nopen.ui.tree",
       "templates": {
         "yerlesim": [
+          "Bileşen",
           "Pencere",
           "Kart",
           "Satır",
@@ -1979,6 +1980,7 @@
           "Kaydırılabilir Liste",
           "Tablo",
           "Satır Listesi",
+          "Liste",
           "Kutu"
         ],
         "girdi": [

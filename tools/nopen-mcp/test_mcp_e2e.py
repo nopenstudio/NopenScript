@@ -8,9 +8,12 @@ with real Nopen.Compiler.dll --katı.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+
+from server import find_compiler, find_sibling
 
 MCP_DIR = Path(__file__).resolve().parent
 SERVER = MCP_DIR / "server.py"
@@ -75,6 +78,13 @@ def main() -> int:
         client.notify("notifications/initialized")
         print("PASS initialize:", json.dumps(init["result"]["serverInfo"]))
 
+        client.proc.stdin.write(b"null\n")
+        client.proc.stdin.flush()
+        error = json.loads(client.proc.stdout.readline())
+        assert error["error"]["code"] == -32600, error
+        assert client.call("ping")["result"] == {}
+        print("PASS invalid JSON-RPC requests leave the server connected")
+
         # 2. tools/list
         listed = client.call("tools/list")
         names = [t["name"] for t in listed["result"]["tools"]]
@@ -86,6 +96,15 @@ def main() -> int:
         assert summary["stats"]["osProviders"] == 20, summary
         assert summary["stats"]["osVerbs"] == 273, summary
         assert summary["libraries"]["topluyo"]["templates"] == ["Bot", "Komut", "Zamanlayıcı", "Duyuru"], summary
+        arayuz = find_sibling("NopenEngine/build/arayüz.nbl", "NOPEN_ARAYUZ_NBL")
+        assert arayuz is not None, "arayüz.nbl is required for the catalog check"
+        actual_library = json.loads(subprocess.check_output([
+            os.environ.get("DOTNET", "dotnet"), str(find_compiler()), "inspect-library", str(arayuz),
+        ], timeout=30))
+        groups = client.tool("nopen_catalog", {"provider": "arayüz"})["data"]["templates"]
+        catalog_templates = [name for names in groups.values() for name in names]
+        assert sorted(catalog_templates) == sorted(actual_library["templates"]), catalog_templates
+        assert summary["stats"]["arayuzTemplates"] == len(catalog_templates), summary
         ag = client.tool("nopen_catalog", {"provider": "os.ag", "query": "bağlan"})
         assert ag["count"] >= 2, ag
         print(f"PASS nopen_catalog: osProviders={summary['stats']['osProviders']} osVerbs={summary['stats']['osVerbs']} topluyoTemplates={summary['libraries']['topluyo']['templates']}")

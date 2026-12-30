@@ -9,6 +9,8 @@ Dil ön yüzü NopenScript v2 sözdizimini kullanır. `.app` ve fiil kitaplıkla
 - [Kitaplık derleme ve devralma](docs/kitaplik-kullanimi.md) gerçek bir `.nbl` üretir, dışa aktarımları inceler ve C11 çalışma zamanında örnek uygulamayı çalıştırır.
 - [NopenUI ile masaüstü uygulaması](https://github.com/nopenstudio/NopenEngine/blob/main/docs/arayuz-kullanim.md) `arayüz.nbl`, bileşen ağacı ve Vulkan önizlemesini birleştirir.
 - [NopenOS SDK ve Nopenium](https://github.com/nopenstudio/nopenos) sistem sağlayıcılarını ve QEMU masaüstünü belgeler.
+- [Yerel MCP sunucusu](tools/nopen-mcp/README.md) kodlama araçlarına katı derleme, stil denetimi, SDK kataloğu ve çalışan örnekler sağlar.
+- [Topluyo Bot SDK](https://github.com/nopenstudio/topluyo-ns) `Bot`, `Komut`, `Zamanlayıcı` ve `Duyuru` şablonlarının kurulumunu gösterir.
 
 Sürüm arşivlerinde v1.1.x, dilin önceki `Temel Al` sözleşmesini kullanır. Aşağıdaki örnekler `kat` ve `--katı` desteği olan v2 kaynakları içindir. [NopenScript Releases](https://github.com/nopenstudio/NopenScript/releases)
 
