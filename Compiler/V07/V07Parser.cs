@@ -23,7 +23,7 @@ public sealed class V07Parser
           "ondalıklı sayı", "yazı", "liste", "byte", "karakter" };
     private int maxTypeWords = 2;
 
-    private static bool IsOperator(V07TokenKind kind) => kind is >= V07TokenKind.KwOlustur and <= V07TokenKind.KwYanlis;
+    private static bool IsOperator(V07TokenKind kind) => kind is >= V07TokenKind.KwOlustur and <= V07TokenKind.KwOzel;
 
     private bool IsFiil => Current.Kind == V07TokenKind.Identifier && Current.Canonical == "fiil";
     private static bool IsName(V07TokenKind kind) => kind is V07TokenKind.Identifier or V07TokenKind.MacroName;
@@ -77,6 +77,13 @@ public sealed class V07Parser
     private bool SameLine(V07Token left, V07Token right) =>
         left.Span.End.Line == right.Span.Start.Line;
 
+    private static bool IsOzelWord(V07Token token) =>
+        token is { Kind: V07TokenKind.KwOzel, Canonical: "özel" };
+
+    // Existing compound names such as "özel oturum" remain valid.
+    private bool StartsWithOzelWord => IsOzelWord(Current) &&
+        Peek(1).Kind == V07TokenKind.Identifier && SameLine(Current, Peek(1));
+
     private V07Program ParseProgram()
     {
         var start = Current.Span.Start;
@@ -87,7 +94,7 @@ public sealed class V07Parser
         return new(source, stmts.ToImmutable(), new(start, end));
     }
 
-    private ImmutableArray<V07Stmt> ParseBlockBody(out SourceSpan blockSpan)
+    private ImmutableArray<V07Stmt> ParseBlockBody(out SourceSpan blockSpan, bool objectBody = false)
     {
         var open = Expect(V07TokenKind.LeftBrace, "Blok başlangıcı '{' bekleniyor.");
         EnterDepth(open.Span);
@@ -95,7 +102,7 @@ public sealed class V07Parser
         {
             var stmts = ImmutableArray.CreateBuilder<V07Stmt>();
             while (!AtEnd && Current.Kind != V07TokenKind.RightBrace)
-                stmts.Add(ParseStatement());
+                stmts.Add(ParseStatement(objectBody));
             var close = Expect(V07TokenKind.RightBrace, "Blok sonu '}' bekleniyor.");
             blockSpan = new(open.Span.Start, close.Span.End);
             return stmts.ToImmutable();
@@ -112,7 +119,7 @@ public sealed class V07Parser
             throw Error("E_RESOURCE", "Sözdizimi iç içe geçme sınırı aşıldı.", span);
     }
 
-    private V07Stmt ParseStatement()
+    private V07Stmt ParseStatement(bool objectMember = false)
     {
         EnterDepth(Current.Span);
         try
@@ -120,13 +127,24 @@ public sealed class V07Parser
             if (IsOperator(Current.Kind) && Peek(1).Kind == V07TokenKind.Colon)
                 return ParseExpressionOrCommandStmt();
 
+            if (Current.Kind == V07TokenKind.KwOzel && (objectMember || !StartsWithOzelWord))
+            {
+                var modifier = Advance();
+                if (!objectMember || !SameLine(modifier, Current))
+                    throw Error("E_OZEL", "'özel', bir nesne üyesinin başında aynı satırda kullanılır.", modifier.Span);
+                var member = ParseStatement();
+                if (member is not (V07ObjectDeclStmt or V07CallableDeclStmt or V07BindStmt or V07RoleCommandStmt or V07ExprStmt))
+                    throw Error("E_OZEL", "'özel' bir alanı, fiili, ayarı veya çocuk nesneyi niteler.", modifier.Span);
+                return member with { IsLocal = true };
+            }
+
             if (IsFiil && Peek(1).Kind == V07TokenKind.KwOlustur)
                 return ParseCallableDecl();
 
             if (Current.Kind == V07TokenKind.KwKat && Peek(1).Kind == V07TokenKind.TextLiteral)
                 return ParseLibraryImport();
 
-            if (Current.Kind == V07TokenKind.Identifier)
+            if (Current.Kind == V07TokenKind.Identifier || StartsWithOzelWord)
             {
                 int typeEnd = FindTypeOperator();
                 if (typeEnd >= 0)
@@ -204,9 +222,9 @@ public sealed class V07Parser
         {
             var kind = tokens[p].Kind;
             if (kind == V07TokenKind.KwOlustur)
-                return p + 1 < tokens.Length && IsName(tokens[p + 1].Kind) ? p : -1;
+                return p + 1 < tokens.Length && (IsName(tokens[p + 1].Kind) || IsOperator(tokens[p + 1].Kind)) ? p : -1;
             if (kind is not (V07TokenKind.Identifier or V07TokenKind.MacroName or V07TokenKind.Comma or
-                V07TokenKind.KwIle or V07TokenKind.Plus))
+                V07TokenKind.KwIle or V07TokenKind.Plus) && !IsOzelWord(tokens[p]))
                 break;
         }
         return -1;
@@ -288,7 +306,7 @@ public sealed class V07Parser
         if (Current.Kind == V07TokenKind.LeftBrace)
         {
             RegisterType(canonName);
-            var body = ParseBlockBody(out var bodySpan);
+            var body = ParseBlockBody(out var bodySpan, objectBody: true);
             return new V07ObjectDeclStmt(rawName, canonName, nameSpan, body, null,
                 new(createKw.Span.Start, bodySpan.End), declared);
         }
@@ -591,7 +609,7 @@ public sealed class V07Parser
         while (Current.Kind is V07TokenKind.ShiftRight or V07TokenKind.KwIle)
         {
             var op = Advance();
-            if (Current.Kind is not (V07TokenKind.Identifier or V07TokenKind.MacroName or V07TokenKind.KwBu))
+            if (Current.Kind is not (V07TokenKind.Identifier or V07TokenKind.MacroName or V07TokenKind.KwBu) && !StartsWithOzelWord)
                 throw Error("E_PARSE", "'>>' operatöründen sonra çağrılacak fiil adı bekleniyor.", Current.Span);
             var callee = ParsePostfix();
             var callArgs = node is not null
@@ -1042,6 +1060,7 @@ public sealed class V07Parser
                 return new V07NameExpr(macroText, key, macroSpan);
 
             case V07TokenKind.Identifier:
+            case V07TokenKind.KwOzel when StartsWithOzelWord:
             {
                 var (raw, canon, span) = ParseMultiWordName();
                 return new V07NameExpr(raw, canon, span);
@@ -1126,10 +1145,10 @@ public sealed class V07Parser
 
     private (string RawName, string CanonicalName, SourceSpan Span) ParseMultiWordName()
     {
-        var first = Expect(V07TokenKind.Identifier, "Tanımlayıcı bekleniyor.");
+        var first = StartsWithOzelWord ? Advance() : Expect(V07TokenKind.Identifier, "Tanımlayıcı bekleniyor.");
         var last = first;
 
-        while ((Current.Kind == V07TokenKind.Identifier ||
+        while ((Current.Kind == V07TokenKind.Identifier || IsOzelWord(Current) ||
                 (Current.Kind is V07TokenKind.KwOlustur or V07TokenKind.KwSil &&
                  Peek(1).Kind != V07TokenKind.MacroName)) &&
                SameLine(last, Current))

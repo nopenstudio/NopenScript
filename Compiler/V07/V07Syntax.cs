@@ -19,6 +19,7 @@ public enum V07TokenKind
     KwBu,
     KwDogru,
     KwYanlis,
+    KwOzel,
     IntegerLiteral,
     DecimalLiteral,
     ByteLiteral,
@@ -79,7 +80,10 @@ public sealed record V07TypeRef(string RawName, string CanonicalName, SourceSpan
 
 public sealed record V07ParamDecl(V07TypeRef Type, string? Name, string? CanonicalName, SourceSpan Span);
 
-public abstract record V07Stmt(SourceSpan Span);
+public abstract record V07Stmt(SourceSpan Span)
+{
+    public bool IsLocal { get; init; }
+}
 
 public sealed record V07Program(SourceText Source, ImmutableArray<V07Stmt> Statements, SourceSpan Span);
 

@@ -58,13 +58,14 @@ internal static class PackageCatalog
                 CanonicalNames.CanonicalSpelling(name) != name)
                 return false;
             // Canonical spelling already validates each pinned-Unicode word.
-            // Core keywords are not identifier/module/export segments.
+            // Keep compound identifiers written before the contextual keyword özel.
             foreach (var dotPart in qualified ? name.Split('.') : [name])
             {
                 if (dotPart.Length == 0) return false;
                 foreach (var word in dotPart.Split(' '))
                 {
-                    if (word.Length == 0 || V07Lexer.IsCoreKeyword(word))
+                    if (word.Length == 0 || (V07Lexer.IsCoreKeyword(word) &&
+                        (word != "özel" || !dotPart.Contains(' '))))
                         return false;
                 }
             }

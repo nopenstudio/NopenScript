@@ -94,12 +94,12 @@ var tests = new (string Name, Action Run)[]
     }),
     ("core keywords including single-word sil and kat and oluştur", () =>
     {
-        var r = Lex("oluştur kat sil ise tekrarla tut değil Doğru Yanlış ile bu");
+        var r = Lex("oluştur kat sil ise tekrarla tut değil Doğru Yanlış ile bu özel");
         Kinds(r,
             V07TokenKind.KwOlustur, V07TokenKind.KwKat, V07TokenKind.KwSil,
             V07TokenKind.KwIse, V07TokenKind.KwTekrarla, V07TokenKind.KwTut,
             V07TokenKind.KwDegil, V07TokenKind.KwDogru, V07TokenKind.KwYanlis,
-            V07TokenKind.KwIle, V07TokenKind.KwBu);
+            V07TokenKind.KwIle, V07TokenKind.KwBu, V07TokenKind.KwOzel);
         Eq(true, V07Lexer.IsCoreKeyword("sil"));
         Eq(true, V07Lexer.IsCoreKeyword("oluştur"));
         Eq(false, V07Lexer.IsCoreKeyword("fiil"));
