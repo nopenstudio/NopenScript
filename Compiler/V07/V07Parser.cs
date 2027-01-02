@@ -23,7 +23,7 @@ public sealed class V07Parser
           "ondalıklı sayı", "yazı", "liste", "byte", "karakter" };
     private int maxTypeWords = 2;
 
-    private static bool IsOperator(V07TokenKind kind) => kind is >= V07TokenKind.KwOlustur and <= V07TokenKind.KwYanlis;
+    private static bool IsOperator(V07TokenKind kind) => kind is >= V07TokenKind.KwOlustur and <= V07TokenKind.KwOzel;
 
     private bool IsFiil => Current.Kind == V07TokenKind.Identifier && Current.Canonical == "fiil";
     private static bool IsName(V07TokenKind kind) => kind is V07TokenKind.Identifier or V07TokenKind.MacroName;
@@ -87,7 +87,7 @@ public sealed class V07Parser
         return new(source, stmts.ToImmutable(), new(start, end));
     }
 
-    private ImmutableArray<V07Stmt> ParseBlockBody(out SourceSpan blockSpan)
+    private ImmutableArray<V07Stmt> ParseBlockBody(out SourceSpan blockSpan, bool objectBody = false)
     {
         var open = Expect(V07TokenKind.LeftBrace, "Blok başlangıcı '{' bekleniyor.");
         EnterDepth(open.Span);
@@ -95,7 +95,7 @@ public sealed class V07Parser
         {
             var stmts = ImmutableArray.CreateBuilder<V07Stmt>();
             while (!AtEnd && Current.Kind != V07TokenKind.RightBrace)
-                stmts.Add(ParseStatement());
+                stmts.Add(ParseStatement(objectBody));
             var close = Expect(V07TokenKind.RightBrace, "Blok sonu '}' bekleniyor.");
             blockSpan = new(open.Span.Start, close.Span.End);
             return stmts.ToImmutable();
@@ -112,13 +112,24 @@ public sealed class V07Parser
             throw Error("E_RESOURCE", "Sözdizimi iç içe geçme sınırı aşıldı.", span);
     }
 
-    private V07Stmt ParseStatement()
+    private V07Stmt ParseStatement(bool objectMember = false)
     {
         EnterDepth(Current.Span);
         try
         {
             if (IsOperator(Current.Kind) && Peek(1).Kind == V07TokenKind.Colon)
                 return ParseExpressionOrCommandStmt();
+
+            if (Current.Kind == V07TokenKind.KwOzel)
+            {
+                var modifier = Advance();
+                if (!objectMember || !SameLine(modifier, Current))
+                    throw Error("E_OZEL", "'özel', bir nesne üyesinin başında aynı satırda kullanılır.", modifier.Span);
+                var member = ParseStatement();
+                if (member is not (V07ObjectDeclStmt or V07CallableDeclStmt or V07BindStmt or V07RoleCommandStmt or V07ExprStmt))
+                    throw Error("E_OZEL", "'özel' bir alanı, fiili, ayarı veya çocuk nesneyi niteler.", modifier.Span);
+                return member with { IsLocal = true };
+            }
 
             if (IsFiil && Peek(1).Kind == V07TokenKind.KwOlustur)
                 return ParseCallableDecl();
@@ -288,7 +299,7 @@ public sealed class V07Parser
         if (Current.Kind == V07TokenKind.LeftBrace)
         {
             RegisterType(canonName);
-            var body = ParseBlockBody(out var bodySpan);
+            var body = ParseBlockBody(out var bodySpan, objectBody: true);
             return new V07ObjectDeclStmt(rawName, canonName, nameSpan, body, null,
                 new(createKw.Span.Start, bodySpan.End), declared);
         }

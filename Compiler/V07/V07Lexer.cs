@@ -59,6 +59,7 @@ public sealed class V07Lexer
             "bu" => V07TokenKind.KwBu,
             "doğru" => V07TokenKind.KwDogru,
             "yanlış" => V07TokenKind.KwYanlis,
+            "özel" => V07TokenKind.KwOzel,
             _ => V07TokenKind.Identifier
         };
         return kind != V07TokenKind.Identifier;
@@ -72,6 +73,7 @@ public sealed class V07Lexer
         V07TokenKind.KwIse => "ise", V07TokenKind.KwDegil => "değil", V07TokenKind.KwTekrarla => "tekrarla",
         V07TokenKind.KwTut => "tut", V07TokenKind.KwIle => "ile", V07TokenKind.KwBu => "bu",
         V07TokenKind.KwDogru => "doğru", V07TokenKind.KwYanlis => "yanlış",
+        V07TokenKind.KwOzel => "özel",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 

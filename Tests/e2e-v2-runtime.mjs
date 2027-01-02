@@ -224,6 +224,58 @@ Gösterge_Adı tut.
     run(app, '[0.5]');
   });
 
+  check('özel alan, fiil, ayar ve çocuk zincirleme mirasa katılmaz', () => {
+    const declarations = `
+Nesne oluştur Kök: {
+    Başlık: "Ortak".
+    Fiil oluştur metin: Yazı İçerik { Başlık: İçerik. }
+    Nesne oluştur Kalıcı: { Alan: 2. }
+    özel "Yalnız" >> metin.
+    özel Fiil oluştur an: { 7 tut. }
+    özel Gizli: 9.
+    özel Nesne oluştur Taslak: { Alan: 5. }
+}
+Kök oluştur Dal: { özel "Ara" >> metin. }
+Dal oluştur Yaprak: {}
+`;
+    const { app, stderr } = compile('özel zincir', declarations + `
+Kök'teki Başlık tut.
+Kök'teki Gizli tut.
+Kök'teki Taslak'taki Alan tut.
+(>> Kök'teki an) tut.
+Dal'daki Başlık tut.
+Yaprak'taki Başlık tut.
+Yaprak'taki Kalıcı'daki Alan tut.
+`, ['--katı']);
+    assert.equal(stderr, '');
+    run(app, '["Yalnız",9,5,7,"Ara","Ortak",2]');
+    for (const statement of ["Dal'daki Gizli tut.", "Yaprak'taki Taslak'taki Alan tut.", ">> Dal'daki an."]) {
+      const result = execute('dotnet', [compiler, 'compile', write('özel eksik.ns', declarations + statement),
+        '-o', join(root, 'özel eksik.app'), '--katı']);
+      assert.equal(result.status, 1, result.stderr);
+    }
+    reject('özel kapsam', 'özel 1 tut.', 'E_OZEL');
+    reject('özel yerleşik', 'oluştur |özel|: 1.', 'E_ÇAKIŞMA');
+    const collision = write('özel-çakışma.nst', 'ise özel\n');
+    reject('özel eşleme çakışması', '1 tut.', 'E_ÇAKIŞMA', ['--table', collision]);
+  });
+
+  check('özel .nst eşlemesi ayrı derlenen .nbl şablonunda korunur', () => {
+    const table = write('yerinde.nst', 'özel yerinde\n');
+    const library = join(root, 'özel-katman.nbl');
+    const binary = execute('dotnet', [compiler, 'compile', write('özel-katman.ns', `
+Nesne oluştur Kaynak: { Başlık: "Ortak". yerinde Başlık: "Yerel". }
+`), '--table', table, '--module', 'kaynak', '--export', 'Kaynak', '--katı', '-o', library]);
+    assert.equal(binary.status, 0, binary.stderr);
+    const { app, stderr } = compile('özel kitaplık', `
+kat "kaynak".
+Kaynak oluştur Örnek: {}
+Örnek'teki Başlık tut.
+`, ['--reference', library, '--katı']);
+    assert.equal(stderr, '');
+    run(app, '["Ortak"]', ['--lib', library]);
+  });
+
   check('Zincirli şablon, bağımsız alanlar, doğal bağlam, çocuklar ve iç içe liste', () => {
     const { app } = compile('şablon', `
 Düğme oluştur Kırmızı Düğme: {

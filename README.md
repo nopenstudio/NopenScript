@@ -57,6 +57,8 @@ Ekran'daki Gönder'deki Renk tut.
 
 Her şablon örneği miras alanlarını ve fiillerini kendi kapsamında alır. `İçerik: [][]` ilk satırı boş olan bir iç içe liste oluşturur. Blokta oluşturulan nesnelere `'daki` ile üst nesne üzerinden erişilir. Çakışan bildirim ve birden fazla üst şablon derlemeyi durdurur.
 
+Nesne bloğunda `özel` bir alanı, fiili, ayarı ya da çocuğu tanımlandığı nesneye bağlar. Türeyen şablonlar öteki üyeleri devralır. Örneğin `özel "Örnek" >> metin.` sadece o nesnede çalışır. `.nst` tablosunda `özel yerinde` gibi bir eşleme kullanılabilir. Bu eşleme kitaplık şablonlarıyla birlikte taşınır.
+
 ### Şablon kitaplıkları
 
 `.nbl` kaynağındaki üst düzey nesne bildirimleri şablon olarak dışa açılır. `Sağ Alt Köşe: "Sağ Alt Köşe".` gibi üst düzey değişmez bildirimleri sabit olarak dışa açılır. Şablon gövdesi varsayılan alanları, iç fiilleri ve alt nesneleri tanımlar. Üst düzey fiiller `--export` ile seçilir.

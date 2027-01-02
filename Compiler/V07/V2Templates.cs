@@ -46,7 +46,7 @@ internal sealed class V2Templates(IReadOnlyList<SourceText> sources)
         };
     }
 
-    private V07ObjectDeclStmt Object(V07ObjectDeclStmt obj, Layer layer)
+    private V07ObjectDeclStmt Object(V07ObjectDeclStmt obj, Layer layer, bool inheriting = false)
     {
         if (visiting.Count >= 192)
             throw Error("E_RESOURCE", "Şablon mirası derinlik sınırını aştı.", obj.NameSpan);
@@ -56,6 +56,8 @@ internal sealed class V2Templates(IReadOnlyList<SourceText> sources)
         {
             var type = obj.DeclaredType;
             var body = obj.Body;
+            if (inheriting && body is { } members)
+                body = members.Where(member => !member.IsLocal).ToImmutableArray();
             var initial = obj.InitialValue;
             var defaultValue = obj.PrototypeDefault;
             if (type is not null && type.CanonicalName is not
@@ -63,7 +65,7 @@ internal sealed class V2Templates(IReadOnlyList<SourceText> sources)
             {
                 if (Find(layer, V07Parser.NameKey(type.RawName)) is { } parent)
                 {
-                    var inherited = Object(parent.Node, parent.Layer);
+                    var inherited = Object(parent.Node, parent.Layer, inheriting: true);
                     type = inherited.DeclaredType;
                     if (inherited.Body is { } setup)
                     {
