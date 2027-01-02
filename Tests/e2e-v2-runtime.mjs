@@ -276,6 +276,20 @@ Kaynak oluştur Örnek: {}
     run(app, '["Ortak"]', ['--lib', library]);
   });
 
+  check('Mevcut özel oturum bileşik adı kitaplıkta açılır', () => {
+    const library = join(root, 'oturum.nbl');
+    const binary = execute('dotnet', [compiler, 'compile', write('oturum.ns', `
+Fiil oluştur özel oturum: { 7 tut. }
+`), '--module', 'oturum', '--export', 'özel oturum', '--katı', '-o', library]);
+    assert.equal(binary.status, 0, binary.stderr);
+    const { app, stderr } = compile('bileşik ad', `
+kat "oturum".
+(>> özel oturum) tut.
+`, ['--reference', library, '--katı']);
+    assert.equal(stderr, '');
+    run(app, '[7]', ['--lib', library]);
+  });
+
   check('Zincirli şablon, bağımsız alanlar, doğal bağlam, çocuklar ve iç içe liste', () => {
     const { app } = compile('şablon', `
 Düğme oluştur Kırmızı Düğme: {
