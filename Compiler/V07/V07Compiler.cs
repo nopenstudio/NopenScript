@@ -2149,11 +2149,7 @@ internal static class V07Compiler
                         ?? throw Fail("E_UNRESOLVED", $"Tanımsız fiil: '{name.RawName}'.", name.Span);
                     if (sym.Kind == SymKind.InnerVerb && (baseOwner is not null || sym.OwnerObject is not null))
                     {
-                        V07Expr receiver = baseOwner ?? (c.SelfOwner is not null && ReferenceEquals(c.SelfOwner, sym.OwnerObject)
-                            ? new V07SelfExpr(name.Span)
-                            : new V07NameExpr(sym.OwnerObject!.Name, sym.OwnerObject.CanonicalName, name.Span));
-                        var synthEnter = new V07EnterExpr(receiver, name.RawName, name.CanonicalName, name.Span, name.Span, name.Span);
-                        LowerInnerPipeCall(synthEnter, sym, pipe.Args, pipe.Span, scope, c, expectValue);
+                        LowerInnerPipeCall(baseOwner, sym, pipe.Args, pipe.Span, scope, c, expectValue);
                         return;
                     }
                     if (sym.Kind is not (SymKind.Callable or SymKind.Import))
@@ -2168,7 +2164,7 @@ internal static class V07Compiler
                     if (child.Kind == SymKind.Import)
                         LowerDirectCall(child, pipe.Args, pipe.Span, scope, c, expectValue);
                     else if (child.Kind == SymKind.InnerVerb)
-                        LowerInnerPipeCall(enter, child, pipe.Args, pipe.Span, scope, c, expectValue);
+                        LowerInnerPipeCall(enter.Owner, child, pipe.Args, pipe.Span, scope, c, expectValue);
                     else
                         throw NotCallable(enter.ChildRawName, child, enter.ChildSpan);
                     return;
@@ -2178,7 +2174,7 @@ internal static class V07Compiler
             }
         }
 
-        private void LowerInnerPipeCall(V07EnterExpr enter, Symbol verb, IReadOnlyList<V07Expr> args, SourceSpan at,
+        private void LowerInnerPipeCall(V07Expr? receiver, Symbol verb, IReadOnlyList<V07Expr> args, SourceSpan at,
             Scope scope, LowerContext c, bool expectValue)
         {
             var sig = verb.Signature ?? throw Fail("E_NOT_CALLABLE", $"'{verb.Name}' imzası eksik.", at);
@@ -2186,7 +2182,10 @@ internal static class V07Compiler
             if (args.Count != needed)
                 throw Fail("E_ARITY", $"'{verb.Name}' iç fiili {needed} argüman bekliyor, {args.Count} verildi.", at);
 
-            ResolveRefOperand(enter.Owner, scope, c, out _);
+            if (receiver is null)
+                EmitOwnerRef(verb.OwnerObject!, c, at);
+            else
+                ResolveRefOperand(receiver, scope, c, out _);
             Emit(c, new(IrOp.PrepInner, at, Signature: sig, Symbol: verb.WireName));
             int next = 0;
             if (sig.Destination is { } destParam)

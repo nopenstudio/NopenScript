@@ -233,7 +233,12 @@ Nesne oluştur Kök: {
     özel "Yalnız" >> metin.
     özel Fiil oluştur an: { 7 tut. }
     özel Gizli: 9.
-    özel Nesne oluştur Taslak: { Alan: 5. }
+    özel Nesne oluştur Taslak: {
+        Taslak: 0.
+        Alan: 0.
+        Fiil oluştur ayarla: Tam Değer { Alan: Değer. }
+        5 >> ayarla.
+    }
 }
 Kök oluştur Dal: { özel "Ara" >> metin. }
 Dal oluştur Yaprak: {}
