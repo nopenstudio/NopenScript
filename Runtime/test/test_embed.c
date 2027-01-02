@@ -632,6 +632,22 @@ int main(void) {
         nopen_embed_destroy(rt);
     }
 
+    {
+        nopen_runtime_t *rt = nopen_embed_create(NULL);
+        nopen_embed_stats_t stats = {0};
+        nopen_embed_set_limits(rt, 1u, 0u, 0u);
+        bool loaded = nopen_embed_load_app_file(rt, "fixtures/01_arith_tut.app");
+        bool bounded = loaded && !nopen_embed_run(rt, &stats) && stats.steps_executed == 1u &&
+                       nopen_embed_last_code(rt) == NOPEN_EMBED_ERROR_STEP_LIMIT;
+        char module[64];
+        bool named = nopen_embed_app_module(rt, module, sizeof(module)) > 0 && module[0] != 0;
+        nopen_embed_set_limits(rt, 1000u, 0u, 0u);
+        check("EMBED-06-STEP-LIMIT", bounded && named && nopen_embed_run(rt, &stats) &&
+              nopen_embed_last_code(rt) == NOPEN_EMBED_ERROR_NONE,
+              "Budget code, stats and module survive a failed run; next run resets the code");
+        nopen_embed_destroy(rt);
+    }
+
     printf("EMBED_SUMMARY: PASS=%d FAIL=%d TOTAL=%d\n", g_pass, g_fail, g_pass + g_fail);
     return g_fail == 0 ? 0 : 1;
 }

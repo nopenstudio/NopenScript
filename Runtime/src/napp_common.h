@@ -54,6 +54,7 @@ typedef struct {
     uint32_t         pc;
     bool             has_offset;
     bool             has_pc;
+    uint32_t         source_line;
     char             message[256];
 } mvp_diag_t;
 

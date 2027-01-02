@@ -122,6 +122,21 @@ NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *o
 NOPEN_EMBED_API int         nopen_embed_last_status(const nopen_runtime_t *rt);
 NOPEN_EMBED_API const char *nopen_embed_last_error(const nopen_runtime_t *rt);
 
+/* Stable, text-independent diagnostic details for hosts. The ABI status and
+ * existing error string remain available for older clients. Line 0 means
+ * that the bundle did not contain a matching source map. */
+typedef enum {
+    NOPEN_EMBED_ERROR_NONE,
+    NOPEN_EMBED_ERROR_VERIFY_LIMIT,
+    NOPEN_EMBED_ERROR_STEP_LIMIT,
+    NOPEN_EMBED_ERROR_OTHER
+} nopen_embed_error_code;
+
+NOPEN_EMBED_API nopen_embed_error_code nopen_embed_last_code(const nopen_runtime_t *rt);
+NOPEN_EMBED_API uint32_t nopen_embed_last_source_line(const nopen_runtime_t *rt);
+/* Copy the entry module name, returning its full byte length. */
+NOPEN_EMBED_API size_t nopen_embed_app_module(const nopen_runtime_t *rt, char *out, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif
