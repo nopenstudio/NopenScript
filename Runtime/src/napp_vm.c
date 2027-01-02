@@ -3528,6 +3528,17 @@ bool napp_vm_run_linked(const napp_linked_t *linked,
         if (vm.steps_executed >= vm.max_steps) {
             vm_set_err(diag, NP_E_STOP, MVP_PROTO_TIMEOUT, fi, pc,
                        "Instruction execution budget exhausted (prototype E_TIMEOUT)");
+            if (diag) {
+                const napp_func_t *function = &pkg->funcs[fi];
+                uint32_t closest = function->code_start;
+                for (uint32_t i = 0; i < pkg->map_count; i++) {
+                    const napp_map_t *map = &pkg->maps[i];
+                    if (map->pc >= closest && map->pc <= pc) {
+                        closest = map->pc;
+                        diag->source_line = map->line_start;
+                    }
+                }
+            }
             goto abort_clean;
         }
         vm.steps_executed++;

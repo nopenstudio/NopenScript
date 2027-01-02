@@ -53,18 +53,26 @@ struct nopen_runtime {
     atomic_bool             cancel_requested;
 
     int                     last_status;
+    nopen_embed_error_code  last_code;
+    uint32_t                last_source_line;
     char                    last_error[512];
 };
 
 static void embed_clear_error(nopen_runtime_t *rt) {
     if (!rt) return;
     rt->last_status = (int)NP_OK;
+    rt->last_code = NOPEN_EMBED_ERROR_NONE;
+    rt->last_source_line = 0;
     rt->last_error[0] = '\0';
 }
 
 static void embed_report_diag(nopen_runtime_t *rt, const mvp_diag_t *diag) {
     if (!rt || !diag) return;
     rt->last_status = (int)diag->abi_status;
+    rt->last_source_line = diag->source_line;
+    rt->last_code = diag->proto_diag == MVP_PROTO_TIMEOUT ? NOPEN_EMBED_ERROR_STEP_LIMIT :
+                    diag->proto_diag == MVP_PROTO_VERIFY_LIMIT ? NOPEN_EMBED_ERROR_VERIFY_LIMIT :
+                    NOPEN_EMBED_ERROR_OTHER;
     snprintf(rt->last_error, sizeof(rt->last_error), "%s", diag->message);
     if (rt->cb.on_error) {
         rt->cb.on_error(rt->cb.user_data,
@@ -78,6 +86,8 @@ static void embed_report_diag(nopen_runtime_t *rt, const mvp_diag_t *diag) {
 static void embed_report_msg(nopen_runtime_t *rt, np_status st, const char *msg) {
     if (!rt) return;
     rt->last_status = (int)st;
+    rt->last_code = NOPEN_EMBED_ERROR_OTHER;
+    rt->last_source_line = 0;
     snprintf(rt->last_error, sizeof(rt->last_error), "%s", msg ? msg : "error");
     if (rt->cb.on_error) {
         rt->cb.on_error(rt->cb.user_data, (int)st, 0u, 0u, rt->last_error);
@@ -415,6 +425,7 @@ NOPEN_EMBED_API void nopen_embed_request_cancel(nopen_runtime_t *rt) {
 }
 
 NOPEN_EMBED_API bool nopen_embed_run(nopen_runtime_t *rt, nopen_embed_stats_t *out_stats) {
+    if (out_stats) *out_stats = (nopen_embed_stats_t){0};
     if (!rt || !rt->has_app) {
         embed_report_msg(rt, NP_E_VERIFY, "No .app package loaded");
         return false;
@@ -522,4 +533,26 @@ NOPEN_EMBED_API int nopen_embed_last_status(const nopen_runtime_t *rt) {
 
 NOPEN_EMBED_API const char *nopen_embed_last_error(const nopen_runtime_t *rt) {
     return rt ? rt->last_error : "NULL runtime";
+}
+
+
+NOPEN_EMBED_API nopen_embed_error_code nopen_embed_last_code(const nopen_runtime_t *rt) {
+    return rt ? rt->last_code : NOPEN_EMBED_ERROR_OTHER;
+}
+
+NOPEN_EMBED_API uint32_t nopen_embed_last_source_line(const nopen_runtime_t *rt) {
+    return rt ? rt->last_source_line : 0;
+}
+
+NOPEN_EMBED_API size_t nopen_embed_app_module(const nopen_runtime_t *rt, char *out, size_t capacity) {
+    const napp_str_t *name = NULL;
+    if (rt && rt->has_app && rt->app_pkg.header.module_name_str < rt->app_pkg.string_count)
+        name = &rt->app_pkg.strings[rt->app_pkg.header.module_name_str];
+    size_t length = name ? name->length : 0;
+    if (out && capacity) {
+        size_t count = length < capacity ? length : capacity - 1;
+        if (count) memcpy(out, name->bytes, count);
+        out[count] = 0;
+    }
+    return length;
 }

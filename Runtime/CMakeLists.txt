@@ -123,7 +123,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOPEN_BUILD_CLI)
     )
     add_test(NAME runtime-test-embed COMMAND test_embed WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(runtime-test-embed PROPERTIES
-        PASS_REGULAR_EXPRESSION "EMBED_SUMMARY: PASS=5 FAIL=0 TOTAL=5")
+        PASS_REGULAR_EXPRESSION "EMBED_SUMMARY: PASS=6 FAIL=0 TOTAL=6")
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_library(nopen_test_echo SHARED test/echo_native.c)
